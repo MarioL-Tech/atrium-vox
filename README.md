@@ -4,12 +4,31 @@ Atrium-Vox is a round-screen companion with animated turquoise eyes, push-to-tal
 controls and local routines. **Actuarius is the default companion.** Try the
 C++17 desktop simulator without an ESP32, an account or a network connection.
 
-**Prototype:** The enclosure design is complete. Firmware logic runs on the
-host, not on a verified board. Conversation, AI choices and cross-device actions
-are simulated. There is no live assistant, microphone capture or board audio
-driver, and this is not a flashable release.
+**Hardware target: ESP32-C3 SuperMini.** The enclosure design is complete.
+The [ESP-IDF USB probe](docs/native.md) passed its synthetic self-test on a
+bare 4 MiB ESP32-C3. The interactive simulator runs on the desktop.
+Conversation, AI choices and cross-device actions are simulated. The probe
+does not drive the display, microphones, amplifier or radios.
 
 ![Vox reactions, listening, focus timer, weather, bedtime and morning](docs/vox.gif)
+
+## Vox Studio
+
+Try [apps and agent control](docs/studio.md#apps-and-agent-controls-desktop-simulation)
+in the desktop simulator. Set per-speaker permissions, draw pixel art and switch
+views during a synthetic reply. No live agent or hardware connection is required.
+
+Open [web/index.html](web/index.html) **from a local checkout** in your
+browser. No server, npm install, device login or Wi-Fi password required.
+Choose a room, adjust the live preview and export a profile. Load it with
+`./build/vox --profile /path/to/vox.txt`. Actuarius remains the default.
+
+![Offline Studio with device settings and animated preview](docs/studio.png)
+
+Studio's playground uses fictional data for intercom, arrival reminders,
+phone ringing, conversation handoff, TV control, network recovery,
+diagnostics and update rollback. These controls do not operate real devices.
+See [Studio instructions](docs/studio.md) and [SuperMini memory budget](docs/capacity.md).
 
 ## Quick start
 
@@ -39,7 +58,8 @@ the listening indicator returns while held, then goes dark on release.
 Press **U** during that new reply to simulate “Turn the screen back on”,
 or **L** anytime for local wake, even when muted or disconnected.
 **G** wakes Vox with a morning animation and ends bedtime quiet mode.
-**J** toggles the optional sample briefing for the next morning greeting.
+**J** toggles the optional sample briefing for the next morning greeting:
+weather, an appointment, important email count and unfinished tasks.
 These are simulated choices, not live speech recognition. No always-on mic.
 
 ### Expressions
@@ -68,7 +88,10 @@ dot and status label are local. No transcripts appear on the screen.
 Press **R** before the next turn to request a visual reaction without audio.
 **F** cycles Playful, Calm, Professional and Mischievous profiles. While idle
 the eyes can double-blink, stretch, follow a drifting particle and get sleepy.
-Pressing Space perks them up. No sensors, wake word or AI calls are involved.
+Pressing Space perks them up. Startup draws the ring before opening the eyes.
+Expression changes use a blink transition; longer processing adds a bouncing
+particle. Studio offers three themes, three motion packs, optional birthday
+confetti, holiday snow and New Year fireworks. No wake word or AI calls.
 
 ### Actuarius and mock handoff
 
@@ -77,11 +100,35 @@ Inbox and Planner. A specialist selection lasts for **one** submission.
 The screen identifies the current bot; the window title previews the next one.
 The inner arc is synthetic turn progress, not the progress of a real job.
 
-**V** selects a one-turn demonstration: Vox → phone → PC → Visus preview.
+**V** selects a one-turn demonstration: Vox → phone → PC → TV preview.
 The mock destination receives a local ticket, not a transcript. Non-local
 routes suppress Vox reply audio and expression hints. There is no device
 pairing, real handoff, message delivery or TV playback. See
 [the simulator boundary](docs/setup.md#boundaries).
+
+### Reply audio (offline simulation)
+
+The window title shows the mock output. Unlike **V**, changing the audio
+destination leaves the conversation and expressions on Vox. The keys below
+simulate owner phrases, not speech recognition. No audio is sent to devices.
+
+| Shortcut | Example phrase | Reply output |
+| --- | --- | --- |
+| Ctrl+F7 | Sprich über Vox | Local (default) |
+| Ctrl+F8 | Sprich über meine Kopfhörer | Desktop headphones |
+| Ctrl+F9 | Sprich über den Laptop | Laptop |
+| Ctrl+F10 | Sprich über den Fernseher | TV speakers |
+| Ctrl+F11 | Antworte nur schriftlich | Text only |
+
+Add **Shift** for just the next submission. Otherwise the choice lasts across
+agents until changed or the simulator exits. **9** toggles the chosen remote
+output's simulated availability. Switching or losing an active output stops
+the reply; only later ordinary replies can fall back to Vox. **0** toggles
+private mode: headphones only, otherwise text. No presence tracking.
+
+Keep actual device names, network details, pairing secrets and personal exports
+out of the repo. Use the ignored `private/` directory for local profiles.
+Review exports and screenshots before sharing; ignore rules are not encryption.
 
 ### Local controls
 
@@ -90,7 +137,10 @@ pairing, real handoff, message delivery or TV playback. See
 | T / C | Add a 30-second timer / clear the selected countdown |
 | Right arrow | Select the next running timer; the first digit identifies the slot |
 | P | Start a 25-minute focus session followed by a 5-minute break |
-| K | Cycle eyes, digital clock, analog clock, and guided breathing (4 s in / 6 s out) |
+| K | Cycle eyes, digital, analog, breathing (4 s in / 6 s out) and dim nightstand |
+| E | Toggle idle power saving (simulated dimming and lower redraw rate) |
+| S | Toggle mock Actuarius busy status |
+| F6 | Drop the mock link and start automatic retries; I sets availability |
 | Enter | Preview or dismiss the animated visual alarm |
 | I | Toggle simulated internet availability independently of the mock link |
 | N / Z | Send a test notification / toggle Do Not Disturb |
@@ -100,7 +150,8 @@ pairing, real handoff, message delivery or TV playback. See
 | Y | Toggle synthetic music beats at 120 BPM |
 
 Use the idle eyes view for the countdown, weather and beat animation.
-Up to four countdowns run together. Their progress and reminders continue
+Up to four countdowns run together. Gold dots count completed focus sessions
+in this run (up to 12 dots). Progress and reminders continue
 without waking a dark display. Do Not Disturb drops
 ordinary notification pulses, not deliberate timers. Nothing fetches real
 weather, calendar, music or notifications. The briefing is fictional.

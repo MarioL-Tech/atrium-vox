@@ -1,5 +1,6 @@
 #pragma once
 #include "primitives.hpp"
+#include "apps.hpp"
 namespace vox {
 template<class Canvas, class Oval>
 void utility(Canvas& screen, Oval oval, const Daily& daily, uint32_t ms, bool offline) {
@@ -14,6 +15,16 @@ void utility(Canvas& screen, Oval oval, const Daily& daily, uint32_t ms, bool of
         oval(120,132+lift,6,6,gold);
         for (int side : {-1,1}) oval(120+side*44,90+lift,3,13,gold);
         label = "ALARM";
+    } else if (daily.view>=View::Planetarium) {
+        app(screen,oval,daily,ms);
+        if (offline) caption(screen,"OFFLINE",20,rose);
+        return;
+    } else if (daily.view==View::Nightstand) {
+        oval(120,120,119,119,0);
+        char time[] = {char('0'+s/36000),char('0'+s/3600%10),':',
+                       char('0'+s/60%60/10),char('0'+s/60%10),0};
+        caption(screen,time,113,rgb(72,49,31));
+        return;
     } else if (daily.view==View::Breathe) {
         bool inhale = daily.breathing<4000;
         float phase = inhale ? daily.breathing/4000.f : (10000-daily.breathing)/6000.f;
@@ -40,18 +51,18 @@ void utility(Canvas& screen, Oval oval, const Daily& daily, uint32_t ms, bool of
 }
 
 template<class Canvas, class Oval>
-void emotion(Canvas& screen, Oval oval, Mood mood, int side, float t, int x, int y, int w, int h) {
+void emotion(Canvas& screen, Oval oval, Mood mood, int side, float t, int x, int y, int w, int h, Color eye) {
     if (mood==Mood::Hearts) {
         int r = 11+int(2*std::sin(7*t));
-        for (int i : {-1,1}) oval(x+i*r,y-7,r+1,r+1,aqua);
+        for (int i : {-1,1}) oval(x+i*r,y-7,r+1,r+1,eye);
         for (int j=0;j<=2*r;++j) {
             int dx = 2*r-j;
-            screen.span(x-dx,y-6+j,2*dx+1,aqua);
+            screen.span(x-dx,y-6+j,2*dx+1,eye);
         }
     } else if (mood==Mood::Dizzy) {
         for (int j=0;j<90;++j) {
             float a = side*(4*t+j*.16f);
-            oval(x+int(.25f*j*std::cos(a)),y+int(.25f*j*std::sin(a)),2,2,aqua);
+            oval(x+int(.25f*j*std::cos(a)),y+int(.25f*j*std::sin(a)),2,2,eye);
         }
     } else {
         if (mood==Mood::SideEye) { x += 17; h = side<0 ? 14 : 9; }
@@ -62,7 +73,7 @@ void emotion(Canvas& screen, Oval oval, Mood mood, int side, float t, int x, int
             oval(x+side*18,y+24,10,3,rose);
         }
         if (mood==Mood::Thinking) { x += int(12*std::cos(3*t)); y += int(12*std::sin(3*t)); }
-        oval(x,y,w,h,aqua);
+        oval(x,y,w,h,eye);
     }
 }
 }

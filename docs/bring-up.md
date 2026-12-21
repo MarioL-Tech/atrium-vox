@@ -1,4 +1,7 @@
-# Hardware bring-up — not run
+# Hardware bring-up
+
+The [bare-board USB probe](native.md) passed on the ESP32-C3 SuperMini.
+The following peripheral checks remain outstanding.
 
 Stop at any failed check. Record the board revision, instruments, settings,
 numerical results and pass criteria for each stage. Use synthetic test signals
@@ -11,8 +14,8 @@ contacting services or modifying other repositories. No hands-free claim.
      strain, mic port seals and speaker isolation in the finished enclosure.
    - [ ] Validate worst-case supply, regulator and thermal margin. Confirm
      amplifier/load rating, reset mute and speaker terminals. No GPIO drive.
-   - [ ] Select framework and board target only now. Confirm simultaneous
-     RX/TX peripheral and DMA feasibility. Obtain flash permission.
+   - [ ] Confirm simultaneous RX/TX peripheral and DMA feasibility with
+     ESP-IDF on the C3. Obtain permission before flashing another image.
 2. **Power and display first**
    - [ ] Use current limiting; verify rails, reset, idle draw and backlight.
      Check color bars, RGB565 byte order, circular clipping and physical

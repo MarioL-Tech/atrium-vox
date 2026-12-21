@@ -1,0 +1,70 @@
+# Can Vox fit on a SuperMini?
+
+**The USB diagnostic probe fits; the full device remains unverified.** The
+[ESP-IDF build](native.md) used 154,704 bytes in one 2,031,616-byte slot
+and reported 57,082 bytes of DRAM usage. Read-only ROM diagnostics identified the connected
+ESP32-C3 SuperMini as revision v0.4 with 4 MiB embedded XMC flash, a 40 MHz
+crystal and native USB Serial/JTAG. This does not verify board power routing. The
+[ESP32-C3 datasheet](https://www.espressif.com/sites/default/files/documentation/esp32-c3_datasheet_en.pdf)
+lists 400 KiB of SRAM, including 16 KiB for cache. The application cannot
+allocate the entire remainder. Confirm board routing and usable heap under
+load; don't budget external PSRAM by default.
+
+## Split by responsibility
+
+| Location | Intended work |
+| --- | --- |
+| Vox | PTT and privacy state, small audio buffers, local cutoff, animations, clocks, timers, simple settings and retry scheduling |
+| Browser | Studio layout, preview and settings editor; static files can stay off the board |
+| Trusted services, not connected | Model inference, calendar, mail, home events, private delivery, intercom routing and TV |
+| Still open | Speech recognition, synthesis, codec, echo control, transport, pairing and update implementation |
+
+The SDL window, eSpeak NG fixture, browser playground and desktop file parser
+are **not firmware dependencies**. There is no reason to put a browser engine
+or the live assistant model on the microcontroller.
+
+## Memory evidence
+
+Run `bash build.sh test`. Example GCC 15 x86-64 results, not ESP linker sizes:
+
+| Item | Bytes | Basis |
+| --- | ---: | --- |
+| Vox object | 3,240 | Host sizeof with app and agent controls, includes the output queue |
+| Output | 2,912 | Already in Vox; includes 3 × 960 B synthetic PCM payloads |
+| Mock + peak meter | 112 | Host fixtures only |
+| Full 240 × 240 RGB565 buffer | 115,200 | Desktop preview, 112.5 KiB |
+| One 240 × 8 RGB565 strip | 3,840 | Pixel storage only, alternative to full buffer |
+| Two strips | 7,680 | Possible ping-pong transfer, not measured DMA |
+| One 20 ms I²S direction | 2,560 | 16,000 × 0.020 × 2 slots × 4 bytes, illustrative |
+| Four such blocks in each direction | 20,480 | Example only, excludes descriptors and alignment |
+
+The 16 kHz wire proposal is **not** the simulator's 24 kHz mono format.
+Conversion would cost additional time and memory. The sizes above omit the
+radio, TCP/IP, TLS, RTOS stacks, libraries, DMA, capture, device drivers and
+allocator overhead. The desktop executable size does not predict flash use.
+
+`firmware/display/strips.hpp` renders into caller-owned scratch memory.
+The tests compare each strip with a full frame, including PTT, processing,
+waveform, nightstand and dark mode. It repeats scene computation 30 times
+per frame. At 20 frames/s, a full refresh needs 2,304,000 bytes/s of pixel
+traffic before overhead. Benchmark this trade-off before choosing it over
+dirty regions or a single frame buffer.
+
+## Gates for a real build
+
+1. Build the [ESP-IDF diagnostic target](native.md) without peripherals.
+   Resolve the [wiring plan](wiring.md) before adding hardware drivers.
+2. Check the linker map and partition table. For example, on **confirmed**
+   4 MiB flash, two equal A/B images must each be **smaller than 2 MiB** even
+   before allowing for bootloader, metadata, NVS, settings and other partitions.
+   Require a signed image to fit the smaller slot with growth margin.
+3. Measure minimum free heap, largest DMA-capable allocation, task stack
+   high-water marks and underruns during simultaneous display, network
+   handshake/retry and duplex audio. Check interrupt-to-silence latency.
+4. Only after approval, test real authenticated update, trial boot, failed
+   self-test, reset and recovery on hardware. Studio's rollback is an
+   in-memory demonstration, not a bootloader or a signature check.
+
+Measure on the C3 SuperMini. If the measured build fails, first
+reduce display work and move optional processing off-device before considering
+a different board.

@@ -28,7 +28,10 @@ void face(Canvas& screen, State state, uint32_t ms, int peak = 0,
     const auto dawn = local ? local->morning : 0;
     const bool brief = dawn && dawn <= 4600 && local->showBriefing;
     const Animation style = local ? device->animation() : Animation{};
-    const float strength = style.intensity*.01f;
+    const auto pack = local ? local->daily.pack : Pack::Classic;
+    const float strength = style.intensity*(pack==Pack::Quiet ? .003f : .01f);
+    const Color eye = !local ? aqua : local->daily.theme==1 ? violet :
+                      local->daily.theme==2 ? rgb(255,192,103) : aqua;
     const int bounce = caring ? int(3*std::sin(2*t)) :
         std::lround((happy || sparkle ? 6 : speak ? 4 : 2)*std::sin((speak ? 10 : 3)*t));
     const Color accent = sleep ? rose : lost ? rgb(255,192,103) :
@@ -52,6 +55,17 @@ void face(Canvas& screen, State state, uint32_t ms, int peak = 0,
     if (listen) oval(120,30,6,6,rose);
     const bool available = device && (idle || lost) && !dawn && !fade;
     const auto daily = available ? &device->local.daily : nullptr;
+    if (local && idle && local->startup && !fade && !dawn && !local->daily.ringing) {
+        unsigned elapsed = 1600-local->startup;
+        oval(120,120,119,119,ink);
+        for (unsigned i=0;i<std::min(360u,elapsed*360/900);++i) {
+            float a = i*.01745329f;
+            oval(120+int(116*std::sin(a)),120-int(116*std::cos(a)),2,2,eye);
+        }
+        if (elapsed>900) for (int side : {-1,1})
+            oval(120+side*39,110,17,3+int((elapsed-900)*30/700),eye);
+        return;
+    }
     if (daily && (daily->ringing || (daily->view!=View::Eyes && !waveform))) {
         utility(screen,oval,*daily,ms,lost || !daily->online);
         return;
@@ -103,6 +117,15 @@ void face(Canvas& screen, State state, uint32_t ms, int peak = 0,
                 oval(120+px,py,4,4,mint);
             }
             if (a.move==IdleMove::Drift) glance = int(14*std::sin(p*6.283185f));
+        }
+        if (daily && idle && pack==Pack::Orbit) {
+            glance = int(10*std::cos(t*2));
+            lift = int(6*std::sin(t*2));
+        }
+        if (local && think && device->thinkingMs()>650 && !fade && !dawn &&
+            device->route()==Destination::Here && pack!=Pack::Quiet) {
+            float u = (device->thinkingMs()%1000)*.001f;
+            oval(120+int(14*std::cos(6.283185f*u)),114-int(29*std::abs(std::sin(6.283185f*u))),3,3,white);
         }
         for (int side : {-1,1}) {
             int x = 120 + 39*side + int(glance*strength), y = 110 + int(bounce*strength);
@@ -162,7 +185,29 @@ void face(Canvas& screen, State state, uint32_t ms, int peak = 0,
                 const int open = std::clamp(elapsed/40,0,30);
                 h = fade ? 33-open : 3+open;
             }
-            emotion(screen,oval,fade || dawn ? Mood::Neutral : mood,side,t,x,y,w,h);
+            if (local && device->tween() && !fade && !dawn) {
+                float open = .08f+.92f*std::abs(int(device->tween())-120)/120.f;
+                h = std::max(2,int(h*open));
+                if (open<.7f && (mood==Mood::Hearts || mood==Mood::Dizzy)) mood=Mood::Neutral;
+            }
+            emotion(screen,oval,fade || dawn ? Mood::Neutral : mood,side,t,x,y,w,h,eye);
+        }
+    }
+    if (daily && idle) {
+        for (unsigned i=0;i<std::min(12u,daily->focusCount);++i) {
+            float a = (int(i)-5.5f)*.10f;
+            oval(120+int(100*std::sin(a)),120+int(100*std::cos(a)),2,2,gold);
+        }
+        if (!waveform && local->sky==Sky::ClearScreen) {
+            for (int i=0;i<12;++i) {
+                float a=i*.523599f;
+                int r=int((ms%1400)/60);
+                if (daily->festival==Festival::Fireworks)
+                    oval(120+int(r*std::cos(a)),46+int(r*std::sin(a)),2,2,i%2 ? violet : gold);
+                if (daily->festival==Festival::Snow || daily->festival==Festival::Birthday)
+                    oval(60+i*11,41+int((ms/45+i*13)%31),2,2,
+                         daily->festival==Festival::Snow ? white : i%2 ? rose : gold);
+            }
         }
     }
     const auto sky = brief ? (local->sky==Sky::ClearScreen ? Sky::Sun : local->sky) :
@@ -183,9 +228,10 @@ void face(Canvas& screen, State state, uint32_t ms, int peak = 0,
         speak ? "SPEAKING" : sleep ? "MUTED" : lost ? "DISCONNECTED" : "IDLE";
     if (fade) label = "GOOD NIGHT";
     else if (brief) {
-        caption(screen,sky==Sky::Rain ? "RAIN 12C" : sky==Sky::Cloud ? "CLOUDS 16C" :
-                "SUNNY 21C",164,white);
-        label = "FOCUS 09:00";
+        const bool inbox = dawn < 2300;
+        caption(screen,inbox ? "2 IMPORTANT" : sky==Sky::Rain ? "RAIN 12C" :
+                sky==Sky::Cloud ? "CLOUDS 16C" : "SUNNY 21C",164,white);
+        label = inbox ? "3 TASKS" : "FOCUS 09:00";
     } else if (dawn) label = "GOOD MORNING";
     else if (countdown) {
         const auto& clock = device->local.current();
@@ -196,6 +242,7 @@ void face(Canvas& screen, State state, uint32_t ms, int peak = 0,
         label = clock.phase==Phase::Break ? "BREAK" :
                 clock.phase==Phase::Focus ? "FOCUS" : "TIMER";
     } else if (local && idle && local->reminder) label = "TIME UP";
+    else if (local && idle && local->busy) label = "BOT BUSY";
     else if (local && idle && local->dnd) label = "DND";
     else if (local && device->silentReaction()) label = "REACTION";
     if (projected) {
@@ -203,7 +250,7 @@ void face(Canvas& screen, State state, uint32_t ms, int peak = 0,
                            device->bot()==Presence::Planner ? "PLANNER" : "ACTUARIUS";
         if (device->route()==Destination::Phone) name = "MOCK PHONE";
         if (device->route()==Destination::PC) name = "MOCK PC";
-        if (device->route()==Destination::VisusPreview) name = "MOCK VISUS";
+        if (device->route()==Destination::TVPreview) name = "MOCK TV";
         caption(screen,name,37,white);
     }
     if (daily && (!daily->online || (lost && countdown))) caption(screen,"OFFLINE",21,rose);
@@ -217,7 +264,10 @@ void render(Canvas& screen, const Vox& device, uint32_t ms, int peak, bool wavef
         return;
     }
     unsigned level = std::clamp(device.local.brightness,20u,100u);
-    if (device.fadeLeft()) level = level*std::min(1400u,device.fadeLeft())/1400;
+    if (device.local.daily.eco && device.state()==State::Idle &&
+        device.local.daily.idle.age>=30000 && !device.local.daily.ringing &&
+        !device.local.morning && !device.fadeLeft()) level=20;
+    if (device.fadeLeft()) level = level*std::min<uint32_t>(1400,device.fadeLeft())/1400;
     if (device.state()==State::Listening) level = 100;
     struct Dim {
         Canvas& target;
@@ -226,6 +276,6 @@ void render(Canvas& screen, const Vox& device, uint32_t ms, int peak, bool wavef
             target.span(x,y,n,level==100 ? c : scale(c,level));
         }
     } dim{screen,level};
-    face(dim,device.state(),ms,peak,device.mood(),waveform,&device);
+    face(dim,device.state(),ms,peak,device.visibleMood(),waveform,&device);
 }
 }

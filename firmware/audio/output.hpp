@@ -34,11 +34,12 @@ public:
         ++next;
         return true;
     }
-    bool play(uint32_t now, bool quiet) {
+    bool play(uint32_t now, bool quiet, unsigned volume) {
         if (!count) return false;
         auto& entry = queue[head];
         if (now - entry.arrived >= 60) return false;
-        if (quiet) for (auto& sample : entry.samples) sample /= 4;
+        if (quiet || volume!=100) for (auto& sample : entry.samples)
+            sample = int(sample)*int(volume)/(quiet ? 400 : 100);
         sink.play(entry.samples);
         entry.samples.fill(0);
         head = (head + 1) % queue.size();

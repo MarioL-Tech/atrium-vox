@@ -18,7 +18,7 @@ text { font-family: "DejaVu Sans",sans-serif; font-size:18px; fill:#162940 }
 <text x="160" y="155" class="heading" text-anchor="middle">GC9A01</text>
 <text x="160" y="183" class="note" text-anchor="middle">Round SPI display</text>
 <text x="591" y="155" class="heading" text-anchor="middle">ESP32-C3</text>
-<text x="591" y="183" class="note" text-anchor="middle">SuperMini candidate</text>
+<text x="591" y="183" class="note" text-anchor="middle">SuperMini</text>
 <path d="M288 228H474" fill="none" stroke="#7153c6" stroke-width="4" stroke-linejoin="round"/>
 <circle cx="288" cy="228" r="6" fill="#7153c6"/>
 <circle cx="474" cy="228" r="6" fill="#7153c6"/>

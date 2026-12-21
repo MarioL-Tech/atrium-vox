@@ -9,6 +9,7 @@
 struct Greetings : vox::Meter {
     SDL_AudioDeviceID output = 0;
     bool quiet = false;
+    unsigned volume = 100;
     bool init() {
         if (SDL_InitSubSystem(SDL_INIT_AUDIO)) return false;
         int rate = espeak_Initialize(AUDIO_OUTPUT_SYNCHRONOUS,20,nullptr,
@@ -25,7 +26,8 @@ struct Greetings : vox::Meter {
             if (!pcm || count<=0) return 0;
             auto* self = static_cast<Greetings*>(events->user_data);
             if (!self) return 1;
-            for (int i=0;i<count;++i) pcm[i] /= self->quiet ? 16 : 4;
+            for (int i=0;i<count;++i)
+                pcm[i] = int(pcm[i])*int(self->volume)/(self->quiet ? 1600 : 400);
             return SDL_QueueAudio(self->output,pcm,count*sizeof(short)) != 0;
         });
         SDL_PauseAudioDevice(output,0);
@@ -45,6 +47,7 @@ struct Greetings : vox::Meter {
             c.sky==vox::Sky::Cloud ? "Good morning! Cloudy, sixteen degrees. Focus at nine." :
             "Good morning! Sunny, twenty one degrees. Focus at nine.";
         quiet = device.quietOutput();
+        volume = c.volume;
         SDL_ClearQueuedAudio(output);
         if (espeak_Synth(text,std::strlen(text)+1,0,POS_CHARACTER,0,espeakCHARS_UTF8,
                          nullptr,this)!=EE_OK) silence();

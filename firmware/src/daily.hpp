@@ -4,7 +4,14 @@
 #include <string_view>
 
 namespace vox {
-enum class View { Eyes, Digital, Analog, Breathe };
+enum class View { Eyes, Digital, Analog, Breathe, Nightstand, Planetarium, Monitor, Visualizer, Dreams, Art };
+inline constexpr std::string_view viewNames[] = {
+    "eyes","digital","analog","breathe","nightstand","planetarium","monitor","visualizer","dreams","art"
+};
+inline constexpr unsigned viewCount=sizeof(viewNames)/sizeof(viewNames[0]);
+static_assert(viewCount==unsigned(View::Art)+1);
+enum class Festival { None, Snow, Birthday, Fireworks };
+enum class Pack { Classic, Quiet, Orbit };
 enum class Profile { Playful, Calm, Professional, Mischievous };
 enum class IdleMove { Glance, DoubleBlink, Chase, Stretch, Drift };
 
@@ -45,6 +52,36 @@ struct Schedule {
 };
 
 struct Daily {
+    // Companion is always available. Optional apps are selected locally in Studio.
+    unsigned enabled=(1u<<viewCount)-1;
+    uint64_t pixelArt=0x00183c7e7e3c1800ULL;
+    float lunarCycle=0; // 0=new, 0.5=full
+    void moon(int64_t unixSeconds) {
+        constexpr int64_t synodic=2551443; // approximate mean lunation
+        int64_t delta=unixSeconds-947182440; // 2000-01-06 18:14 UTC
+        lunarCycle=float((delta%synodic+synodic)%synodic)/synodic;
+    }
+    bool select(unsigned n) {
+        if (n>=viewCount || !(enabled & (1u<<n))) return false;
+        view=static_cast<View>(n);
+        return true;
+    }
+    void nextView() {
+        for (unsigned i=1;i<=viewCount;++i)
+            if (select((unsigned(view)+i)%viewCount)) return;
+    }
+    Festival festival = Festival::None;
+    Pack pack = Pack::Classic;
+    unsigned theme = 0, focusCount = 0;
+    bool eco = false, seasonal = true;
+    int birthday = 0; // month * 100 + day; no birth year
+    void calendar(int month, int day) {
+        festival = !seasonal ? Festival::None :
+            birthday==month*100+day ? Festival::Birthday :
+            month==12 && day>=24 && day<=26 ? Festival::Snow :
+            (month==12 && day==31) || (month==1 && day==1) ? Festival::Fireworks :
+            Festival::None;
+    }
     Profile profile = Profile::Playful;
     View view = View::Eyes;
     Idle idle;

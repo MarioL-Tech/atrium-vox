@@ -52,6 +52,10 @@ struct Companion {
     Countdown clock;
     std::array<Countdown,3> extra{};
     Daily daily;
+    uint32_t startup = 0;
+    bool busy = false;
+    unsigned volume = 100;
+    bool waveform = false;
     unsigned selected = 0;
     Countdown& timerAt(unsigned i) { return i==0 ? clock : extra.at(i-1); }
     const Countdown& current() const { return selected==0 ? clock : extra.at(selected-1); }
@@ -93,8 +97,15 @@ struct Companion {
         for (auto p : {&notice,&reminder,&morning,&beat})
             *p -= std::min(*p,dt);
         daily.advance(dt);
-        for (unsigned i=0;i<=extra.size();++i)
-            if (timerAt(i).advance(dt)) reminder = 5000;
+        startup -= std::min(dt,startup);
+        for (unsigned i=0;i<=extra.size();++i) {
+            auto& slot = timerAt(i);
+            const bool focus = slot.phase==Phase::Focus;
+            if (slot.advance(dt)) {
+                reminder = 5000;
+                if (focus && daily.focusCount<9999) ++daily.focusCount;
+            }
+        }
         if (!current().remaining) nextTimer();
     }
 };

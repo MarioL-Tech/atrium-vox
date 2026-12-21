@@ -9,10 +9,13 @@ use the corresponding compiler, pkg-config and SDL2 headers/libraries.
 ```sh
 bash build.sh test   # compiler only; assertions and build/state-*.ppm
 bash build.sh sim    # desktop SDL2 executable
+bash build.sh studio # optional offline browser model and profile checks (Node.js)
 ./build/vox
 ```
 
-`bash build.sh` runs both build steps. Reference host: GCC 15.3.0 and
+`bash build.sh` runs the core tests and desktop build. See [Vox Studio](studio.md)
+for local profiles and [capacity](capacity.md) for RAM measurements.
+Reference host: GCC 15.3.0 and
 sdl2-compat 2.32.68. Optional GIF regeneration with ImageMagick 7 after tests:
 
 ```sh
@@ -86,7 +89,7 @@ does not check the host's connection.
   approval. The hint clears at retirement. Simulator topic and personality
   settings remain until changed.
 - `Mock::submitSynthetic` binds one ticket to Actuarius by default, or one
-  explicitly selected specialist. A mock phone, PC or Visus selection only
+  explicitly selected specialist. A mock phone, PC or TV selection only
   places that ticket in a local fixture slot. It cannot deliver a private
   answer, connect to a client, select media or start playback. Non-local
   turns block reply audio and mood hints immediately. The progress arc is

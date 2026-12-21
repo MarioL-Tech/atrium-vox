@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Vox Studio · Atrium</title>
+<link rel="stylesheet" href="studio.css">
+<script defer src="model.js"></script>
+<script defer src="studio.js"></script>
+<script defer src="preview.js"></script>
+</head>
+<body>
+<header><div class="brand"><i></i>Atrium <b>Vox</b></div><span class="badge">Offline studio</span>
+<select id="device" aria-label="Room"></select><button id="save">Export profile ↓</button></header>
+<div class="layout">
+<nav aria-label="Configuration"></nav>
+<main>
+<small id="crumb">WORKSPACE</small>
+<h1 id="heading">Overview</h1>
+<p id="intro">Configure a local profile. No device or service is connected.</p>
+<form id="settings" autocomplete="off">
+<section data-group="Workspace" data-page="Overview">
+<h2>Device identity</h2>
+<label>Name<input name="name" maxlength="24" required pattern="[a-zA-Z0-9 _\-]+"></label>
+<label>Room<input name="room" maxlength="24" required pattern="[a-zA-Z0-9 _\-]+"></label>
+<p>Choose a room above to switch profiles. Changes live in this tab until you export. Use short names without private details.</p>
+<h2>Today’s briefing <em>Example</em></h2>
+<div class="cards"><div><strong>21°C</strong>Sunny</div><div><strong>09:00</strong>Focus time</div>
+<div><strong>2</strong>Important emails</div><div><strong>3</strong>Open tasks</div></div>
+<p>Export a profile, then load it in the desktop simulator:</p>
+<code>./build/vox --profile vox.txt</code>
+</section>
+<section data-group="Workspace" data-page="Personality" hidden>
+<h2>Character</h2>
+<label>Profile<select name="profile"><option>Playful</option><option>Calm</option><option>Professional</option><option>Mischievous</option></select></label>
+<p>Actuarius is the default companion. Professional keeps expressions restrained; Mischievous adds a little side-eye.</p>
+<label>Animation pack<select name="pack"><option>Classic</option><option>Quiet</option><option>Orbit</option></select></label>
+<label>Seasonal celebrations<input name="seasonal" type="checkbox"></label>
+<label>Birthday · MM-DD<input name="birthday" maxlength="5" placeholder="Optional" pattern="[0-9]{2}-[0-9]{2}"></label>
+<p>No birth year needed. Snow on December 24–26, fireworks on December 31 and January 1. Birthday confetti takes precedence.</p>
+</section>
+<section data-group="Workspace" data-page="Appearance" hidden>
+<h2>Face &amp; display</h2>
+<label>Eye color<select name="theme"><option>Lagoon</option><option>Iris</option><option>Honey</option></select></label>
+<label>Home view<select name="view"><option>Eyes</option><option>Digital clock</option><option>Analog clock</option><option>Breathing</option><option>Nightstand</option><option>Planetarium</option><option>Monitor · demo</option><option>Visualizer · demo</option><option>Dreams</option><option>Pixel art</option></select></label>
+<label>Brightness <output id="level"></output><input name="brightness" type="range" min="20" max="100"></label>
+<label>Power saving<input name="eco" type="checkbox"></label>
+<p>After 30 seconds idle, dim the simulator and reduce drawing to about 8 fps. Listening always gets a bright local indicator.</p>
+<h2>Available apps</h2>
+<p>Eyes is always available. Disabled apps are skipped locally and denied to agents.</p>
+<div id="apps"></div>
+<h2>Pixel art</h2><p>Toggle pixels to draw a floating 8 × 8 animation. Choose Pixel art as your home view to preview it.</p>
+<div id="pixels"></div>
+</section>
+<section data-group="Workspace" data-page="Voice & audio" hidden>
+<h2>Voice</h2>
+<label>Quiet output<input name="quiet" type="checkbox"></label>
+<label>Reply volume<input name="volume" type="range" min="0" max="100"></label>
+<p>Quarter amplitude. Automatic quiet hours: 22:00–07:00. The optional voice build speaks only fixed greetings. This page never accesses a microphone or speaker.</p>
+<h2>Calibration <em>Synthetic</em></h2>
+<label>Inject clipping<input id="fault" type="checkbox"></label>
+<p id="calibration"></p><button id="calibrate" type="button">Start calibration</button>
+</section>
+<section data-group="Workspace" data-page="Routines" hidden>
+<h2>Daily schedule</h2>
+<label>Morning<input name="wake" type="time"></label>
+<label>Include sample briefing<input name="briefing" type="checkbox"></label>
+<label>Visual alarm<input name="alarm" type="time"></label>
+<label>Bedtime<input name="bed" type="time"></label>
+<p>Local time, while the simulator is running. Leave a time blank to disable it.</p>
+<h2>Smart reminder <em>Mock</em></h2>
+<p id="reminder"></p><button data-act="arm">Remind on arrival</button><button data-act="home">Simulate arrival</button>
+</section>
+<section data-group="Playground" data-page="Atrium-Relay" hidden>
+<h2>Agent controls <em>Exported</em></h2>
+<p>For this simulator profile only. Actuarius is the default speaker. Specialists need a one-turn selection with Tab.</p>
+<label>Actuarius<select name="actuarius"></select></label>
+<label>Inbox<select name="inbox"></select></label>
+<label>Planner<select name="planner"></select></label>
+<p>Apps includes expressions and visual settings. Full adds screen, volume, timers and routines. No level can start listening, override mute, change permissions or update firmware.</p>
+<h2>Actuarius <em>Mock</em></h2>
+<p id="thread"></p><button data-act="busy">Toggle busy</button><button data-act="continue">Continue PC chat</button>
+<h2>Find phone</h2><p id="phone"></p><button data-act="ring">Simulate ring</button><button data-act="stop">Stop</button>
+<h2>TV</h2><p id="tv"></p>
+<button data-act="app">Switch app</button><button data-act="play">Play / pause</button><button data-act="softer">−5</button><button data-act="louder">+5</button>
+<h2>Intercom</h2><p id="inbox"></p><button data-act="send" id="send"></button><button data-act="clear">Dismiss</button>
+</section>
+<section data-group="Playground" data-page="Network" hidden>
+<h2>Reconnect test <em>Mock</em></h2>
+<p>No Wi-Fi scan, password or network traffic. Disconnect to test retries after 1, 2, 4, 8, 16 and then 30 seconds.</p>
+<label>Access point available<input type="checkbox" id="reachable" checked></label>
+<p id="link"></p><button id="drop" type="button">Disconnect</button>
+</section>
+<section data-group="Playground" data-page="Diagnostics" hidden>
+<h2>Bench checks <em>Synthetic</em></h2>
+<p id="checks">No board connected. These tests use generated samples and assumed clock settings.</p>
+<button id="diagnose" type="button">Run fixture tests</button>
+<h2>Hardware status</h2><p>Unverified: board revision, rails, pinout, LCD, both microphones, amplifier and echo. Synthetic checks cannot certify hardware.</p>
+</section>
+<section data-group="Playground" data-page="Firmware updates" hidden>
+<h2>Two-slot rollback <em>Mock</em></h2>
+<p>No download or flash. Start an in-memory trial boot, then confirm health within ten seconds or the previous slot is selected automatically.</p>
+<p id="update"></p><button id="trial" type="button">Trial boot</button><button id="bad" type="button">Invalid image</button>
+<button id="confirm" type="button">Healthy</button><button id="fail" type="button">Fail boot</button>
+</section>
+</form>
+<p id="status" role="status"></p>
+</main>
+<aside>
+<div class="panel"><div class="row"><small>LIVE PREVIEW</small><span class="badge">Local</span></div>
+<canvas width="480" height="480" aria-label="Animated round face approximation"></canvas>
+<h2 id="unit"></h2><p id="companion">Actuarius · Idle</p>
+<select aria-label="Preview state" id="scene"><option>Home</option><option>Startup</option><option>Listening</option><option>Thinking</option><option>Excited</option><option>Snow</option><option>Birthday</option><option>Fireworks</option><option>Nightstand</option></select>
+<button type="button" id="pause">Pause animation</button></div>
+<p>Illustrative preview. Only settings and agent permissions are exported, never mock actions.</p>
+</aside>
+</div></body></html>

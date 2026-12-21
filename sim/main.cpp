@@ -1,9 +1,11 @@
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
-#include "../firmware/communication/mock.hpp"
+#include "audio_routes.hpp"
+#include "../firmware/communication/retry.hpp"
 #include "../firmware/display/face.hpp"
 #include <cstdio>
 #include <ctime>
+#include "profile.hpp"
 #ifdef VOX_GREETINGS
 #include "greetings.hpp"
 #endif
@@ -16,19 +18,41 @@ struct Screen {
 };
 
 int main(int argc, char** argv) {
-    vox::Daily schedule;
+    vox::Preset preset;
+    std::array<vox::Action,16> actions{};
+    unsigned queued=0;
+    auto& schedule = preset.options.daily;
     for (int i=1;i<argc;++i) {
         std::string_view flag = argv[i];
+        if (flag=="--action" && i+1<argc && queued<actions.size()) {
+            std::string_view pair=argv[++i];
+            auto eq=pair.find('=');
+            if (eq==0 || eq==pair.npos || eq+1==pair.size() || pair.size()>64) {
+                std::fputs("Expected --action key=value\n",stderr);
+                return 2;
+            }
+            actions[queued++]={pair.substr(0,eq),pair.substr(eq+1)};
+            continue;
+        }
+        if (flag=="--profile" && i==1 && i+1<argc) {
+            std::ifstream input(argv[++i]);
+            if (!vox::readPreset(input,preset)) {
+                std::fputs("Invalid or missing Vox profile\n",stderr);
+                return 2;
+            }
+            continue;
+        }
         auto option = flag=="--alarm" ? &schedule.alarm : flag=="--wake" ? &schedule.wake :
                       flag=="--bedtime" ? &schedule.bed : nullptr;
         if (!option || ++i>=argc || (option->minute=vox::minuteOfDay(argv[i]))<0) {
-            std::fputs("Usage: vox [--alarm HH:MM] [--wake HH:MM] [--bedtime HH:MM]\n",stderr);
+            std::fputs("Usage: vox [--profile FILE] [--action key=value] [--alarm HH:MM] [--wake HH:MM] [--bedtime HH:MM]\n",stderr);
             return 2;
         }
     }
     SDL_SetMainReady();
     if (SDL_Init(SDL_INIT_VIDEO) != 0) return 1;
-    vox::Mock mock;
+    vox::AudioRoutes mock;
+    vox::Retry retry;
 #ifdef VOX_GREETINGS
     Greetings meter;
     if (!meter.init()) {
@@ -51,16 +75,24 @@ int main(int argc, char** argv) {
     }
     vox::Vox device(mock,meter);
     bool muted = false, linked = true, running = true;
-    bool waveform = false;
     bool music = false;
     unsigned light = 0;
     uint32_t lastBeat = 0;
     auto& local = device.local;
     auto& daily = local.daily;
-    daily = schedule;
+    local = preset.options;
+    if (!device.configure(preset.permissions)) return 2;
+    auto action=[&](vox::Action request) {
+        const bool ok=mock.command(device,request);
+        std::fprintf(stderr,"Mock control: %s\n",ok ? "accepted" : "denied");
+    };
+    device.tick(SDL_GetTicks());
+    local.startup = 1600;
     device.mute(muted);
     device.link(linked);
     Screen screen;
+    uint32_t lastDraw = 0;
+    bool wasOn = true;
     while (running) {
         auto now = SDL_GetTicks();
         SDL_Event e;
@@ -72,16 +104,41 @@ int main(int argc, char** argv) {
             }
             if (e.type == SDL_KEYUP && e.key.keysym.sym == SDLK_SPACE) device.talk(false);
             if (e.type != SDL_KEYDOWN || e.key.repeat) continue;
+            local.startup = 0;
             switch (e.key.keysym.sym) {
+            case SDLK_0: mock.setPrivate(device,!mock.privacy); break;
+            case SDLK_9: {
+                auto out=mock.requested();
+                mock.available(device,out,!mock.online[unsigned(out)]);
+                break;
+            }
+            case SDLK_F7: case SDLK_F8: case SDLK_F9: case SDLK_F10: case SDLK_F11:
+                if (e.key.keysym.mod & KMOD_CTRL) {
+                    mock.select(device,mock.phrases[e.key.keysym.sym-SDLK_F7],
+                                e.key.keysym.mod & KMOD_SHIFT);
+                } else {
+                    constexpr const char* apps[]={"planetarium","monitor","visualizer","dreams","art"};
+                    action({"app",apps[e.key.keysym.sym-SDLK_F7]});
+                }
+                break;
+            case SDLK_F12: action({"app","eyes"}); break;
+            case SDLK_e: daily.eco = !daily.eco; break;
+            case SDLK_s: local.busy = !local.busy; break;
             case SDLK_F1: mock.choose(device,vox::Mock::Sarcasm); break;
             case SDLK_F2: mock.choose(device,vox::Mock::Compliment); break;
             case SDLK_F3: mock.choose(device,vox::Mock::Mishap); break;
             case SDLK_F4: mock.choose(device,vox::Mock::Embarrassed); break;
             case SDLK_F5: mock.choose(device,vox::Mock::Complex); break;
+            case SDLK_F6:
+                // Loss of the fake access point retires playback immediately.
+                device.link(false);
+                linked = false;
+                retry.lost(now);
+                break;
             case SDLK_f: daily.profile = static_cast<vox::Profile>((int(daily.profile)+1)%4); break;
             case SDLK_k:
-                waveform = false;
-                daily.view = static_cast<vox::View>((int(daily.view)+1)%4);
+                local.waveform = false;
+                daily.nextView();
                 break;
             case SDLK_i: daily.online = !daily.online; break;
             case SDLK_v:
@@ -124,7 +181,7 @@ int main(int argc, char** argv) {
             case SDLK_o: mock.display(device,vox::DisplayIntent::ScreenOff); break;
             case SDLK_u: mock.display(device,vox::DisplayIntent::ScreenOn); break;
             case SDLK_l: device.wakeScreen(); break;
-            case SDLK_w: waveform = !waveform; break;
+            case SDLK_w: local.waveform = !local.waveform; break;
             case SDLK_1: mock.choose(device,vox::Mock::General); break;
             case SDLK_2: mock.choose(device,vox::Mock::Puzzle); break;
             case SDLK_3: mock.choose(device,vox::Mock::GoodNews); break;
@@ -137,14 +194,22 @@ int main(int argc, char** argv) {
             case SDLK_SPACE: device.talk(true); break;
             case SDLK_m: muted = !muted; device.mute(muted); break;
             case SDLK_d:
+                retry.cancel();
                 linked = !linked;
                 device.link(linked);
                 break;
             case SDLK_x: device.interrupt(); break;
             }
         }
+        if (retry.due(now) && daily.online) {
+            retry.cancel();
+            linked=true;
+            device.link(true);
+        }
         const auto wall = std::time(nullptr);
         if (auto tm = std::localtime(&wall)) {
+            daily.moon(wall);
+            daily.calendar(tm->tm_mon+1,tm->tm_mday);
             device.wallTime(tm->tm_year*366+tm->tm_yday,
                             tm->tm_hour*3600+tm->tm_min*60+tm->tm_sec);
         }
@@ -153,11 +218,21 @@ int main(int argc, char** argv) {
             lastBeat = now;
         }
         mock.step(device,now);
-        char title[160];
+        if (queued && mock.lastTurn) {
+            if (mock.lastTurn==1)
+                for (unsigned i=0;i<queued;++i) action(actions[i]);
+            queued=0;
+        }
+        char title[240];
         constexpr const char* bots[] = {"Actuarius","Inbox","Planner"};
         constexpr const char* profiles[] = {"Playful","Calm","Professional","Mischievous"};
-        constexpr const char* routes[] = {"Vox","Mock phone","Mock PC","Mock Visus"};
-        std::snprintf(title,sizeof title,"Vox | Next: %s / %s | %s | %s%s%s%s%s%s",
+        constexpr const char* routes[] = {"Vox","Mock phone","Mock PC","Mock TV"};
+        auto output=mock.producing ? mock.current : mock.resolve();
+        std::snprintf(title,sizeof title,"Mock audio: %s%s%s%s | %s / %s | Next: %s / %s | %s | %s%s%s%s%s%s",
+            mock.names[unsigned(output)],mock.privacy ? " (private)" : "",
+            mock.temporary ? " (once)" : "",
+            !mock.online[unsigned(mock.requested())] ? " (preferred offline)" : "",
+            preset.name.c_str(),preset.room.c_str(),
             bots[int(mock.nextBot)],routes[int(mock.nextRoute)],profiles[int(daily.profile)],
             device.quietOutput() ? "Quiet " : "Normal ",
             local.dnd ? "DND " : "", local.briefing ? "Briefing " : "",
@@ -165,8 +240,17 @@ int main(int argc, char** argv) {
             device.screenOn() ? "" : "Dark (L: wake)");
         if (std::string_view(SDL_GetWindowTitle(window)) != title)
             SDL_SetWindowTitle(window,title);
-        if (device.screenOn()) {
-            vox::render(screen,device,now,meter.peak,waveform);
+        const bool on = device.screenOn();
+        const bool economize = daily.eco && device.state()==vox::State::Idle &&
+            daily.idle.age>=30000 && !daily.ringing && !local.morning && !device.fadeLeft();
+        if (wasOn==on && (!on || (economize && now-lastDraw<125))) {
+            SDL_Delay(20);
+            continue;
+        }
+        wasOn = on;
+        lastDraw = now;
+        if (on) {
+            vox::render(screen,device,now,meter.peak,local.waveform);
             SDL_UpdateTexture(texture,nullptr,screen.pixels,sizeof screen.pixels[0]);
             SDL_RenderCopy(renderer,texture,nullptr,nullptr);
         } else {

@@ -24,7 +24,7 @@ struct Mock : Adapter {
     Presence nextBot = Presence::Actuarius, source = Presence::Actuarius;
     Destination nextRoute = Destination::Here, target = Destination::Here;
     // A fake second client can follow the same synthetic ticket, never its audio.
-    Ticket phone = 0, pc = 0, visusPreview = 0;
+    Ticket phone = 0, pc = 0, tvPreview = 0;
     bool reactOnly = false;
     void choose(Vox& device, Topic next) {
         topic = next;
@@ -43,6 +43,10 @@ struct Mock : Adapter {
                        lively ? Effect::Ripple : Effect::Breathe);
     }
     Ticket lastTurn = 0, producing = 0;
+    uint32_t sequence = 0;
+    bool command(Vox& device, Action action) {
+        return producing && device.control(producing,source,++sequence,action);
+    }
     // Simulate a trusted choice for this reply, never parse arbitrary text.
     bool display(Vox& device, DisplayIntent intent) {
         return device.displayIntent(producing, intent);
@@ -56,9 +60,10 @@ struct Mock : Adapter {
         nextRoute = Destination::Here;
         phone = target==Destination::Phone ? id : 0;
         pc = target==Destination::PC ? id : 0;
-        visusPreview = target==Destination::VisusPreview ? id : 0;
+        tvPreview = target==Destination::TVPreview ? id : 0;
         ++submissions;
         lastTurn = producing = id;
+        sequence = 0;
         elapsed = 0;
         const bool silent = reactOnly;
         reactOnly = false;
@@ -71,7 +76,7 @@ struct Mock : Adapter {
     void disconnected() override {
         source = nextBot = Presence::Actuarius;
         target = nextRoute = Destination::Here;
-        phone = pc = visusPreview = producing = 0;
+        phone = pc = tvPreview = producing = 0;
         reactOnly = false;
     }
     void step(Vox& device, uint32_t now) {

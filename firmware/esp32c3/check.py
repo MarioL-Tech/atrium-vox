@@ -1,0 +1,56 @@
+"""Check source partitions and, when available, IDF output files. No device I/O."""
+import csv
+import hashlib
+import json
+from pathlib import Path
+import struct
+import sys
+
+root = Path(__file__).resolve().parent
+flash = 4 * 1024 * 1024
+slots = {}
+end = 0x9000
+with (root / "partitions.csv").open() as source:
+    for row in csv.reader(line for line in source if not line.startswith("#")):
+        name, kind, subtype, offset, length = map(str.strip, row)
+        start, size = int(offset, 0), int(length, 0)
+        if start < end or start % 4096 or size <= 0 or size % 4096 or start + size > flash:
+            sys.exit(f"Invalid partition: {name}")
+        end = start + size
+        if kind == "app" and start % 65536:
+            sys.exit(f"Misaligned app: {name}")
+        slots[name] = (kind, subtype, start, size)
+
+if (slots.get("otadata") != ("data", "ota", 0xd000, 0x2000)
+        or slots.get("ota_0") != ("app", "ota_0", 0x10000, 0x1f0000)
+        or slots.get("ota_1") != ("app", "ota_1", 0x200000, 0x1f0000)):
+    sys.exit("Unexpected A/B layout")
+print(f"Partition plan: two {slots['ota_0'][3]} byte slots, {flash-end} bytes at end")
+
+if len(sys.argv) > 1:
+    out = Path(sys.argv[1])
+    expected = {
+        "0x0": "bootloader/bootloader.bin",
+        "0x8000": "partition_table/partition-table.bin",
+        "0xd000": "ota_data_initial.bin",
+        "0x10000": "vox_probe.bin",
+    }
+    manifest = json.loads((out / "flasher_args.json").read_text())
+    if manifest["flash_files"] != expected or manifest["extra_esptool_args"]["chip"] != "esp32c3":
+        sys.exit("Unexpected target or image offsets")
+    if (out / "ota_data_initial.bin").stat().st_size != slots["otadata"][3]:
+        sys.exit("OTA metadata size mismatch")
+    table = (out / "partition_table/partition-table.bin").read_bytes()
+    for i, (name, (_, _, start, size)) in enumerate(slots.items()):
+        magic, kind, sub, address, length, label = struct.unpack_from("<HBBII16s", table, 32*i)
+        if (magic, label.rstrip(b"\0").decode(), address, length) != (0x50AA, name, start, size):
+            sys.exit(f"Generated table mismatch: {name}")
+        if name.startswith("ota_") and (kind, sub) != (0, 0x10 + int(name[-1])):
+            sys.exit("Invalid OTA slot type")
+    for path, limit in [("bootloader/bootloader.bin", 0x8000), ("vox_probe.bin", slots["ota_0"][3])]:
+        image = (out / path).read_bytes()
+        if len(image)<24 or image[0]!=0xe9 or int.from_bytes(image[12:14], "little")!=5 or len(image)>limit:
+            sys.exit(f"Not a fitting ESP32-C3 image: {path}")
+        if image[23]!=1 or hashlib.sha256(image[:-32]).digest()!=image[-32:]:
+            sys.exit(f"Missing or incorrect image digest: {path}")
+        print(f"{path}: {len(image)} bytes; {limit-len(image)} bytes remaining")

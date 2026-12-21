@@ -7,7 +7,7 @@ the design, **not** populated parts, electrical nets or revisions.
 
 | Qty | Owner-confirmed | CAD evidence | Still needed before wiring |
 | --- | --- | --- | --- |
-| 1 | ESP32 SuperMini | ESP32-C3 SuperMini PCB reference and matching STEP | Actual chip marking, board revision, both sides and exact pinout; C3 not electrically confirmed, no S3 assumption |
+| 1 | ESP32-C3 SuperMini; ROM confirmed C3 v0.4, 4 MiB embedded XMC flash | Matching PCB reference and STEP | Verify PCB revision, exact header pinout and USB power path |
 | 1 | Round display | GC9A01 PCB and faceplate; Teyleten Robot 1.28 inch GC9A01 240×240 STEP | Actual controller/module, pin order, bus, voltage, backlight circuit and orientation |
 | 2 | INMP441 I²S | Left and right references and microphone STEP | Breakout revision, L/R straps, output release behavior, supply and port location |
 | 1 | SPK 312815 3W | Matching reference and STEP | Rated nominal impedance in Ω, rated conditions, polarity and datasheet; 3 W is not impedance |

@@ -1,7 +1,8 @@
 # Proposed wiring · Atrium-Vox
 
-> **Unverified design, not a soldering guide.** The CAD references an ESP32-C3
-> SuperMini and a 240 × 240 GC9A01 SPI display. The amplifier photo shows a
+> **Unverified wiring, not a soldering guide.** The owner confirmed the
+> ESP32-C3 SuperMini. The CAD references a 240 × 240 GC9A01 SPI display.
+> The amplifier photo shows a
 > MAX98357A breakout. Physical board revisions, header positions, voltages and
 > load ratings still need confirmation. Do not apply this map to an S3 or
 > another SuperMini variant. No GPIO numbers are compiled into the firmware.

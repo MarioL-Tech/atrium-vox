@@ -1,5 +1,8 @@
 #include "../firmware/communication/mock.hpp"
+#include "../sim/audio_routes.hpp"
 #include "../firmware/display/face.hpp"
+#include "../firmware/display/strips.hpp"
+#include "../firmware/communication/retry.hpp"
 #include <cassert>
 #include <cstdio>
 
@@ -370,12 +373,12 @@ void projections() {
     auto& a=f.adapter;
     Preview screen;
     uint32_t now=0;
-    for (auto route : {Destination::Phone, Destination::PC, Destination::VisusPreview}) {
+    for (auto route : {Destination::Phone, Destination::PC, Destination::TVPreview}) {
         a.nextRoute = route;
         a.nextBot = Presence::Planner;
         auto id = f.submit();
         assert(d.bot()==Presence::Planner && d.route()==route && d.silentReaction());
-        assert((route==Destination::Phone ? a.phone : route==Destination::PC ? a.pc : a.visusPreview)==id);
+        assert((route==Destination::Phone ? a.phone : route==Destination::PC ? a.pc : a.tvPreview)==id);
         assert(!d.frame(id,0,f.block,0) && !d.suggest(id,"curious"));
         assert(!d.project(id,Presence::Planner,Destination::Here,1));
         for (int i=1;i<=201;i++) {
@@ -419,13 +422,109 @@ void projections() {
     assert(d.bot()==Presence::Actuarius && d.route()==Destination::Here);
 }
 
+void stripChecks() {
+    Fixture f;
+    Strips<> strips;
+    static_assert(sizeof(strips.pixels)==3840);
+    auto verify=[&](int time,bool waveform=false) {
+        Preview full{};
+        render(full,f.d,time,5000,waveform);
+        unsigned rows=0;
+        strips.draw(f.d,time,5000,waveform,[&](int top, const auto& pixels) {
+            assert(int(rows)==top);
+            for (const auto& row:pixels) {
+                assert(std::equal(row,row+240,full.pixels[rows]));
+                ++rows;
+            }
+        });
+        assert(rows==240);
+    };
+    verify(0);
+    auto& day=f.d.local.daily;
+    for (unsigned i=5;i<viewCount;++i) {
+        assert(day.select(i));
+        for (int j=0;j<4;++j) {
+            day.moon(947182440+2551443*j/4);
+            verify(1000*j);
+        }
+    }
+    assert(day.select(0));
+    f.d.talk(true);
+    verify(100);
+    f.d.talk(false);
+    f.d.tick(750);
+    verify(750);
+    verify(755,true);
+    f.d.interrupt();
+    f.d.local.daily.view=View::Nightstand;
+    verify(800);
+    f.d.bedtime();
+    f.d.tick(4000);
+    verify(4000);
+}
+
+void personalityChecks() {
+    Retry retry;
+    uint32_t when=UINT32_MAX-400;
+    retry.lost(when);
+    for (unsigned delay : {1000,2000,4000,8000,16000,30000,30000}) {
+        when+=delay;
+        assert(!retry.due(when-1) && retry.due(when));
+    }
+    retry.cancel();
+    assert(!retry.waiting() && !retry.due(when+30000));
+    Fixture f;
+    auto& d=f.d;
+    auto& c=d.local;
+    auto& day=c.daily;
+    Preview screen;
+    day.birthday=229;
+    for (auto date : {229,1225,1231,101,402}) {
+        day.calendar(date/100,date%100);
+        assert(day.festival==(date==229 ? Festival::Birthday : date==1225 ? Festival::Snow :
+               date==402 ? Festival::None : Festival::Fireworks));
+        for (int i=0;i<5;i++) render(screen,d,i*140,0);
+    }
+    day.seasonal=false;
+    day.calendar(2,29);
+    assert(day.festival==Festival::None);
+    c.startup=1600;
+    for (unsigned ms=0;ms<1600;ms+=20) {
+        d.tick(ms);
+        render(screen,d,ms,0);
+    }
+    d.talk(true);
+    assert(c.startup==0);
+    day.view=View::Nightstand;
+    day.eco=true;
+    day.theme=2;
+    render(screen,d,1600,0);
+    assert(screen.pixels[30][120]==rose && screen.pixels[110][81]==aqua);
+    d.talk(false);
+    auto id=f.adapter.producing;
+    assert(d.suggest(id,"joyful"));
+    assert(d.visibleMood()==Mood::Neutral);
+    d.tick(1900);
+    assert(d.visibleMood()==Mood::Joyful);
+    d.interrupt();
+    c.addTimer(0,true);
+    c.addTimer(0,true);
+    d.tick(1900+25*60000);
+    assert(day.focusCount==2);
+    render(screen,d,2000,0);
+    assert(!screen.pixels[2][120]);
+    d.tick(1900+30*60000);
+    assert(day.focusCount==2);
+}
+
 // Optional contact-free animation export, using the same loop and renderer.
 void demo() {
     Fixture f;
     Preview screen;
-    for (int ms=0;ms<30000;ms+=20) {
+    f.d.local.startup=1600;
+    for (int ms=0;ms<36100;ms+=20) {
         switch (ms) {
-        case 1200: f.d.talk(true); break;
+        case 1800: f.d.talk(true); break;
         case 2400: f.adapter.choose(f.d,Mock::Puzzle); f.d.talk(false); break;
         case 3400: f.adapter.choose(f.d,Mock::GoodNews); break;
         case 4400: f.adapter.choose(f.d,Mock::DifficultDay); break;
@@ -444,6 +543,14 @@ void demo() {
         case 22600: f.adapter.choose(f.d,Mock::Mishap); break;
         case 24000: f.d.local.daily.view=View::Analog; f.d.wallTime(1,36500); break;
         case 26000: f.d.local.daily.view=View::Breathe; break;
+        case 30000: f.d.local.daily.view=View::Nightstand; break;
+        case 31600:
+            f.d.local.daily.view=View::Eyes;
+            f.d.local.daily.calendar(12,25);
+            f.d.local.daily.focusCount=4;
+            break;
+        case 33100: f.d.local.daily.calendar(12,31); break;
+        case 34600: f.d.local.daily.festival=Festival::Birthday; break;
         }
         f.adapter.step(f.d,ms);
         if (ms%100==0) {
@@ -453,11 +560,127 @@ void demo() {
     }
 }
 
+void audioRoutes() {
+    AudioRoutes a;
+    Meter meter;
+    Vox d(a,meter);
+    using Out=AudioRoutes::Output;
+    d.link(true);
+    d.mute(false);
+    auto turn=[&](Out expected) {
+        d.talk(true);
+        d.talk(false);
+        assert(a.current==expected);
+        assert(d.silentReaction()==(expected!=Out::Vox));
+        return a.lastTurn;
+    };
+    auto id=turn(Out::Vox);
+    assert(d.frame(id,0,Block{},0));
+    assert(!a.select(d,"TV") && d.pending()==1);
+    assert(a.select(d,"Sprich über den Fernseher") && !d.pending());
+    assert(!d.frame(id,1,Block{},0));
+    a.nextBot=Presence::Planner;
+    id=turn(Out::TV);
+    assert(d.bot()==Presence::Planner && !d.frame(id,0,Block{},0));
+    assert(d.suggest(id,"joyful"));
+    a.available(d,Out::TV,false);
+    assert(!a.producing && !d.frame(id,0,Block{},0));
+    turn(Out::Vox);
+    a.available(d,Out::TV,true);
+    assert(a.current==Out::Vox);
+    turn(Out::TV);
+    assert(d.bot()==Presence::Actuarius);
+    assert(a.select(d,"Sprich über den Laptop",true));
+    turn(Out::Laptop);
+    turn(Out::TV);
+    a.setPrivate(d,true);
+    turn(Out::Text);
+    assert(a.select(d,"Sprich über meine Kopfhörer"));
+    turn(Out::Headphones);
+    a.available(d,Out::Headphones,false);
+    turn(Out::Text);
+    d.link(false);
+    d.link(true);
+    turn(Out::Text);
+    a.setPrivate(d,false);
+    turn(Out::Vox);
+    assert(a.select(d,"Antworte nur schriftlich"));
+    turn(Out::Text);
+    assert(a.select(d,"Sprich über Vox"));
+    a.reactOnly=true;
+    turn(Out::Text);
+    a.nextRoute=Destination::Phone;
+    turn(Out::Text);
+    turn(Out::Vox);
+    std::puts("PASS: mock audio destinations, overrides, loss, privacy and interruption");
+}
+
+void controls() {
+    Fixture f;
+    auto& d=f.d;
+    auto& a=f.adapter;
+    auto& c=d.local;
+    auto& day=c.daily;
+    auto cmd=[&](Action action){ return a.command(d,action); };
+    a.nextBot=Presence::Planner;
+    auto id=f.submit();
+    assert(!d.control(id,Presence::Actuarius,1,{"volume","0"}));
+    assert(cmd({"mood","joyful"}) && !cmd({"app","dreams"}));
+    assert(!d.displayIntent(id,DisplayIntent::Bedtime));
+    assert(d.configure({Access::Full,Access::Off,Access::Apps}));
+    assert(!d.control(id,Presence::Planner,3,{"app","dreams"}));
+    a.nextBot=Presence::Inbox;
+    id=f.submit();
+    assert(!cmd({"mood","joyful"}) && !d.suggest(id,"joyful"));
+    a.nextBot=Presence::Planner;
+    id=f.submit();
+    day.enabled &= ~(1u<<unsigned(View::Monitor));
+    assert(!cmd({"app","monitor"}) && !cmd({"screen","off"}));
+    assert(cmd({"app","planetarium"}) && day.view==View::Planetarium);
+    day.nextView();
+    assert(day.view==View::Visualizer);
+    assert(!cmd({"alarm","06:30"}) && !cmd({"volume","0"}));
+    id=f.submit();
+    assert(d.bot()==Presence::Actuarius);
+    assert(!d.control(id,d.bot(),2,{"timer","30"}));
+    assert(cmd({"timer","30"}) && !d.control(id,d.bot(),1,{"timer","30"}));
+    assert(c.selected==0 && !c.extra[0].remaining);
+    assert(cmd({"focus","start"}) && cmd({"cancel","1"}) && !c.clock.remaining);
+    assert(!cmd({"cancel","0"}) && !cmd({"timer","6000"}));
+    assert(cmd({"alarm","06:30"}) && !cmd({"alarm","25:00"}) && day.alarm.minute==390);
+    assert(cmd({"volume","50"}) && !cmd({"volume","101"}));
+    assert(d.frame(id,0,f.block,0));
+    d.tick(20);
+    assert(f.meter.peak==617);
+    for (auto key:{"approve","mute","capture","permission","update","agent","route","link"})
+        assert(!cmd({key,"1"}));
+    assert(cmd({"screen","off"}) && !d.screenOn());
+    d.wakeScreen();
+    assert(!cmd({"screen","off"}) && d.screenOn());
+    assert(cmd({"stop","playback"}) && !d.frame(id,1,f.block,20));
+    assert(!f.meter.peak && !cmd({"app","eyes"}));
+    a.nextRoute=Destination::Phone;
+    id=f.submit();
+    assert(!cmd({"volume","0"}) && !d.displayIntent(id,DisplayIntent::ScreenOff));
+    id=f.submit();
+    d.link(false);
+    d.link(true);
+    assert(!d.control(id,Presence::Actuarius,1,{"app","art"}));
+    id=f.submit();
+    d.mute(true);
+    assert(!d.control(id,Presence::Actuarius,1,{"app","art"}));
+    std::puts("PASS: mock agent controls, apps, grants, turn binding and replay rejection");
+}
+
 int main(int argc, char** argv) {
     if (argc==2 && std::string_view(argv[1])=="--demo") {
         demo();
         return 0;
     }
+    stripChecks();
+    controls();
+    audioRoutes();
+    personalityChecks();
     dailyChecks();
     projections();
     companionChecks();
@@ -487,4 +710,6 @@ int main(int argc, char** argv) {
         screen.save(index++);
     }
     std::puts("PASS: privacy, playback, companion, daily routines, timers, Actuarius and mock routes");
+    std::printf("Host sizes in bytes: Vox %zu (includes Output %zu), Mock %zu, Meter %zu, full preview %zu\n",
+                sizeof(Vox),sizeof(Output),sizeof(Mock),sizeof(Meter),sizeof(Preview));
 }
