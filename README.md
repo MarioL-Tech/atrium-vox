@@ -120,7 +120,7 @@ not reliable wake-up alarms. The app must be running. See
 
 - [Build, tests and integration boundary](docs/setup.md)
 - [Hardware evidence and open questions](hardware/BOM.md)
-- [Unassigned pin table](docs/wiring.md)
+- [Proposed GPIO map and power checks](docs/wiring.md) · [Wiring diagram](docs/wiring.svg) (unverified)
 - [Mechanical assembly guide](docs/assembly.md)
 - [Hardware bring-up gates](docs/bring-up.md)
 

@@ -1,0 +1,167 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1020" viewBox="0 0 1200 1020" role="img" aria-labelledby="title description">
+<title id="title">Atrium-Vox proposed ESP32-C3 wiring</title>
+<desc id="description">Unverified logical connections for the GC9A01, two INMP441 microphones and MAX98357A. Dots join shared lines. Power labels denote common nets. See wiring.md before assembly.</desc>
+<style>
+text { font-family: "DejaVu Sans",sans-serif; font-size:18px; fill:#162940 }
+.heading {font-size:21px;font-weight:bold}
+.small {font-size:16px}
+.note {font-size:16px;fill:#495e79}
+.teal {fill:#006a68;font-weight:bold}
+.red {fill:#a62e31;font-weight:bold}
+</style>
+<rect width="1200" height="1020" fill="#f3f6fb"/>
+<text x="32" y="42" class="heading" text-anchor="start">ATRIUM-VOX   /   PROPOSED WIRING</text>
+<text x="1168" y="42" class="red" text-anchor="end">UNVERIFIED  ·  DO NOT POWER YET</text>
+<text x="32" y="78" class="note" text-anchor="start">Logical nets, not header order. Dots mark connections. Crossings without dots are separate.</text>
+<rect x="32" y="115" width="256" height="420" rx="14" fill="#fff" stroke="#c2cfde" stroke-width="2"/>
+<rect x="474" y="115" width="234" height="420" rx="14" fill="#e5edfc" stroke="#c2cfde" stroke-width="2"/>
+<text x="160" y="155" class="heading" text-anchor="middle">GC9A01</text>
+<text x="160" y="183" class="note" text-anchor="middle">Round SPI display</text>
+<text x="591" y="155" class="heading" text-anchor="middle">ESP32-C3</text>
+<text x="591" y="183" class="note" text-anchor="middle">SuperMini candidate</text>
+<path d="M288 228H474" fill="none" stroke="#7153c6" stroke-width="4" stroke-linejoin="round"/>
+<circle cx="288" cy="228" r="6" fill="#7153c6"/>
+<circle cx="474" cy="228" r="6" fill="#7153c6"/>
+<text x="266" y="234" class="" text-anchor="end">SCL / CLK</text>
+<text x="381" y="219" class="note" text-anchor="middle">Clock</text>
+<text x="490" y="234" class="" text-anchor="start">IO6</text>
+<path d="M288 269H474" fill="none" stroke="#7153c6" stroke-width="4" stroke-linejoin="round"/>
+<circle cx="288" cy="269" r="6" fill="#7153c6"/>
+<circle cx="474" cy="269" r="6" fill="#7153c6"/>
+<text x="266" y="275" class="" text-anchor="end">SDA / MOSI</text>
+<text x="381" y="260" class="note" text-anchor="middle">Pixels</text>
+<text x="490" y="275" class="" text-anchor="start">IO7</text>
+<path d="M288 310H474" fill="none" stroke="#7153c6" stroke-width="4" stroke-linejoin="round"/>
+<circle cx="288" cy="310" r="6" fill="#7153c6"/>
+<circle cx="474" cy="310" r="6" fill="#7153c6"/>
+<text x="266" y="316" class="" text-anchor="end">RES / RST</text>
+<text x="381" y="301" class="note" text-anchor="middle">Reset</text>
+<text x="490" y="316" class="" text-anchor="start">IO5</text>
+<path d="M288 351H474" fill="none" stroke="#7153c6" stroke-width="4" stroke-linejoin="round"/>
+<circle cx="288" cy="351" r="6" fill="#7153c6"/>
+<circle cx="474" cy="351" r="6" fill="#7153c6"/>
+<text x="266" y="357" class="" text-anchor="end">CS</text>
+<text x="381" y="342" class="note" text-anchor="middle">Select</text>
+<text x="490" y="357" class="" text-anchor="start">IO10</text>
+<path d="M288 392H474" fill="none" stroke="#7153c6" stroke-width="4" stroke-linejoin="round"/>
+<circle cx="288" cy="392" r="6" fill="#7153c6"/>
+<circle cx="474" cy="392" r="6" fill="#7153c6"/>
+<text x="266" y="398" class="" text-anchor="end">DC</text>
+<text x="381" y="383" class="note" text-anchor="middle">Mode</text>
+<text x="490" y="398" class="" text-anchor="start">IO21</text>
+<path d="M288 433H474" fill="none" stroke="#7153c6" stroke-width="4" stroke-linejoin="round"/>
+<circle cx="288" cy="433" r="6" fill="#7153c6"/>
+<circle cx="474" cy="433" r="6" fill="#7153c6"/>
+<text x="266" y="439" class="" text-anchor="end">BL / BLK *</text>
+<text x="381" y="424" class="note" text-anchor="middle">Logic only</text>
+<text x="490" y="439" class="" text-anchor="start">IO20</text>
+<text x="54" y="481" class="teal" text-anchor="start">VCC → 3V3 *</text>
+<text x="54" y="511" class="" text-anchor="start">GND → GND</text>
+<text x="591" y="481" class="teal" text-anchor="middle">USB-C input only</text>
+<text x="591" y="511" class="small" text-anchor="middle">IO2, 8, 9 reserved</text>
+<rect x="903" y="115" width="265" height="231" rx="14" fill="#fff" stroke="#c2cfde" stroke-width="2"/>
+<text x="924" y="153" class="heading" text-anchor="start">INMP441  /  LEFT</text>
+<text x="924" y="197" class="" text-anchor="start">WS</text>
+<text x="924" y="238" class="" text-anchor="start">SCK</text>
+<text x="924" y="279" class="" text-anchor="start">SD *</text>
+<text x="1000" y="197" class="teal" text-anchor="start">VDD → 3V3</text>
+<text x="1000" y="238" class="small" text-anchor="start">GND → GND</text>
+<text x="1000" y="279" class="teal" text-anchor="start">L/R → GND</text>
+<text x="924" y="322" class="note" text-anchor="start">Left slot  ·  WS low</text>
+<rect x="903" y="363" width="265" height="231" rx="14" fill="#fff" stroke="#c2cfde" stroke-width="2"/>
+<text x="924" y="401" class="heading" text-anchor="start">INMP441  /  RIGHT</text>
+<text x="924" y="445" class="" text-anchor="start">WS</text>
+<text x="924" y="486" class="" text-anchor="start">SCK</text>
+<text x="924" y="527" class="" text-anchor="start">SD *</text>
+<text x="1000" y="445" class="teal" text-anchor="start">VDD → 3V3</text>
+<text x="1000" y="486" class="small" text-anchor="start">GND → GND</text>
+<text x="1000" y="527" class="teal" text-anchor="start">L/R → 3V3</text>
+<text x="924" y="570" class="note" text-anchor="start">Right slot  ·  WS high</text>
+<rect x="903" y="611" width="265" height="218" rx="14" fill="#fff" stroke="#c2cfde" stroke-width="2"/>
+<text x="924" y="648" class="heading" text-anchor="start">MAX98357A</text>
+<text x="924" y="693" class="" text-anchor="start">LRC</text>
+<text x="924" y="734" class="" text-anchor="start">BCLK</text>
+<text x="924" y="775" class="" text-anchor="start">DIN</text>
+<text x="1000" y="693" class="red" text-anchor="start">VIN → 5V *</text>
+<text x="1000" y="734" class="small" text-anchor="start">GND → GND</text>
+<text x="1000" y="775" class="small" text-anchor="start">GAIN, SD *</text>
+<text x="947" y="817" class="" text-anchor="start">OUT−</text>
+<text x="1073" y="817" class="" text-anchor="start">OUT+</text>
+<text x="690" y="234" class="" text-anchor="end">IO0</text>
+<text x="690" y="252" class="note" text-anchor="end">WS</text>
+<path d="M708 228H757V191" fill="none" stroke="#097d8b" stroke-width="4" stroke-linejoin="round"/>
+<path d="M757 228V687" fill="none" stroke="#097d8b" stroke-width="4" stroke-linejoin="round"/>
+<circle cx="708" cy="228" r="6" fill="#097d8b"/>
+<circle cx="757" cy="228" r="6" fill="#097d8b"/>
+<path d="M757 191H903" fill="none" stroke="#097d8b" stroke-width="4" stroke-linejoin="round"/>
+<circle cx="757" cy="191" r="6" fill="#097d8b"/>
+<circle cx="903" cy="191" r="6" fill="#097d8b"/>
+<path d="M757 439H903" fill="none" stroke="#097d8b" stroke-width="4" stroke-linejoin="round"/>
+<circle cx="757" cy="439" r="6" fill="#097d8b"/>
+<circle cx="903" cy="439" r="6" fill="#097d8b"/>
+<path d="M757 687H903" fill="none" stroke="#097d8b" stroke-width="4" stroke-linejoin="round"/>
+<circle cx="757" cy="687" r="6" fill="#097d8b"/>
+<circle cx="903" cy="687" r="6" fill="#097d8b"/>
+<text x="690" y="275" class="" text-anchor="end">IO1</text>
+<text x="690" y="293" class="note" text-anchor="end">BCLK</text>
+<path d="M708 269H804V232" fill="none" stroke="#1858bb" stroke-width="4" stroke-linejoin="round"/>
+<path d="M804 269V728" fill="none" stroke="#1858bb" stroke-width="4" stroke-linejoin="round"/>
+<circle cx="708" cy="269" r="6" fill="#1858bb"/>
+<circle cx="804" cy="269" r="6" fill="#1858bb"/>
+<path d="M804 232H903" fill="none" stroke="#1858bb" stroke-width="4" stroke-linejoin="round"/>
+<circle cx="804" cy="232" r="6" fill="#1858bb"/>
+<circle cx="903" cy="232" r="6" fill="#1858bb"/>
+<path d="M804 480H903" fill="none" stroke="#1858bb" stroke-width="4" stroke-linejoin="round"/>
+<circle cx="804" cy="480" r="6" fill="#1858bb"/>
+<circle cx="903" cy="480" r="6" fill="#1858bb"/>
+<path d="M804 728H903" fill="none" stroke="#1858bb" stroke-width="4" stroke-linejoin="round"/>
+<circle cx="804" cy="728" r="6" fill="#1858bb"/>
+<circle cx="903" cy="728" r="6" fill="#1858bb"/>
+<text x="690" y="316" class="" text-anchor="end">IO3</text>
+<text x="690" y="334" class="note" text-anchor="end">RX</text>
+<path d="M708 310H851V273" fill="none" stroke="#b3570a" stroke-width="4" stroke-linejoin="round"/>
+<path d="M851 310V521" fill="none" stroke="#b3570a" stroke-width="4" stroke-linejoin="round"/>
+<circle cx="708" cy="310" r="6" fill="#b3570a"/>
+<circle cx="851" cy="310" r="6" fill="#b3570a"/>
+<path d="M851 273H903" fill="none" stroke="#b3570a" stroke-width="4" stroke-linejoin="round"/>
+<circle cx="851" cy="273" r="6" fill="#b3570a"/>
+<circle cx="903" cy="273" r="6" fill="#b3570a"/>
+<path d="M851 521H903" fill="none" stroke="#b3570a" stroke-width="4" stroke-linejoin="round"/>
+<circle cx="851" cy="521" r="6" fill="#b3570a"/>
+<circle cx="903" cy="521" r="6" fill="#b3570a"/>
+<text x="690" y="357" class="" text-anchor="end">IO4</text>
+<text x="690" y="375" class="note" text-anchor="end">TX</text>
+<path d="M708 351H733V769" fill="none" stroke="#ab3274" stroke-width="4" stroke-linejoin="round"/>
+<circle cx="708" cy="351" r="6" fill="#ab3274"/>
+<circle cx="733" cy="351" r="6" fill="#ab3274"/>
+<path d="M733 769H903" fill="none" stroke="#ab3274" stroke-width="4" stroke-linejoin="round"/>
+<circle cx="733" cy="769" r="6" fill="#ab3274"/>
+<circle cx="903" cy="769" r="6" fill="#ab3274"/>
+<rect x="32" y="561" width="676" height="268" rx="14" fill="#fff" stroke="#c2cfde" stroke-width="2"/>
+<text x="55" y="601" class="heading" text-anchor="start">POWER   /   MATCH RAIL LABELS</text>
+<text x="55" y="641" class="teal" text-anchor="start">USB-C</text>
+<text x="156" y="641" class="" text-anchor="start">Single cable to SuperMini; no second supply.</text>
+<text x="55" y="681" class="teal" text-anchor="start">3V3</text>
+<text x="156" y="681" class="" text-anchor="start">Both mics, right L/R, display if compatible.</text>
+<text x="55" y="721" class="red" text-anchor="start">5V *</text>
+<text x="156" y="721" class="" text-anchor="start">Board header to amp VIN only if rated for load.</text>
+<text x="55" y="761" class="heading" text-anchor="start">GND</text>
+<text x="156" y="761" class="" text-anchor="start">Board, display, both mics, left L/R and amp.</text>
+<text x="55" y="802" class="red" text-anchor="start">Neither speaker lead goes to GND or GPIO.</text>
+<rect x="903" y="887" width="265" height="104" rx="14" fill="#fff" stroke="#c2cfde" stroke-width="2"/>
+<path d="M973 829V887" fill="none" stroke="#334155" stroke-width="4" stroke-linejoin="round"/>
+<circle cx="973" cy="829" r="6" fill="#334155"/>
+<circle cx="973" cy="887" r="6" fill="#334155"/>
+<path d="M1100 829V887" fill="none" stroke="#bc3940" stroke-width="4" stroke-linejoin="round"/>
+<circle cx="1100" cy="829" r="6" fill="#bc3940"/>
+<circle cx="1100" cy="887" r="6" fill="#bc3940"/>
+<text x="973" y="915" class="heading" text-anchor="middle">−</text>
+<text x="1100" y="915" class="heading" text-anchor="middle">+</text>
+<text x="1035" y="949" class="heading" text-anchor="middle">SPK 312815  /  3 W</text>
+<text x="1035" y="976" class="note" text-anchor="middle">Impedance unknown</text>
+<rect x="32" y="855" width="831" height="136" rx="14" fill="#fff6e6" stroke="#e7bf74" stroke-width="2"/>
+<text x="53" y="889" class="red" text-anchor="start">*  VERIFY BEFORE CONNECTION</text>
+<text x="53" y="922" class="small" text-anchor="start">Board revision, 5 V path, display voltage and BL input, mic SD release,</text>
+<text x="53" y="949" class="small" text-anchor="start">amp defaults and speaker impedance. Do not ground either speaker lead.</text>
+<text x="53" y="976" class="note" text-anchor="start">See docs/wiring.md for conditions, reset behavior and pin conflicts.</text>
+</svg>
