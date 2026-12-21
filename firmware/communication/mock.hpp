@@ -18,19 +18,29 @@ struct Meter : Sink {
 
 struct Mock : Adapter {
     // Scripted stand-ins for a future model's choice, not speech recognition.
-    enum Topic { General, Puzzle, GoodNews, DifficultDay, Discovery, Mystery, Joke, Late };
+    enum Topic { General, Puzzle, GoodNews, DifficultDay, Discovery, Mystery, Joke, Late,
+                 Sarcasm, Compliment, Mishap, Embarrassed, Complex };
     Topic topic = General;
+    Presence nextBot = Presence::Actuarius, source = Presence::Actuarius;
+    Destination nextRoute = Destination::Here, target = Destination::Here;
+    // A fake second client can follow the same synthetic ticket, never its audio.
+    Ticket phone = 0, pc = 0, visusPreview = 0;
     bool reactOnly = false;
     void choose(Vox& device, Topic next) {
         topic = next;
         constexpr const char* hints[] = {"neutral","curious","joyful","caring","excited",
-                                        "confused","laughing","sleepy"};
+                                        "confused","laughing","sleepy","side-eye",
+                                        "hearts","dizzy","shy","thinking"};
+        auto profile = device.local.daily.profile;
         const bool gentle = topic == DifficultDay || topic == Late;
         const bool lively = topic == Discovery || topic == Joke;
-        device.suggest(producing,hints[topic],gentle ? 50 : 100,lively ? 3000 : 5000,
+        const char* hint = hints[topic];
+        if (profile==Profile::Professional) hint = topic==Complex ? "thinking" : "neutral";
+        if (profile==Profile::Mischievous && topic==General) hint = "side-eye";
+        device.suggest(producing,hint,profile==Profile::Calm ? 35 : gentle ? 50 : 100,lively ? 3000 : 5000,
                        gentle ? Ring::Blue : lively ? Ring::Gold :
                        topic == Puzzle ? Ring::Violet : Ring::Teal,
-                       lively ? Effect::Ripple : Effect::Breathe,reactOnly);
+                       lively ? Effect::Ripple : Effect::Breathe);
     }
     Ticket lastTurn = 0, producing = 0;
     // Simulate a trusted choice for this reply, never parse arbitrary text.
@@ -39,24 +49,42 @@ struct Mock : Adapter {
     }
     unsigned submissions = 0, stops = 0;
     uint32_t elapsed = 0;
-    void submitSynthetic(Ticket id) override {
+    Binding submitSynthetic(Ticket id) override {
+        source = nextBot;
+        nextBot = Presence::Actuarius;
+        target = nextRoute;
+        nextRoute = Destination::Here;
+        phone = target==Destination::Phone ? id : 0;
+        pc = target==Destination::PC ? id : 0;
+        visusPreview = target==Destination::VisusPreview ? id : 0;
         ++submissions;
         lastTurn = producing = id;
         elapsed = 0;
+        const bool silent = reactOnly;
+        reactOnly = false;
+        return {source,target,silent};
     }
     void stopOutput(Ticket id) override {
         ++stops;
         if (producing == id) producing = 0;
     }
+    void disconnected() override {
+        source = nextBot = Presence::Actuarius;
+        target = nextRoute = Destination::Here;
+        phone = pc = visusPreview = producing = 0;
+        reactOnly = false;
+    }
     void step(Vox& device, uint32_t now) {
-        if (producing && !elapsed) {
-            choose(device, topic);
-            reactOnly = false;
+        if (producing && !device.project(producing,source,target,elapsed/2)) {
+            device.interrupt();
+            return;
         }
+        if (producing && !elapsed && target==Destination::Here) choose(device, topic);
         if (producing && ++elapsed > 50) {
             if (elapsed > 200) {
                 device.finished(producing);
                 producing = 0;
+                device.tick(now);
                 return;
             }
             if (!device.silentReaction()) {

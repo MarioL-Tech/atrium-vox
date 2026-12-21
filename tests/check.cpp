@@ -303,11 +303,127 @@ void companionChecks() {
     assert(!silent.meter.blocks && silent.d.state()==State::Idle);
 }
 
+void dailyChecks() {
+    Fixture f;
+    auto& d = f.d;
+    auto& c = d.local;
+    auto& daily = c.daily;
+    Preview screen;
+    assert(minuteOfDay("00:00")==0 && minuteOfDay("23:59")==1439);
+    for (auto bad : {"7:30","24:00","00:60","aa:bb","10:00x"}) assert(minuteOfDay(bad)<0);
+    daily.bed.minute = 1320;
+    daily.wake.minute = 420;
+    daily.alarm.minute = 421;
+    d.wallTime(1,22*3600);
+    d.tick(3000);
+    assert(!d.screenOn() && d.quietOutput());
+    d.wallTime(2,7*3600);
+    assert(d.screenOn() && !d.quietOutput() && c.morning);
+    d.tick(6000);
+    d.wallTime(2,7*3600+5);
+    assert(!c.morning);
+    d.wallTime(2,7*3600+60);
+    assert(daily.ringing);
+    d.talk(true);
+    render(screen,d,6000,0);
+    assert(screen.pixels[30][120]==rose);
+    d.interrupt();
+    d.talk(false);
+    daily.ringing=0;
+    d.wallTime(2,7*3600+80);
+    assert(!daily.ringing);
+    d.wallTime(3,7*3600+60);
+    assert(daily.ringing);
+    d.tick(66000);
+    assert(!daily.ringing);
+    d.link(false);
+    assert(c.addTimer(35) && c.addTimer(1) && c.addTimer(5) && c.addTimer(0,true));
+    assert(!c.addTimer(30));
+    d.tick(67000);
+    assert(c.reminder && c.current().phase==Phase::Focus);
+    c.nextTimer();
+    assert(c.current().remaining==34000);
+    c.clearTimer();
+    assert(c.current().remaining==4000);
+    for (auto view : {View::Digital,View::Analog,View::Breathe}) {
+        daily.view = view;
+        render(screen,d,67000,0);
+        screen.save(16+int(view));
+        assert(d.state()==State::Disconnected);
+    }
+    daily.view = View::Eyes;
+    d.link(true);
+    unsigned seen=0;
+    for (int i=1;i<=1800;++i) {
+        d.tick(67000+i*100);
+        seen |= 1u<<int(daily.idle.move);
+        render(screen,d,67000+i*100,0);
+    }
+    assert(seen==31 && daily.idle.age==120000);
+    d.talk(true);
+    assert(d.perkLeft() && daily.idle.age==0);
+}
+
+void projections() {
+    Fixture f;
+    auto& d=f.d;
+    auto& a=f.adapter;
+    Preview screen;
+    uint32_t now=0;
+    for (auto route : {Destination::Phone, Destination::PC, Destination::VisusPreview}) {
+        a.nextRoute = route;
+        a.nextBot = Presence::Planner;
+        auto id = f.submit();
+        assert(d.bot()==Presence::Planner && d.route()==route && d.silentReaction());
+        assert((route==Destination::Phone ? a.phone : route==Destination::PC ? a.pc : a.visusPreview)==id);
+        assert(!d.frame(id,0,f.block,0) && !d.suggest(id,"curious"));
+        assert(!d.project(id,Presence::Planner,Destination::Here,1));
+        for (int i=1;i<=201;i++) {
+            a.step(d,now+=20);
+            if (i==101) {
+                assert(d.taskProgress()==50 && !d.project(id,Presence::Planner,route,49));
+                render(screen,d,20*i,0);
+                screen.save(19+int(route));
+            }
+        }
+        assert(!f.meter.blocks && d.taskProgress()==-1 && !d.project(id,Presence::Planner,route,100));
+        f.submit();
+        assert(d.bot()==Presence::Actuarius && d.route()==Destination::Here && !d.silentReaction());
+        d.interrupt();
+    }
+    int index=23;
+    for (auto topic : {Mock::Sarcasm,Mock::Compliment,Mock::Mishap,Mock::Embarrassed,Mock::Complex}) {
+        a.topic = topic;
+        f.submit();
+        for (int i=1;i<=130;++i) {
+            a.step(d,now+=20);
+            render(screen,d,20*i,f.meter.peak);
+        }
+        assert(int(d.mood())==int(Mood::SideEye)+index-23);
+        screen.save(index++);
+    }
+    d.local.daily.profile=Profile::Professional;
+    a.choose(d,Mock::Compliment);
+    assert(d.mood()==Mood::Neutral);
+    d.local.daily.profile=Profile::Mischievous;
+    a.choose(d,Mock::General);
+    assert(d.mood()==Mood::SideEye);
+    d.local.daily.profile=Profile::Calm;
+    a.choose(d,Mock::General);
+    assert(d.animation().intensity==35);
+    a.nextBot=Presence::Inbox;
+    a.nextRoute=Destination::Phone;
+    d.link(false);
+    d.link(true);
+    f.submit();
+    assert(d.bot()==Presence::Actuarius && d.route()==Destination::Here);
+}
+
 // Optional contact-free animation export, using the same loop and renderer.
 void demo() {
     Fixture f;
     Preview screen;
-    for (int ms=0;ms<20000;ms+=20) {
+    for (int ms=0;ms<30000;ms+=20) {
         switch (ms) {
         case 1200: f.d.talk(true); break;
         case 2400: f.adapter.choose(f.d,Mock::Puzzle); f.d.talk(false); break;
@@ -322,6 +438,12 @@ void demo() {
         case 12200: f.adapter.choose(f.d,Mock::Mystery); break;
         case 13200: f.submit(); f.adapter.display(f.d,DisplayIntent::Bedtime); break;
         case 16900: f.d.local.briefing=true; f.d.goodMorning(); break;
+        case 20000: f.d.local.sky=Sky::ClearScreen; f.d.local.clearTimer(); f.submit(); break;
+        case 20200: f.adapter.choose(f.d,Mock::Compliment); break;
+        case 21500: f.adapter.choose(f.d,Mock::Embarrassed); break;
+        case 22600: f.adapter.choose(f.d,Mock::Mishap); break;
+        case 24000: f.d.local.daily.view=View::Analog; f.d.wallTime(1,36500); break;
+        case 26000: f.d.local.daily.view=View::Breathe; break;
         }
         f.adapter.step(f.d,ms);
         if (ms%100==0) {
@@ -336,6 +458,8 @@ int main(int argc, char** argv) {
         demo();
         return 0;
     }
+    dailyChecks();
+    projections();
     companionChecks();
     bedtime();
     expressions();
@@ -362,5 +486,5 @@ int main(int argc, char** argv) {
         assert(screen.pixels[30][120]==(state==State::Listening ? rose : ink));
         screen.save(index++);
     }
-    std::puts("PASS: PTT, mute, stop, reconnect, late frames, queue faults, mock cycle, six states, mood hints, bedtime, companion");
+    std::puts("PASS: privacy, playback, companion, daily routines, timers, Actuarius and mock routes");
 }

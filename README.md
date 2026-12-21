@@ -1,10 +1,17 @@
 # Atrium-Vox
 
-Offline, board-independent C++17 firmware core and desktop simulator. No ESP
-target, network, microphone or board speaker driver. The enclosure is complete;
-its electrical configuration still needs verification.
+Atrium-Vox is a round-screen companion with animated turquoise eyes, push-to-talk
+controls and local routines. **Actuarius is the default companion.** Try the
+C++17 desktop simulator without an ESP32, an account or a network connection.
+
+**Prototype:** The enclosure design is complete. Firmware logic runs on the
+host, not on a verified board. Conversation, AI choices and cross-device actions
+are simulated. There is no live assistant, microphone capture or board audio
+driver, and this is not a flashable release.
 
 ![Vox reactions, listening, focus timer, weather, bedtime and morning](docs/vox.gif)
+
+## Quick start
 
 From the repository root with a C++17 compiler, Bash, pkg-config and SDL2 development files:
 
@@ -49,18 +56,43 @@ Choose a scripted topic before or during a reply to preview a future AI choice:
 | 6 | Mystery | Confused, one smaller eye |
 | 7 | Joke | Laughing, bouncing squint |
 | 8 | Late evening | Sleepy, slowly drooping eyes |
+| F1 | Sarcasm | Side-eye |
+| F2 | Compliment | Turquoise hearts |
+| F3 | Mishap | Spinning spirals |
+| F4 | Embarrassment | Averted gaze and blush |
+| F5 | Complex question | Orbiting eyes |
 
 The topic selector is a simulator fixture, not a classifier or a live AI.
 Only processing and speaking take expression hints. The listening ring,
 dot and status label are local. No transcripts appear on the screen.
 Press **R** before the next turn to request a visual reaction without audio.
+**F** cycles Playful, Calm, Professional and Mischievous profiles. While idle
+the eyes can double-blink, stretch, follow a drifting particle and get sleepy.
+Pressing Space perks them up. No sensors, wake word or AI calls are involved.
+
+### Actuarius and mock handoff
+
+Tap **Space** for Actuarius. **Tab** cycles the next turn through Actuarius,
+Inbox and Planner. A specialist selection lasts for **one** submission.
+The screen identifies the current bot; the window title previews the next one.
+The inner arc is synthetic turn progress, not the progress of a real job.
+
+**V** selects a one-turn demonstration: Vox → phone → PC → Visus preview.
+The mock destination receives a local ticket, not a transcript. Non-local
+routes suppress Vox reply audio and expression hints. There is no device
+pairing, real handoff, message delivery or TV playback. See
+[the simulator boundary](docs/setup.md#boundaries).
 
 ### Local controls
 
 | Key | Action |
 | --- | --- |
-| T / C | Start a 30-second timer / clear the current countdown |
+| T / C | Add a 30-second timer / clear the selected countdown |
+| Right arrow | Select the next running timer; the first digit identifies the slot |
 | P | Start a 25-minute focus session followed by a 5-minute break |
+| K | Cycle eyes, digital clock, analog clock, and guided breathing (4 s in / 6 s out) |
+| Enter | Preview or dismiss the animated visual alarm |
+| I | Toggle simulated internet availability independently of the mock link |
 | N / Z | Send a test notification / toggle Do Not Disturb |
 | Q | Toggle additional quiet mode; automatic quiet hours are 22:00–07:00 local time |
 | A | Cycle simulated ambient light through dim, medium and bright |
@@ -68,12 +100,32 @@ Press **R** before the next turn to request a visual reaction without audio.
 | Y | Toggle synthetic music beats at 120 BPM |
 
 Use the idle eyes view for the countdown, weather and beat animation.
-The timer replaces any previous countdown. Its progress ring and reminders
-continue on local time without waking a dark display. Do Not Disturb drops
+Up to four countdowns run together. Their progress and reminders continue
+without waking a dark display. Do Not Disturb drops
 ordinary notification pulses, not deliberate timers. Nothing fetches real
 weather, calendar, music or notifications. The briefing is fictional.
+
+### Daily routines
+
+```sh
+./build/vox --bedtime 22:30 --wake 07:00 --alarm 07:10
+```
+
+Each local-time option is independent and off by default. Scheduled wake and
+alarm explicitly allow the screen to light up. Alarms are **visual only**,
+not reliable wake-up alarms. The app must be running. See
+[timing and limitations](docs/setup.md#daily-routines).
+
+## Documentation
 
 - [Build, tests and integration boundary](docs/setup.md)
 - [Hardware evidence and open questions](hardware/BOM.md)
 - [Unassigned pin table](docs/wiring.md)
+- [Mechanical assembly guide](docs/assembly.md)
 - [Hardware bring-up gates](docs/bring-up.md)
+
+## Licensing
+
+No project license has been selected. Do not assume that public access grants
+redistribution rights. The reference models and render under
+`hardware/electronics/` require separate provenance and license verification.

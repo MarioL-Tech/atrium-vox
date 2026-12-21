@@ -38,6 +38,24 @@ not transcripts. It clears the SDL queue on interruption, mute, disconnect,
 focus loss and turn retirement. A late greeting may be cut short. The voice
 choice is not an embedded or Relay TTS decision.
 
+## Daily routines
+
+The host supplies local wall time to `Vox::wallTime`. Optional `--alarm`,
+`--bedtime` and `--wake` arguments take 24-hour HH:MM and reset on exit.
+There is no network time lookup. A schedule fires only when the process
+observes the chosen minute and at most once per local date per run, including
+a repeated hour. No catch-up after a missed minute. During PTT, bedtime and
+wake events are skipped. A visual alarm lasts up to one minute and never
+replaces listening or mute. Avoid overlapping schedules. Scheduled events
+do not synthesize speech. Manual G/B greetings are separate.
+
+The clocks, breathing animation and four timer slots work without the mock
+link. Countdown time uses monotonic milliseconds. An occupied slot is never
+overwritten: clear a slot with C if all four are in use. The Pomodoro preset
+is one 25-minute focus plus one 5-minute break. The alarm is visual and is
+not intended for safety-critical reminders. The simulated internet indicator
+does not check the host's connection.
+
 ## Boundaries
 
 - `firmware/display/face.hpp` draws RGB565 horizontal spans at 240×240. The
@@ -59,14 +77,22 @@ choice is not an embedded or Relay TTS decision.
   an expression chooser. A future trusted adapter could map a model's
   structured selection to `suggest(currentTicket, hint)` using only
   `neutral`, `curious`, `joyful`, `caring`, `excited`, `confused`, `laughing`,
-  `sleepy`. Optional arguments bound motion intensity (1–100), duration
+  `sleepy`, `side-eye`, `hearts`, `dizzy`, `shy`, `thinking`.
+  Optional arguments bound motion intensity (1–100), duration
   (200–10000 ms, at most the turn lifetime), ring color (teal, violet, gold,
   blue), effect (still, breathe, ripple) and a pre-playback silent reaction.
-  Bind the original
-  reply ticket at dispatch, never relabel a late callback. Ignore unknown
+  Bind the original ticket at dispatch, never relabel a late callback. Ignore unknown
   values. No transcript parsing, arbitrary animations, command execution or
-  approval. The hint clears at retirement; only the simulator topic selector
-  persists across turns.
+  approval. The hint clears at retirement. Simulator topic and personality
+  settings remain until changed.
+- `Mock::submitSynthetic` binds one ticket to Actuarius by default, or one
+  explicitly selected specialist. A mock phone, PC or Visus selection only
+  places that ticket in a local fixture slot. It cannot deliver a private
+  answer, connect to a client, select media or start playback. Non-local
+  turns block reply audio and mood hints immediately. The progress arc is
+  generated from fixture steps; changing the bot or destination mid-turn
+  cannot redirect the current reply. Disconnect clears mock destinations.
+  These are not new protocol messages.
 - `firmware/src/companion.hpp` uses monotonic tick deltas for countdowns,
   not wall time. Call tick continuously, even with display off. Night hours,
   bedtime and manual quiet reduce PCM amplitude to 25% without stacking.

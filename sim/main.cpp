@@ -15,7 +15,17 @@ struct Screen {
     }
 };
 
-int main() {
+int main(int argc, char** argv) {
+    vox::Daily schedule;
+    for (int i=1;i<argc;++i) {
+        std::string_view flag = argv[i];
+        auto option = flag=="--alarm" ? &schedule.alarm : flag=="--wake" ? &schedule.wake :
+                      flag=="--bedtime" ? &schedule.bed : nullptr;
+        if (!option || ++i>=argc || (option->minute=vox::minuteOfDay(argv[i]))<0) {
+            std::fputs("Usage: vox [--alarm HH:MM] [--wake HH:MM] [--bedtime HH:MM]\n",stderr);
+            return 2;
+        }
+    }
     SDL_SetMainReady();
     if (SDL_Init(SDL_INIT_VIDEO) != 0) return 1;
     vox::Mock mock;
@@ -46,6 +56,8 @@ int main() {
     unsigned light = 0;
     uint32_t lastBeat = 0;
     auto& local = device.local;
+    auto& daily = local.daily;
+    daily = schedule;
     device.mute(muted);
     device.link(linked);
     Screen screen;
@@ -61,6 +73,25 @@ int main() {
             if (e.type == SDL_KEYUP && e.key.keysym.sym == SDLK_SPACE) device.talk(false);
             if (e.type != SDL_KEYDOWN || e.key.repeat) continue;
             switch (e.key.keysym.sym) {
+            case SDLK_F1: mock.choose(device,vox::Mock::Sarcasm); break;
+            case SDLK_F2: mock.choose(device,vox::Mock::Compliment); break;
+            case SDLK_F3: mock.choose(device,vox::Mock::Mishap); break;
+            case SDLK_F4: mock.choose(device,vox::Mock::Embarrassed); break;
+            case SDLK_F5: mock.choose(device,vox::Mock::Complex); break;
+            case SDLK_f: daily.profile = static_cast<vox::Profile>((int(daily.profile)+1)%4); break;
+            case SDLK_k:
+                waveform = false;
+                daily.view = static_cast<vox::View>((int(daily.view)+1)%4);
+                break;
+            case SDLK_i: daily.online = !daily.online; break;
+            case SDLK_v:
+                if (linked) mock.nextRoute = static_cast<vox::Destination>((int(mock.nextRoute)+1)%4);
+                break;
+            case SDLK_TAB:
+                if (linked) mock.nextBot = static_cast<vox::Presence>((int(mock.nextBot)+1)%3);
+                break;
+            case SDLK_RETURN: daily.ringing = daily.ringing ? 0 : 60000; break;
+            case SDLK_RIGHT: local.nextTimer(); break;
             case SDLK_g:
                 device.goodMorning();
 #ifdef VOX_GREETINGS
@@ -79,9 +110,9 @@ int main() {
             }
             case SDLK_h: local.sky = static_cast<vox::Sky>((int(local.sky)+1)%4); break;
             case SDLK_y: music = !music; break;
-            case SDLK_t: local.clock.timer(30); break;
-            case SDLK_p: local.clock.focus(); break;
-            case SDLK_c: local.clock = {}; local.reminder = 0; break;
+            case SDLK_t: local.addTimer(30); break;
+            case SDLK_p: local.addTimer(0,true); break;
+            case SDLK_c: local.clearTimer(); break;
             case SDLK_r: mock.reactOnly = !mock.reactOnly; break;
             case SDLK_b:
                 if (mock.display(device,vox::DisplayIntent::Bedtime)) {
@@ -105,20 +136,29 @@ int main() {
             case SDLK_ESCAPE: running = false; break;
             case SDLK_SPACE: device.talk(true); break;
             case SDLK_m: muted = !muted; device.mute(muted); break;
-            case SDLK_d: linked = !linked; device.link(linked); break;
+            case SDLK_d:
+                linked = !linked;
+                device.link(linked);
+                break;
             case SDLK_x: device.interrupt(); break;
             }
         }
         const auto wall = std::time(nullptr);
-        if (auto localTime = std::localtime(&wall))
-            local.night = localTime->tm_hour >= 22 || localTime->tm_hour < 7;
+        if (auto tm = std::localtime(&wall)) {
+            device.wallTime(tm->tm_year*366+tm->tm_yday,
+                            tm->tm_hour*3600+tm->tm_min*60+tm->tm_sec);
+        }
         if (music && now-lastBeat >= 500) {
             local.pulse();
             lastBeat = now;
         }
         mock.step(device,now);
         char title[160];
-        std::snprintf(title,sizeof title,"Vox | Space: talk | %s%s%s%s%s%s",
+        constexpr const char* bots[] = {"Actuarius","Inbox","Planner"};
+        constexpr const char* profiles[] = {"Playful","Calm","Professional","Mischievous"};
+        constexpr const char* routes[] = {"Vox","Mock phone","Mock PC","Mock Visus"};
+        std::snprintf(title,sizeof title,"Vox | Next: %s / %s | %s | %s%s%s%s%s%s",
+            bots[int(mock.nextBot)],routes[int(mock.nextRoute)],profiles[int(daily.profile)],
             device.quietOutput() ? "Quiet " : "Normal ",
             local.dnd ? "DND " : "", local.briefing ? "Briefing " : "",
             mock.reactOnly ? "Next: reaction " : "", music ? "Beat " : "",

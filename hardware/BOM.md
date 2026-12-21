@@ -13,7 +13,7 @@ the design, **not** populated parts, electrical nets or revisions.
 | 1 | SPK 312815 3W | Matching reference and STEP | Rated nominal impedance in Ω, rated conditions, polarity and datasheet; 3 W is not impedance |
 | TBD | Amplifier not confirmed | No identified amplifier part | Exact module, interface, acceptable load, gain, supply, mute/shutdown, clock needs |
 | TBD | Power not confirmed | USB-C geometry is not a power specification | Source, voltage/current limits, regulator ratings, protection and simultaneous peak budget |
-| TBD | PTT and maintained mic mute required | No verified wiring | Physical parts, accessible mounting and independent fail-muted microphone isolation |
+| TBD | PTT and maintained mic mute required for real capture | No verified wiring | Verify available controls and independent fail-muted isolation before capture; no new sensors specified |
 
 Request front/back photos or supplier documentation of the board and display,
 the speaker label or datasheet, amplifier model and planned power source.

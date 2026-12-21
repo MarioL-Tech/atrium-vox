@@ -1,9 +1,12 @@
 #pragma once
 #include <algorithm>
 #include <cstdint>
+#include "daily.hpp"
+#include <array>
 
 namespace vox {
-enum class Mood { Neutral, Curious, Joyful, Caring, Excited, Confused, Laughing, Sleepy };
+enum class Mood { Neutral, Curious, Joyful, Caring, Excited, Confused, Laughing, Sleepy,
+                  SideEye, Hearts, Dizzy, Shy, Thinking };
 enum class Ring { Teal, Violet, Gold, Blue };
 enum class Effect { Still, Breathe, Ripple };
 struct Animation {
@@ -47,6 +50,30 @@ struct Countdown {
 struct Companion {
     static constexpr uint32_t fadeMs = 2600;
     Countdown clock;
+    std::array<Countdown,3> extra{};
+    Daily daily;
+    unsigned selected = 0;
+    Countdown& timerAt(unsigned i) { return i==0 ? clock : extra.at(i-1); }
+    const Countdown& current() const { return selected==0 ? clock : extra.at(selected-1); }
+    bool addTimer(unsigned seconds, bool focus=false) {
+        if (!focus && (!seconds || seconds>=6000)) return false;
+        for (unsigned i=0;i<=extra.size();++i) {
+            auto& slot = timerAt(i);
+            if (slot.remaining) continue;
+            if (focus) slot.focus(); else slot.timer(seconds);
+            selected = i;
+            return true;
+        }
+        return false;
+    }
+    void nextTimer() {
+        for (unsigned i=1;i<=extra.size()+1;++i) {
+            unsigned n = (selected+i)%(extra.size()+1);
+            if (timerAt(n).remaining) { selected = n; return; }
+        }
+        selected = 0;
+    }
+    void clearTimer() { timerAt(selected) = {}; reminder = 0; nextTimer(); }
     Sky sky = Sky::ClearScreen;
     bool dnd = false, whisper = false, night = false, briefing = false;
     bool showBriefing = false;
@@ -65,7 +92,10 @@ struct Companion {
     void advance(uint32_t dt) {
         for (auto p : {&notice,&reminder,&morning,&beat})
             *p -= std::min(*p,dt);
-        if (clock.advance(dt)) reminder = 5000;
+        daily.advance(dt);
+        for (unsigned i=0;i<=extra.size();++i)
+            if (timerAt(i).advance(dt)) reminder = 5000;
+        if (!current().remaining) nextTimer();
     }
 };
 }
