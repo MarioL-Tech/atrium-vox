@@ -191,7 +191,10 @@ int main(int argc,char** argv) {
         startShown=clearShown=undoShown=false;
         shown=panel.cursor=Panel::None;
         pressed=panel.hover=Panel::None;
-        shift=chord=false;
+        // A stall or resize retires the pointer gesture, not a held key.
+        // SDL_GetModState can already include a release queued after the
+        // next mouse-down, so retain the event-ordered modifier state.
+        if(reason==VirtualVox::Halt::Focus) shift=chord=false;
         if(app.active()) app.stop(reason);
     };
     uint32_t last=SDL_GetTicks();

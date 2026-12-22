@@ -97,8 +97,10 @@ is selected by a test result.
 - [x] On 560×364 the old launch margins left only 517×329. Prefer a
   550×350 client when it fits. Check exact fit, first Start, refusal
   one pixel short on either axis and fresh activation after resize.
-- [ ] Check pending keyboard and pointer modifiers across idle display
-  stalls. A Shift click must not become a persistent speaker choice.
+- [x] Reproduced Shift-click replacing a persistent text hold after
+  an idle stall when the key release was queued with the click. Keep
+  event-ordered modifiers across display stalls and resizes, not the
+  pending pointer gesture. Check Shift and Ctrl with the hold in place.
 
 ## Verified host checkpoints
 

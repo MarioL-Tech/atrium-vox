@@ -81,6 +81,9 @@ the choice is already consumed; use Stop to interrupt playback instead.
 Shift-clicking a numbered button still selects it for one reply.
 Releasing Shift before the pointer cannot make the change permanent.
 Pressing Shift during a route click also limits it to one reply.
+A display stall or resize discards an unfinished click. If you keep
+Shift down and click again after the panel responds, the new choice
+is still for one reply, even if you release Shift before the mouse.
 Ctrl, Alt and Super combinations do not start a turn, unmute or change
 the route. They can still stop or mute the simulation. These rules apply
 to input delivered to the window, not shortcuts intercepted by the OS.

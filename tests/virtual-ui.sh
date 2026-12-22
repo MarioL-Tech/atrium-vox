@@ -269,6 +269,25 @@ if [[ $walk == activation ]]; then
     [[ $(pixels 414x24+434+405) == "$narrowed" ]]
     key 2 9 9; check Ready
     held=$(pixels 414x24+434+405)
+    # A display stall retires a click, not a held keyboard modifier.
+    # Queue the release with the click so the final SDL state is clear.
+    move 470 375
+    for modifier in Shift_L ctrl; do
+        xdotool keydown "$modifier"; sleep .12
+        kill -STOP "$app"; sleep .18; kill -CONT "$app"
+        check 'Ready | Offline | DISPLAY STALLED'
+        sleep .12
+        kill -STOP "$app"
+        xdotool mousedown 1 keyup "$modifier" mouseup 1
+        kill -CONT "$app"; sleep .24
+        if [[ $modifier == Shift_L ]]; then
+            [[ $(pixels 414x24+434+405) != "$held" ]]
+            click 782 455
+        fi
+        [[ $(pixels 414x24+434+405) == "$held" ]]
+        key s; check Ready
+        move 470 375
+    done
     key shift+1; check Ready
     move 782 455; xdotool mousedown 1; sleep .1; key shift+3
     xdotool mouseup 1; sleep .14
