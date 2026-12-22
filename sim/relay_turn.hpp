@@ -21,7 +21,7 @@ private:
     uint64_t next=1;
     Ticket output=0;
     Json outbound;
-    unsigned submitted=0,stopped=0;
+    unsigned submitted=0,stopped=0,reads=0;
 
     static bool validText(const std::string& value,size_t limit) {
         if(value.empty() || value.size()>limit) return false;
@@ -80,6 +80,7 @@ public:
         return terminal.contains("reply") ? terminal.at("reply").get_ref<const std::string&>() : empty;
     }
     unsigned submissions() const { return submitted; }
+    unsigned snapshotRequests() const { return reads; }
     unsigned stops() const { return stopped; }
     Ticket playbackTicket() const { return output; }
     const Json& lastRequest() const { return outbound; }
@@ -117,6 +118,7 @@ public:
     bool requestSnapshot() {
         if(phase!=Phase::NeedSnapshot) return false;
         outbound=envelope("turn.get");
+        ++reads;
         phase=Phase::Waiting;
         return true;
     }

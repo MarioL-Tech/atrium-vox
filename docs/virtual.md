@@ -123,7 +123,12 @@ Each case starts one text-only German controller turn with request ID
 `example-01`. Use `receive`, `observe` and optional `disconnect` steps;
 the latter immediately requests recovery. Compare the expected preview,
 final snapshot and recovery at each observation. A running snapshot
-after a get keeps the view pending with an empty draft. Finish with
+after a get keeps the view pending with an empty draft. A sequence gap
+or a combined draft longer than 8192 UTF-8 bytes now clears the draft,
+stops the local session and requests the same ID exactly once for that
+detachment. Late deltas cannot cause another read. A recovered answer
+is text only; once it settles, the owner can start a new turn.
+Finish with
 success, cancellation, interruption or failure. The separate display
 test renders fixed examples of all four outcomes directly and after
 recovery; non-success shows a status instead of an answer. The controller

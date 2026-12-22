@@ -129,6 +129,46 @@ static bool readers(const Json& cases) {
     return true;
 }
 
+// A damaged preview requests the saved result, not a second submission.
+// Exercise the live controller clock as well as decoded callback traces.
+static void brokenPreview() {
+    for(bool overflow:{false,true}) for(auto out:{Out::Vox,Out::Headphones,Out::Text}) {
+        Run run;
+        auto& app=run.app;
+        assert(app.select(out));
+        if(out==Out::Headphones) app.privacy();
+        run.preview();
+        auto* turn=app.text();
+        const auto id=turn->lastRequest().at("request_id").get<std::string>();
+        auto next=run.peer.text(id,false);
+        next["sequence"]=2;
+        if(overflow) {
+            next["text"]=std::string(8192-turn->provisional().size(),'a');
+            assert(app.receiveText(next) && turn->provisional().size()==8192);
+        }
+        auto damaged=next;
+        damaged["sequence"]=3;
+        damaged["text"]="x";
+        assert(!app.receiveText(damaged));
+        assert(turn->state()==RelayTurn::Phase::Waiting && turn->provisional().empty());
+        assert(turn->lastRequest().at("type")=="turn.get" && turn->lastRequest().at("request_id")==id);
+        assert(turn->snapshotRequests()==1);
+        assert(!turn->playbackTicket() && !app.active() && !app.epoch() && !app.begin(run.now));
+        auto running=run.peer.text(id,true);
+        running.erase("reply");
+        running["state"]="running";
+        assert(!app.receiveText(running) && !app.receiveText(next) && !app.receiveText(damaged));
+        assert(!app.receiveText(run.peer.text("other",true)) && turn->provisional().empty());
+        run.finish();
+        assert(!app.receiveText(next) && turn->reply()==german.answer && turn->snapshotRequests()==1);
+        assert(!app.sink().blocks && !app.sink(true).blocks && run.peer.answer.empty());
+        assert(trace.back().at("type")=="capture.end" && app.audio().submissions==1);
+        run.begin();
+        assert(app.epoch() && app.audio().submissions==1);
+        app.stop();
+    }
+}
+
 static bool callbacks() {
     try {
         std::string input(1024*1024+1,'\0');
@@ -198,6 +238,7 @@ int main(int argc,char** argv) {
         return 0;
     }
     projectedAnswers();
+    brokenPreview();
     Run run;
     auto& a=run.app;
     assert(!a.active() && !a.epoch());

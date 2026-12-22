@@ -186,7 +186,17 @@ public:
         if(routes.text) routes.text->requestSnapshot();
     }
     bool receiveText(const Json& e) {
-        if(!routes.text || !routes.text->receive(e)) return false;
+        if(!routes.text) return false;
+        if(!routes.text->receive(e)) {
+            // A gap or aggregate overflow detaches the reader. Retire
+            // audio immediately and issue one read for this detachment;
+            // late deltas in Waiting must not schedule another request.
+            if(routes.text->state()==Phase::NeedSnapshot) {
+                stop();
+                routes.text->requestSnapshot();
+            }
+            return false;
+        }
         if(routes.text->state()==Phase::Complete && routes.text->reply().empty()) stop();
         return true;
     }

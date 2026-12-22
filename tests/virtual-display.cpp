@@ -36,7 +36,8 @@ static void verify(SDL_Renderer* renderer,const char* first,const char* second="
     for(size_t i=0;i<actual.size();++i) assert((actual[i]&0xffffff)==expected[i]);
 }
 
-static void exercise(SDL_Window* window,Panel& panel,bool recover,const char* state,const char* label) {
+enum class Recovery { None, Disconnect, Gap, Overflow };
+static void exercise(SDL_Window* window,Panel& panel,Recovery recovery,const char* state,const char* label) {
     synthetic::Projection peer;
     peer.prepare(german);
     VirtualVox app(peer);
@@ -60,8 +61,19 @@ static void exercise(SDL_Window* window,Panel& panel,bool recover,const char* st
     auto snapshot=peer.text("example-01",true);
     if(label) snapshot.erase("reply");
     snapshot["state"]=state;
-    if(recover) {
-        app.reconnect();
+    if(recovery!=Recovery::None) {
+        if(recovery==Recovery::Disconnect) app.reconnect();
+        else {
+            if(recovery==Recovery::Overflow) {
+                auto fill=late;
+                fill["text"]=std::string(8192-app.text()->provisional().size(),'p');
+                assert(app.receiveText(fill));
+            }
+            auto damaged=late;
+            damaged["sequence"]=3;
+            assert(!app.receiveText(damaged));
+        }
+        assert(!app.active() && !app.epoch() && app.text()->snapshotRequests()==1);
         assert(app.text()->lastRequest().at("type")=="turn.get" && !app.receiveText(late));
         auto running=snapshot;
         running.erase("reply");
@@ -82,6 +94,7 @@ static void exercise(SDL_Window* window,Panel& panel,bool recover,const char* st
     app.reconnect();
     app.tick(now+30000);
     settled();
+    assert(app.text()->snapshotRequests()==unsigned(recovery!=Recovery::None));
     assert(!app.active() && !app.epoch() && peer.answer.empty() && !app.view().pending());
     assert(!app.sink().blocks && !app.sink(true).blocks);
 }
@@ -98,7 +111,7 @@ int main() {
     assert(texture);
     synthetic::init();
     Panel panel{renderer,texture};
-    for(bool recover:{false,true}) {
+    for(auto recover:{Recovery::None,Recovery::Disconnect,Recovery::Gap,Recovery::Overflow}) {
         exercise(window,panel,recover,"succeeded",nullptr);
         exercise(window,panel,recover,"cancelled","CANCELLED");
         exercise(window,panel,recover,"interrupted","INTERRUPTED");

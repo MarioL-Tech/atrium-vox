@@ -49,8 +49,13 @@ is selected by a test result.
 - [x] Desktop controls on a small display: the original 880×560 window
   clipped controls at 800×480. Checked pointer and keyboard paths with
   a scaled panel and the original face resolution.
-- [ ] Check read-only recovery after a missing delta or an oversized
-  combined preview, including a final snapshot and late callbacks.
+- [x] A missing delta or oversized combined preview used to leave the
+  desktop waiting without a read. Verified one same-ID get, text-only
+  settlement and fresh opt-in across all three desktop output choices.
+  The narrower controller accepts six complete frozen T1 traces (nine
+  observations) individually, including gap-and-read. The aggregate
+  case passes with a terminal snapshot appended in memory. Incomplete
+  and revoked traces remain tests for the separate decoded reader.
 - [x] Tested delayed stream end and driver completion after mute, expiry,
   disconnect, stop and revocation. Ten queue/driver cases preserve late
   text and the new opt-in. A retired bridge now ignores even playback.end.
