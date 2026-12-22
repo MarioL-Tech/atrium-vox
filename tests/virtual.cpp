@@ -469,6 +469,50 @@ static void silentExamples() {
     std::puts("PASS: scripted DE/EN ignore, capture only, no submit or playback, one-shot retained");
 }
 
+static void samePhrase() {
+    using Quiet=VirtualVox::Quiet;
+    auto frames=[] {
+        std::vector<std::string> pcm;
+        for(const auto& e:trace)
+            if(e.at("type")=="capture.frame") pcm.push_back(e.at("audio").get<std::string>());
+        assert(!pcm.empty());
+        return pcm;
+    };
+    for(bool de:{false,true}) for(bool recover:{false,true}) {
+        Run run;
+        auto& app=run.app;
+        assert(!app.compareWeather());
+        assert(app.silence(Quiet::Ambiguous,de) && !app.compareWeather());
+        run.begin();
+        assert(!app.compareWeather());
+        for(unsigned n=0;n<400 && app.active();++n) run.step();
+        assert(app.stayedSilent() && !app.audio().submissions && !app.sink().blocks);
+        auto question=std::string(run.peer.script.question);
+        auto source=run.peer.question;
+        auto original=frames();
+        assert(app.compareWeather() && !app.active() && !app.epoch() && !app.compareWeather());
+        assert(app.guided() && app.weatherGuide() && !app.text());
+        assert(app.select(Out::Text));
+        run.preview();
+        assert(app.text()->lastRequest().at("request_id")=="example-02");
+        if(recover) app.reconnect();
+        run.finish();
+        auto prior=app.text()->reply();
+        assert(app.nextQuestion()==question && app.audio().submissions==1);
+        assert(app.select(Out::Vox));
+        run.preview();
+        assert(app.text()->lastRequest().at("request_id")=="example-03");
+        assert(app.text()->lastRequest().at("message")==question);
+        assert(run.peer.question==source && frames()==original && app.priorAnswer()==prior);
+        if(recover) app.reconnect();
+        run.finish();
+        assert(app.finishedGuide() && app.audio().submissions==2);
+        assert(bool(app.sink().blocks)==!recover && run.peer.answer.empty()==recover);
+        assert(app.scenario(false,de) && !app.weatherGuide() && app.priorAnswer().empty());
+    }
+    std::puts("PASS: identical synthetic phrase, no topic vs scripted weather, distinct grants and IDs");
+}
+
 static bool callbacks() {
     try {
         std::string input(1024*1024+1,'\0');
@@ -551,6 +595,7 @@ int main(int argc,char** argv) {
     projectedAnswers();
     guidedTurns();
     silentExamples();
+    samePhrase();
     brokenPreview();
     firstBlock();
     playbackClock();

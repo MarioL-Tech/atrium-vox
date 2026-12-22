@@ -29,8 +29,9 @@ is selected by a test result.
 - [x] Show the next scripted question before opting into a guided
   follow-up. Compare every preview glyph with the subsequent question
   and reject Enter on the transition before the preview was drawn.
-- [ ] Contrast the same generated ambiguous phrase with and without a
-  prepared weather topic. Never infer context from the sound itself.
+- [x] Contrast the same generated ambiguous phrase with and without a
+  prepared weather topic. Identical source and gated capture payloads,
+  distinct opt-ins and IDs. Scripted decisions only.
 - [ ] Check the desktop layout when moving a running window between
   usable display sizes without transferring activation.
 

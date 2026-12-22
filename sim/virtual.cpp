@@ -75,9 +75,12 @@ int main() {
             if(shownFollowUp==app.nextQuestion()) app.begin(SDL_GetTicks());
             break;
         case Panel::DE: case Panel::EN:
-            if((control==Panel::DE)!=de && (app.silenceCase()==Quiet::Off ?
-                app.scenario(app.guided(),!de) : app.silence(app.silenceCase(),!de))) de=!de;
+            if((control==Panel::DE)!=de) {
+                auto quiet=app.weatherGuide() ? Quiet::Ambiguous : app.silenceCase();
+                if(quiet==Quiet::Off ? app.scenario(app.guided(),!de) : app.silence(quiet,!de)) de=!de;
+            }
             break;
+        case Panel::Weather: app.compareWeather(); break;
         case Panel::Single: case Panel::Guided: app.scenario(control==Panel::Guided,de); break;
         case Panel::Silence: app.silence(Quiet::Unrelated,de); break;
         case Panel::Unrelated: case Panel::Thanks: case Panel::Ambiguous:
@@ -172,6 +175,7 @@ int main() {
             case SDLK_s: action(Panel::Single,false); break;
             case SDLK_g: action(Panel::Guided,false); break;
             case SDLK_q: action(Panel::Silence,false); break;
+            case SDLK_w: action(Panel::Weather,false); break;
             case SDLK_u: action(Panel::Unrelated,false); break;
             case SDLK_t: action(Panel::Thanks,false); break;
             case SDLK_a: action(Panel::Ambiguous,false); break;

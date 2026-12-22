@@ -28,7 +28,7 @@ struct Panel {
     static constexpr unsigned mint=0x5de4d1,white=0xe6edf9,dim=0x9cadc6,pink=0xff87a2;
     enum Control { DE, EN, Local, Phones, Text, Link, Start, Stop, Mute, Privacy, Reconnect,
                    Single, Guided, Silence, Unrelated, Thanks, Ambiguous,
-                   OnceLocal, OncePhones, OnceText, None };
+                   OnceLocal, OncePhones, OnceText, Weather, None };
     static constexpr SDL_Rect buttons[]={
         {702,91,62,34},{772,91,62,34},
         {434,359,78,38},{520,359,170,38},{698,359,150,38},
@@ -36,7 +36,8 @@ struct Panel {
         {30,492,206,46},{244,492,106,46},{358,492,124,46},{490,492,176,46},{674,492,174,46},
         {30,19,108,38},{146,19,120,38},{274,19,130,38},
         {442,210,136,36},{586,210,108,36},{702,210,138,36},
-        {434,320,104,33},{544,320,184,33},{734,320,114,33}
+        {434,320,104,33},{544,320,184,33},{734,320,114,33},
+        {642,250,198,30}
     };
     static Control hit(int x,int y) {
         SDL_Point p{x,y};
@@ -52,6 +53,7 @@ struct Panel {
         case Single: case Guided: case Silence: case DE: case EN: return ready;
         case Unrelated: case Thanks: case Ambiguous:
             return ready && app.silenceCase()!=Quiet::Off;
+        case Weather: return app.canCompare();
         case Start: return ready && app.view().state()!=State::Muted && !app.finishedGuide();
         case Stop: return app.active();
         case Link: return app.audio().selected()==Out::Headphones;
@@ -60,7 +62,7 @@ struct Panel {
         }
     }
     void navigate(const VirtualVox& app,bool forward) {
-        static constexpr Control order[]={Single,Guided,Silence,DE,EN,Unrelated,Thanks,Ambiguous,
+        static constexpr Control order[]={Single,Guided,Silence,DE,EN,Unrelated,Thanks,Ambiguous,Weather,
             OnceLocal,OncePhones,OnceText,Local,Phones,Text,Link,Start,Stop,Mute,Privacy,Reconnect};
         static_assert(std::size(order)==None);
         navigating=true;
@@ -88,8 +90,8 @@ struct Panel {
         for(size_t i=0;i<s.size() && x+5*scale<880;++i,x+=6*scale) {
             unsigned c=std::toupper(static_cast<unsigned char>(s[i]));
             auto pair=s.substr(i,2);
-            if(pair=="ä" || pair=="ü") {
-                c=pair=="ä" ? 'A' : 'U';
+            if(pair=="ä" || pair=="ü" || pair=="ö") {
+                c=pair=="ä" ? 'A' : pair=="ö" ? 'O' : 'U';
                 ++i;
                 box(x+scale,y-2*scale,scale,scale,color);
                 box(x+3*scale,y-2*scale,scale,scale,color);
@@ -175,7 +177,9 @@ struct Panel {
         box(434,82,414,106,0x151f36);
         bool de=peer.script.language==std::string_view("de");
         bool muted=state==State::Muted;
-        label(454,102,demo ? "SCRIPTED IGNORE" : !app.guided() ? "SAMPLE LANGUAGE" :
+        label(454,102,demo ? "SCRIPTED IGNORE" : app.weatherGuide() ?
+              (app.priorAnswer().empty() ? "MOCK WEATHER 1 OF 2" : "MOCK WEATHER 2 OF 2") :
+              !app.guided() ? "SAMPLE LANGUAGE" :
               app.priorAnswer().empty() ? "SCRIPT 1 OF 2" : "SCRIPT 2 OF 2",mint);
         button(DE,"DE",de,ready);
         button(EN,"EN",!de,ready);
@@ -193,6 +197,7 @@ struct Panel {
             button(Ambiguous,"AMBIGUOUS",quiet==Quiet::Ambiguous,ready);
             label(454,258,quiet==Quiet::Unrelated ? "OFF TOPIC" : quiet==Quiet::Thanks ?
                   "NO ANSWER NEEDED" : "NO PRIOR TOPIC",dim);
+            if(app.canCompare()) button(Weather,"W TRY WEATHER");
             label(454,284,app.stayedSilent() ? "0 SUBMITS   0 REPLIES PLAYED" :
                   app.active() ? "RUNNING SCRIPT" : "START TO TRY THIS EXAMPLE",mint);
         } else {

@@ -80,6 +80,25 @@ xdotool getwindowgeometry --shell "$w" | awk -F= -v s="$scale" -v display="$scre
         g["X"]>=0 && g["Y"]>=0 && g["X"]+11*s<=d[1] && g["Y"]+7*s<=d[2])}'
 xdotool windowfocus "$w"
 click() { move "$1" "$2"; xdotool click 1; sleep .08; }
+if [[ ${2:-} == context ]]; then
+    phrase() { pixels 370x19+452+136; }
+    for language in 734 802; do
+        click 338 38; click "$language" 108; click 770 225
+        original=$(phrase)
+        click 114 516; check Listening; check 'Silent | Offline'
+        click 725 264; check Ready
+        [[ $(phrase) != "$original" ]]
+        click 784 375; click 114 516; check Listening; check 'Complete | Final'
+        today=$(answer)
+        click 114 516; check Listening
+        [[ $(phrase) == "$original" ]]
+        check 'Processing | Draft'; check 'Complete | Final'
+        [[ $(answer) != "$today" ]]
+    done
+    key Escape; wait "$app"; unset app
+    echo 'PASS: ambiguous sample compared with weather context, both languages'
+    exit
+fi
 if [[ ${2:-} == navigation ]]; then
     root=$(xdotool search --maxdepth 0 --name '.*' | head -1)
     startbox() { pixels 212x52+27+489; }

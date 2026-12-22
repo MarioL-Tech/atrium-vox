@@ -66,6 +66,16 @@ tomorrow?” here has no previous topic. No classifier, transcript or
 active chat is needed. Stop or mute before the decision does not count
 as a successful ignore.
 
+**Compare the same words with a topic:** finish **Silence → Ambiguous**,
+then select **Try weather**. Start the mock weather question, wait for
+the answer and start the follow-up. “And tomorrow?” (DE: “Und morgen?”)
+now gets a scripted reply. The demo uses the identical generated source
+samples as the silent example. Independent resynthesis was not byte-stable,
+even with the same seed. The test compares every gated capture payload
+in memory, not just the text or duration. No captured buffer or output is
+replayed. Only the prepared scenario changes the decision. Changing
+language here returns to Ambiguous for a fresh comparison.
+
 | Keyboard alternative | Action |
 | --- | --- |
 | Enter | Normally opt into **one** simulated turn. With keyboard navigation on, activate only the outlined control. |
@@ -73,6 +83,7 @@ as a successful ignore.
 | F6 | Toggle keyboard navigation. Leave it to restore direct Enter. |
 | S / G | Select Single or reset Guided while idle. |
 | Q, then U / T / A | Select Silence, then unrelated speech, thanks or an ambiguous question. |
+| W | After Ambiguous finishes silently, prepare the weather comparison without starting it. |
 | Tab | Switch between the German and English scenarios while idle. |
 | X | Stop input or output. A submitted question can still get final text. |
 | M | Toggle simulated mute. Unmuting does not start listening. |
@@ -180,6 +191,7 @@ or `bash tests/virtual-ui.sh --small guided`.
 Replace `guided` with `silence` to exercise all six silent examples.
 Use `once` instead for the pointer-only temporary routing walkthrough.
 Use `navigation` for keyboard focus, activation and cancellation checks.
+Use `context` for the ambiguous phrase and weather comparison.
 Each creates a separate display and compares
 synthetic pixel regions in memory. It does not inspect your desktop.
 The separate display test uses a fixed fictional T1 projection with a

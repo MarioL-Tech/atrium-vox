@@ -27,7 +27,7 @@ static void verify(SDL_Renderer* renderer,const char* first,const char* second="
                     expected.at((y+b*2+j)*446+x+a*2+k)=0xe6edf9;
             };
             if(c=='.') { dot(0,6); continue; }
-            if(c=='u') { dot(1,-2); dot(3,-2); c='U'; } // ü
+            if(c=='u' || c=='o') { dot(1,-2); dot(3,-2); c=c=='u' ? 'U' : 'O'; } // ü or ö
             auto glyph=c=='&' ? amp : c=='<' ? left : c=='>' ? right : letters[c-'A'];
             for(int a=0;a<5;++a) for(int b=0;b<7;++b)
                 if(glyph[a]&(1<<b)) dot(a,b);
@@ -99,10 +99,10 @@ static void exercise(SDL_Window* window,Panel& panel,Recovery recovery,const cha
     assert(!app.sink().blocks && !app.sink(true).blocks);
 }
 
-static void guided(SDL_Window* window,Panel& panel,bool de) {
+static void guided(SDL_Window* window,Panel& panel,bool de,bool weather=false) {
     FixturePeer peer;
     VirtualVox app(peer);
-    assert(app.scenario(true,de) && app.select(VirtualVox::Out::Text));
+    assert(app.select(VirtualVox::Out::Text));
     uint32_t now=0;
     auto draw=[&] {
         assert(panel.draw(window,app,peer,now));
@@ -123,30 +123,45 @@ static void guided(SDL_Window* window,Panel& panel,bool de) {
         for(auto& pixel:image) pixel=(pixel&0xffffff)==ink;
         return image;
     };
+    if(weather) {
+        assert(app.silence(VirtualVox::Quiet::Ambiguous,de) && app.begin(now));
+        while(app.active() && now<6000) advance();
+        assert(app.canCompare() && Panel::enabled(Panel::Weather,app));
+        panel.cursor=Panel::Ambiguous;
+        panel.navigate(app,true);
+        assert(panel.cursor==Panel::Weather);
+        assert(app.compareWeather() && !app.active() && !Panel::enabled(Panel::Weather,app));
+        panel.navigating=false;
+        panel.cursor=Panel::None;
+    } else assert(app.scenario(true,de));
+    auto base=now;
     assert(app.begin(now));
-    while(app.active() && now<8000) advance();
+    while(app.active() && now-base<8000) advance();
     assert(app.followReady());
     draw();
-    verify(panel.renderer,de ? "ER LIEGT AM SEE." : "IT IS BY THE LAKE.");
-    auto prior=mask(454,254,Panel::white);
+    if(weather) verify(panel.renderer,de ? "HEUTE SIND ES ZWoLF GRAD." : "TODAY IS SUNNY.");
+    else verify(panel.renderer,de ? "ER LIEGT AM SEE." : "IT IS BY THE LAKE.");
+    auto prior=mask(454,254,Panel::white,300);
     // The full question promised before opting in must be the one
     // displayed after opt-in, including the last question mark.
-    int width=int(std::strlen((de ? kiteDE : kiteEN)[1].question))*12;
+    int width=int(app.nextQuestion().size())*12;
     assert(526+width<=848);
     auto next=mask(526,164,Panel::mint,width);
     assert(std::count(next.begin(),next.end(),1)>0);
     assert(!app.active() && !app.epoch() && app.audio().submissions==1);
     assert(app.begin(now));
-    while((!app.text() || app.text()->provisional().empty()) && now<16000) advance();
+    while((!app.text() || app.text()->provisional().empty()) && now-base<16000) advance();
     draw();
-    assert(mask(538,164,Panel::mint)==prior);
+    assert(mask(538,164,Panel::mint,300)==prior);
     assert(mask(454,139,Panel::white,width)==next);
-    verify(panel.renderer,de ? "EIN FUCHS" : "A FOX");
+    if(weather) verify(panel.renderer,de ? "MORGEN" : "TOMORROW");
+    else verify(panel.renderer,de ? "EIN FUCHS" : "A FOX");
     app.reconnect();
-    while(app.waiting() && now<18000) advance();
+    while(app.waiting() && now-base<18000) advance();
     draw();
-    assert(app.finishedGuide() && mask(538,164,Panel::mint)==prior);
-    verify(panel.renderer,de ? "EIN FUCHS BRACHTE IHN ZUM SEE." : "A FOX LEFT IT BY THE LAKE.");
+    assert(app.finishedGuide() && mask(538,164,Panel::mint,300)==prior);
+    if(weather) verify(panel.renderer,de ? "MORGEN WERDEN ES ACHT GRAD." : "TOMORROW WILL BE CLOUDY.");
+    else verify(panel.renderer,de ? "EIN FUCHS BRACHTE IHN ZUM SEE." : "A FOX LEFT IT BY THE LAKE.");
 }
 
 static void navigation(Panel& panel) {
@@ -207,6 +222,8 @@ int main() {
     navigation(panel);
     guided(window,panel,true);
     guided(window,panel,false);
+    guided(window,panel,true,true);
+    guided(window,panel,false,true);
     for(auto recover:{Recovery::None,Recovery::Disconnect,Recovery::Gap,Recovery::Overflow}) {
         exercise(window,panel,recover,"succeeded",nullptr);
         exercise(window,panel,recover,"cancelled","CANCELLED");

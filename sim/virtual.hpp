@@ -78,6 +78,7 @@ private:
     std::string previous;
     Quiet quiet=Quiet::Off;
     bool ignored=false;
+    bool weather=false;
     unsigned priorSubmits=0,priorBlocks=0;
     synthetic::Input input;
     DesktopRoutes routes;
@@ -159,6 +160,26 @@ public:
     bool remotePlaying() const { return bool(headphones); }
     unsigned buffered() const { return view().pending()+headphoneQueue.pending(); }
     bool guided() const { return next || !previous.empty(); }
+    bool weatherGuide() const { return weather; }
+    bool canCompare() const {
+        return quiet==Quiet::Ambiguous && stayedSilent() && !muted && !stopped();
+    }
+    bool compareWeather() {
+        if(!canCompare()) return false;
+        // Keep only the prepared synthetic source, never captured blocks
+        // or a reply stream. Each turn still needs a fresh grant and ID.
+        auto question=peer.script;
+        auto clip=std::move(peer.question);
+        bool de=std::string_view(question.language)=="de";
+        const Script today=de ? Script{"de","Wie wird das Wetter heute?","Heute ","Heute sind es zwölf Grad."} :
+                                Script{"en","What is the weather today?","Today ","Today is sunny."};
+        if(!choose(today)) return false;
+        question.preview=de ? "Morgen " : "Tomorrow ";
+        question.answer=de ? "Morgen werden es acht Grad." : "Tomorrow will be cloudy.";
+        next.emplace(FollowUp{question,std::move(clip)});
+        weather=true;
+        return true;
+    }
     Quiet silenceCase() const { return quiet; }
     bool stayedSilent() const {
         return ignored && !text() && !active() && !buffered() && peer.answer.empty() &&
@@ -197,6 +218,7 @@ public:
         previous.clear();
         next.reset();
         quiet=Quiet::Off;
+        weather=false;
         ignored=false;
         routes.text.reset();
         interruption=Halt::None;
