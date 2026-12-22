@@ -121,7 +121,9 @@ int main(int argc,char** argv) {
     };
     auto pressed=Panel::None;
     Panel::Control shown=Panel::None;
-    bool startShown=false,clearShown=false,undoShown=false,unmuteShown=false;
+    struct Presented {
+        bool start=false,clear=false,undo=false,unmute=false,privateOn=false;
+    } controls;
     auto supersede=[&](Panel::Control control) {
         shown=Panel::None;
         // A shortcut supersedes an unfinished click. Preserve a pending
@@ -134,11 +136,8 @@ int main(int argc,char** argv) {
         supersede(control);
         // A newly selected script, output or unmute needs a presentation
         // of its own. Never reuse Start from an earlier event in the batch.
-        bool permitStart=startShown;
-        bool permitClear=clearShown;
-        bool permitUndo=undoShown;
-        bool permitUnmute=unmuteShown;
-        startShown=clearShown=undoShown=unmuteShown=false;
+        auto permit=controls;
+        controls={};
         // Buffered input may still make things quieter, never unmute,
         // clear a held route, or grant a fresh listening epoch.
         if((!fresh() || !foreground()) && control!=Panel::Stop &&
@@ -164,7 +163,7 @@ int main(int argc,char** argv) {
             panel.step=0;
             break;
         case Panel::Start:
-            if(permitStart && panel.enabled(control,app)) app.begin(SDL_GetTicks());
+            if(permit.start && panel.enabled(control,app)) app.begin(SDL_GetTicks());
             break;
         case Panel::DE: case Panel::EN:
             if((control==Panel::DE)!=de) {
@@ -173,8 +172,8 @@ int main(int argc,char** argv) {
             }
             break;
         case Panel::Weather: app.compareWeather(); break;
-        case Panel::Clear: if(permitClear) app.clearView(); break;
-        case Panel::UndoOnce: if(permitUndo) app.undoOnce(); break;
+        case Panel::Clear: if(permit.clear) app.clearView(); break;
+        case Panel::UndoOnce: if(permit.undo) app.undoOnce(); break;
         case Panel::Single: case Panel::Guided: app.scenario(control==Panel::Guided,de); break;
         case Panel::Silence: app.silence(Quiet::Unrelated,de); break;
         case Panel::Unrelated: case Panel::Thanks: case Panel::Ambiguous:
@@ -186,10 +185,12 @@ int main(int argc,char** argv) {
         case Panel::Mute:
             // Mute immediately. Its inverse needs a new, visible Unmute
             // control, not a second key or click queued against Mute.
-            if(app.view().state()!=State::Muted || permitUnmute) app.mute();
+            if(app.view().state()!=State::Muted || permit.unmute) app.mute();
             break;
         case Panel::Reconnect: app.reconnect(); break;
-        case Panel::Privacy: app.privacy(); break;
+        case Panel::Privacy:
+            if(!app.audio().privacy || permit.privateOn) app.privacy();
+            break;
         case Panel::Link: app.availability(); break;
         case Panel::OnceLocal: case Panel::OncePhones: case Panel::OnceText:
             app.select(control==Panel::OnceLocal ? Out::Vox : control==Panel::OncePhones ?
@@ -214,7 +215,7 @@ int main(int argc,char** argv) {
     auto suspend=[&](VirtualVox::Halt reason=VirtualVox::Halt::Focus) {
         if(!app.active() && reason==VirtualVox::Halt::Display) panel.pausedInput=true;
         presented.reset();
-        startShown=clearShown=undoShown=unmuteShown=false;
+        controls={};
         shown=panel.cursor=Panel::None;
         pressed=panel.hover=Panel::None;
         // A stall or resize retires the pointer gesture, not a held key.
@@ -263,10 +264,11 @@ int main(int argc,char** argv) {
                 auto control=panel.hit(e.button.x,e.button.y,app);
                 if((chord || (SDL_GetModState()&chordMask)) && !quieter(control)) control=Panel::None;
                 if(e.type==SDL_MOUSEBUTTONDOWN) {
-                    if((control==Panel::Start && !startShown) ||
-                       (control==Panel::Mute && !quieter(control) && !unmuteShown) ||
-                       (control==Panel::Clear && !clearShown) ||
-                       (control==Panel::UndoOnce && !undoShown)) control=Panel::None;
+                    if((control==Panel::Start && !controls.start) ||
+                       (control==Panel::Mute && !quieter(control) && !controls.unmute) ||
+                       (control==Panel::Privacy && app.audio().privacy && !controls.privateOn) ||
+                       (control==Panel::Clear && !controls.clear) ||
+                       (control==Panel::UndoOnce && !controls.undo)) control=Panel::None;
                     shown=panel.cursor=Panel::None;
                     if(!fresh() && !quieter(control)) control=Panel::None;
                     pressed=control;
@@ -295,7 +297,7 @@ int main(int argc,char** argv) {
                     panel.cursor=Panel::None;
                     panel.navigating=!panel.navigating;
                     if(panel.navigating) panel.navigate(app,true);
-                    else startShown=false; // no queued Enter fallback to Start
+                    else controls.start=false; // no queued Enter fallback to Start
                 }
                 break;
             case SDLK_RETURN: case SDLK_KP_ENTER:
@@ -391,10 +393,11 @@ int main(int argc,char** argv) {
             shown=panel.cursor;
             // Before tick: it can settle the reply and enable a follow-up
             // that was not actually shown on this frame.
-            startShown=panel.enabled(Panel::Start,app);
-            clearShown=panel.enabled(Panel::Clear,app);
-            undoShown=panel.enabled(Panel::UndoOnce,app);
-            unmuteShown=app.view().state()==State::Muted && panel.enabled(Panel::Mute,app);
+            controls.start=panel.enabled(Panel::Start,app);
+            controls.clear=panel.enabled(Panel::Clear,app);
+            controls.undo=panel.enabled(Panel::UndoOnce,app);
+            controls.unmute=app.view().state()==State::Muted && panel.enabled(Panel::Mute,app);
+            controls.privateOn=app.audio().privacy && panel.enabled(Panel::Privacy,app);
             if(epoch && !app.visible(epoch,now)) suspend(VirtualVox::Halt::Display);
         }
         if(now-last>=20) {

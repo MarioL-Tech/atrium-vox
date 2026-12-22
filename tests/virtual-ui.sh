@@ -311,6 +311,23 @@ if [[ $walk == activation ]]; then
     key Return; check Listening; key ctrl+x; check Stopped
     key Return; check Listening; key ctrl+m; check Muted
     key m; check Stopped; key s; check Ready
+    # Private must have been visible before a second press can remove it.
+    move 418 312; sleep .1
+    policy() { pixels 173x49+490+491; }
+    ordinary=$(policy)
+    kill -STOP "$app"; xdotool key --delay 14 p p; kill -CONT "$app"
+    sleep .2; check Ready
+    private=$(policy); [[ $private != "$ordinary" ]]
+    key Return; check Listening; check 'Complete | Final | NO AUDIO'
+    key p; check Complete
+    [[ $(policy) == "$ordinary" ]]
+    move 580 514; sleep .1
+    kill -STOP "$app"; xdotool key --delay 8 p mousedown 1; kill -CONT "$app"
+    sleep .2; xdotool mouseup 1; move 418 312; sleep .15
+    [[ $(policy) == "$private" ]]
+    click 580 514; move 418 312; sleep .1
+    [[ $(policy) == "$ordinary" ]]
+    key s; check Ready
     move 606 375; xdotool mousedown 1 key Shift_L mouseup 1
     sleep .16; check Ready
     narrowed=$(pixels 414x24+434+405)

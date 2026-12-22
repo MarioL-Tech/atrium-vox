@@ -69,6 +69,9 @@ The bright output button shows the effective destination. **Stop** and
 **Mute** are separate. **Private** allows only verified mock headphones
 or text. A pink **Text held** message means that reconnecting alone will
 not restore speech. Select an available output again to clear the hold.
+To leave Private, wait until **Private on** is visible before pressing
+P again or beginning a click. A second queued press cannot turn Private
+back off before the new setting appears.
 
 Moving the pointer or keyboard outline onto a route or privacy control
 during a turn shows a warning at the bottom. Changing the route interrupts

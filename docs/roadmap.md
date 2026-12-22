@@ -127,8 +127,12 @@ is selected by a test result.
 - [x] Reproduced two separate M presses and M plus a click undoing
   mute before a frame showed Unmute. Require a presented Unmute for
   the inverse action and for the beginning of a pointer gesture.
-- [ ] Check that enabling Private cannot be reversed by a second
-  shortcut or click queued before the new setting is visible.
+- [x] Rapid P then P used to remove Private before it appeared. The
+  next explicit sample reached mock Vox. Require a presented Private
+  state before clearing it by key or pointer.
+- [ ] Check selection feedback when a pending one-shot hides a held
+  preference. A returning Text label should distinguish an explicit
+  text choice from a hold that reconnect cannot clear.
 - [x] On 560×364 the old launch margins left only 517×329. Prefer a
   550×350 client when it fits. Check exact fit, first Start, refusal
   one pixel short on either axis and fresh activation after resize.
