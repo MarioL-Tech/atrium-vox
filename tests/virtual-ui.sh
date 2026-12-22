@@ -185,7 +185,18 @@ if [[ $walk == reconnect ]]; then
     key r; check 'Stopped | Final | RECONNECTED | NO AUDIO'
     [[ $(answer) == "$saved" ]]
     key F6; check Stopped
-    key Return; check Listening; check 'Speaking | Final'; key x; check Stopped
+    key Return; check Listening; check 'Speaking | Final'
+    move 475 374; sleep .1
+    playing=$(footer)
+    [[ $playing != "$afterSubmit" && $playing != "$initialFooter" ]]
+    click 790 374; check 'Stopped | Final | OUTPUT CHANGED'
+    [[ $(answer) == "$saved" ]]
+    key q; check Ready
+    key Return; check Listening
+    ignored=$(footer)
+    [[ $ignored != "$beforeSubmit" && $ignored != "$initialFooter" &&
+       $ignored != "$playing" && $ignored != "$afterSubmit" ]]
+    click 475 374; check 'Stopped | Offline | OUTPUT CHANGED'
     key Escape; wait "$app"; unset app
     echo 'PASS: reconnect before submission vs draft, one silent reply and explicit new turn'
     exit

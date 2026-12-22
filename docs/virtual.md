@@ -57,8 +57,10 @@ not restore speech. Select an available output again to clear the hold.
 
 Moving the pointer or keyboard outline onto a route or privacy control
 during a turn shows a warning at the bottom. Changing the route interrupts
-the current sample. If a submission has already been made, its text can
-still finish; it is not resubmitted or moved to the new speaker.
+the current sample. Silence never submits a chat. For other samples the
+warning distinguishes stopping before submission, letting pending text
+finish and keeping an already-final reply visible. The question is not
+resubmitted and the reply does not move to the new speaker.
 
 After a reply settles, its heading describes **that reply**, not the
 highlighted choice for the next turn. **Final: Mock Vox** or **Final:

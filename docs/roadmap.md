@@ -107,8 +107,11 @@ is selected by a test result.
 - [x] Standalone display-free help covers sample modes, dummy outputs,
   one-shot scope and reconnect. Both help forms matched without a
   display in an otherwise empty directory; extra arguments refused.
-- [ ] Differentiate active output warnings for Silence (no submission),
-  pending text and already-final text during dummy playback.
+- [x] Active output warnings distinguish Silence (no submission),
+  stopping before submission, pending text and already-final text.
+- [ ] Check the lifetime of the generated reply source separately
+  from queue and sink counters, especially when repeating Single after
+  Stop, reconnect or switching to text only.
 - [x] On 560×364 the old launch margins left only 517×329. Prefer a
   550×350 client when it fits. Check exact fit, first Start, refusal
   one pixel short on either axis and fresh activation after resize.

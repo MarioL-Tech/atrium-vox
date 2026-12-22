@@ -337,8 +337,10 @@ struct Panel {
         };
         if(pausedInput) label(30,544,"DISPLAY STALLED   CHOOSE A CONTROL AGAIN",pink);
         else if(app.active() && (outputControl(hover) || (navigating && outputControl(cursor))))
-            label(30,544,text ? "CHANGING OUTPUT STOPS AUDIO   SUBMITTED TEXT STILL SETTLES" :
-                  "CHANGING OUTPUT NOW STOPS THE SAMPLE BEFORE SUBMISSION",pink);
+            label(30,544,demo ? "CHANGING OUTPUT STOPS THIS EXAMPLE   NO CHAT IS SUBMITTED" :
+                  !text ? "CHANGING OUTPUT NOW STOPS THE SAMPLE BEFORE SUBMISSION" :
+                  app.waiting() ? "CHANGING OUTPUT STOPS AUDIO   SUBMITTED TEXT STILL SETTLES" :
+                  "CHANGING OUTPUT STOPS AUDIO   FINAL TEXT STAYS ON SCREEN",pink);
         else label(30,544,navigating ? (cursor==None ?
               "ARROWS FIND A CONTROL   F6 LEAVES KEYBOARD NAVIGATION" :
               "ARROWS MOVE   ENTER SELECTS   F6 LEAVES KEYBOARD NAVIGATION") :
