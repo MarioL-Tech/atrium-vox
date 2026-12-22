@@ -109,6 +109,13 @@ Choosing Text explicitly still shows **Text** in either position.
 The override stays pending through language or script changes and silent
 examples. While that choice is pending you can also replace it by
 selecting another output.
+
+During Silence the one-shot hint describes a later submission, not
+playback now. The panel says **Once stays pending**. When no override,
+hold or privacy warning is shown, **No chat** distinguishes a scripted
+ignore from a **Text only** question that still gets a reply. Neither
+shows a playback meter.
+
 To discard the pending choice without changing your preference, choose
 **Undo once** while idle. The previous preference takes effect subject to
 privacy and any existing hold. This does not start a turn. After submission

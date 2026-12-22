@@ -272,7 +272,8 @@ struct Panel {
             label(454,284,missing ? "SAMPLE FAILED. START IS OFF." : muted ? "MUTED. START IS OFF." :
                   retryComparison ? "START AGAIN TO TRY WEATHER" :
                   app.stayedSilent() ? "0 SUBMITS   0 REPLIES PLAYED" :
-                  app.active() ? "RUNNING SCRIPT" : app.stopped() ? "NO DECISION. START TO RETRY." :
+                  app.active() ? (routes.oneShot() ? "NO REPLY. ONCE STAYS PENDING." : "RUNNING SCRIPT") :
+                  app.stopped() ? "NO DECISION. START TO RETRY." :
                   "START TO TRY THIS EXAMPLE",mint);
         } else {
             if(receipt) label(454,224,std::string("FINAL: ")+receipt,mint);
@@ -309,7 +310,7 @@ struct Panel {
             hint+=destination(routes.preference,routes.persistentOutput(),routes.persistentHeld());
             label(434,410,hint,routes.needsSelection() || routes.persistentHeld() ? pink : mint);
             // PRIVATE TEXT THEN PRIVATE TEXT uses the full hint width.
-            if(app.active() && target!=Out::Text) {
+            if(app.active() && !demo && target!=Out::Text) {
                 auto peak=app.sink(app.remotePlaying()).peak;
                 box(778,414,70,6,0x273753);
                 if(peak) box(778,414,std::min(70,peak/190+1),6,mint);
@@ -320,6 +321,8 @@ struct Panel {
             label(434,410,"PRIVATE   HEADPHONES OR TEXT",pink);
         else if(missing) label(434,410,"CHOOSE A SAMPLE AGAIN",pink);
         else if(muted) label(434,410,"UNMUTE THEN START ONE TURN",pink);
+        else if(app.active() && demo) label(434,410,"NO CHAT   NO REPLY AUDIO",dim);
+        else if(app.active() && target==Out::Text) label(434,410,"TEXT ONLY   NO REPLY AUDIO",dim);
         else if(app.active()) {
             auto peak=app.sink(app.remotePlaying()).peak;
             box(434,414,414,6,0x273753);

@@ -635,15 +635,31 @@ if [[ $walk == once ]]; then
     exit
 fi
 if [[ $walk == silence ]]; then
+    meter() { pixels 414x20+434+407; }
+    key Return; check Listening; spokenMeter=$(meter)
+    key x 3 Return; check Listening; textHint=$(meter)
+    [[ $spokenMeter != "$textHint" ]]
+    check 'Processing | Draft'; [[ $(meter) == "$textHint" ]]
+    check 'Complete | Final | NO AUDIO'
+    key 1; check Complete
     click 338 38
     result() { pixels 370x22+452+280; }
     initial=$(result)
-    click 114 516; check Listening; key m; check Muted
+    click 114 516; check Listening
+    noChat=$(meter); running=$(result)
+    [[ $noChat != "$spokenMeter" && $noChat != "$textHint" ]]
+    key m; check Muted
     muted=$(result)
     [[ $muted != "$initial" ]]
     key Return; check Muted; key m; check Stopped
     interrupted=$(result)
     [[ $interrupted != "$muted" && $interrupted != "$initial" ]]
+    click 631 335; pending=$(meter)
+    key Return; check Listening
+    [[ $(result) != "$running" && $(meter) == "$pending" ]]
+    check 'Silent | Offline'
+    [[ $(meter) == "$pending" ]]
+    click 782 455
     for x in 500 630 766; do
         click "$x" 228; check Ready
         click 114 516; check Listening; check 'Silent | Offline'

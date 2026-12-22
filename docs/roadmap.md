@@ -140,8 +140,11 @@ is selected by a test result.
   but its test observer retained 64 stale messages. Filter the binding
   before observation on both sinks. The two turns retain distinct text,
   grants and exactly one submission each. No live handoff tested.
-- [ ] Check active text-only and scripted Silence status. Avoid an empty
-  playback meter appearing to promise sound when none can be produced.
+- [x] Active Text only, Silence and mock playback used identical empty
+  meters. Show distinct no-audio hints, including an unused one-shot
+  during Silence. Preserve held and private warnings.
+- [ ] Check the interval between Stop during draft and final settlement.
+  Avoid asking the owner to Start while the previous text is pending.
 - [x] On 560×364 the old launch margins left only 517×329. Prefer a
   550×350 client when it fits. Check exact fit, first Start, refusal
   one pixel short on either axis and fresh activation after resize.
