@@ -123,7 +123,7 @@ int main(int argc,char** argv) {
         if((!fresh() || !foreground()) && control!=Panel::Stop &&
            !(control==Panel::Mute && app.view().state()!=State::Muted)) return;
         if(panel.examples && !panel.enabled(control,app)) return;
-        if(panel.examples) panel.exampleStalled=false;
+        if(panel.enabled(control,app)) panel.pausedInput=false;
         switch(control) {
         case Panel::Examples: case Panel::Back:
             // Opening a different page would discard the pending mute
@@ -183,7 +183,7 @@ int main(int argc,char** argv) {
         return c==Panel::Stop || (c==Panel::Mute && app.view().state()!=State::Muted);
     };
     auto suspend=[&](VirtualVox::Halt reason=VirtualVox::Halt::Focus) {
-        if(panel.examples && reason==VirtualVox::Halt::Display) panel.exampleStalled=true;
+        if(!app.active() && reason==VirtualVox::Halt::Display) panel.pausedInput=true;
         presented.reset();
         startShown=clearShown=undoShown=false;
         shown=panel.cursor=Panel::None;
@@ -245,12 +245,14 @@ int main(int argc,char** argv) {
             case SDLK_LEFT: case SDLK_UP: case SDLK_RIGHT: case SDLK_DOWN:
                 if(fresh() && foreground()) {
                     supersede(Panel::None);
+                    panel.pausedInput=false;
                     panel.navigate(app,key==SDLK_RIGHT || key==SDLK_DOWN);
                 }
                 break;
             case SDLK_F6:
                 if(fresh() && foreground()) {
                     supersede(Panel::None);
+                    panel.pausedInput=false;
                     panel.cursor=Panel::None;
                     panel.navigating=!panel.navigating;
                     if(panel.navigating) panel.navigate(app,true);

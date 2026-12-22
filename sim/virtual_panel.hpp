@@ -32,7 +32,7 @@ struct Panel {
                    Single, Guided, Silence, Unrelated, Thanks, Ambiguous,
                    OnceLocal, OncePhones, OnceText, Weather, Clear, Examples,
                    Advance, Cycle, Back, UndoOnce, None };
-    bool examples=false,exampleStalled=false;
+    bool examples=false,pausedInput=false;
     unsigned step=0,ending=0;
     static constexpr const char* endings[]={"Recovered","Interrupted","Cancelled","Failed"};
     static constexpr SDL_Rect buttons[]={
@@ -75,9 +75,9 @@ struct Panel {
         }
     }
     void navigate(const VirtualVox& app,bool forward) {
-        static constexpr Control order[]={Single,Guided,Silence,DE,EN,Unrelated,Thanks,Ambiguous,Weather,Clear,
-            Examples,OnceLocal,OncePhones,OnceText,Local,Phones,Text,Link,UndoOnce,Start,Stop,Mute,Privacy,Reconnect,
-            Advance,Cycle,Back};
+        static constexpr Control order[]={Single,Guided,Silence,Examples,DE,EN,Unrelated,Thanks,Ambiguous,
+            Weather,Clear,OnceLocal,OncePhones,OnceText,Local,Phones,Text,Link,UndoOnce,Start,Stop,Mute,
+            Privacy,Reconnect,Advance,Cycle,Back};
         static_assert(std::size(order)==None);
         navigating=true;
         if(cursor==None && app.active()) { cursor=Stop; return; }
@@ -158,7 +158,7 @@ struct Panel {
     void examplePage(SDL_Window* window) {
         const char* stage=step==0 ? "Draft" : step==1 ? "Recovering" : "Saved";
         std::string title=std::string("Virtual Vox | Example | ")+stage+" | "+endings[ending];
-        if(exampleStalled) title+=" | DISPLAY STALLED";
+        if(pausedInput) title+=" | DISPLAY STALLED";
         if(title!=lastTitle) {
             SDL_SetWindowTitle(window,title.c_str());
             lastTitle=title;
@@ -171,7 +171,7 @@ struct Panel {
         label(30,200,"3   SAVED RESULT",step==2 ? mint : dim);
         label(30,292,"NO NEW REQUEST OR AUDIO");
         label(30,326,"YOUR DEMO STAYS PAUSED");
-        if(exampleStalled) {
+        if(pausedInput) {
             label(30,370,"DISPLAY STALLED",pink);
             label(30,398,"CHOOSE A CONTROL AGAIN",white);
         }
@@ -219,6 +219,7 @@ struct Panel {
         const char* detail=std::string_view(status)=="Stopped" ? haltReason(app.halt()) : "";
         if(*detail) title+=std::string(" | ")+detail;
         if(receipt) title+=std::string(" | ")+receipt;
+        if(pausedInput) title+=" | DISPLAY STALLED";
         if(title!=lastTitle) {
             SDL_SetWindowTitle(window,title.c_str());
             lastTitle=title;
@@ -330,7 +331,8 @@ struct Panel {
             return c==Local || c==Phones || c==Text || c==Privacy ||
                    c==OnceLocal || c==OncePhones || c==OnceText;
         };
-        if(app.active() && (outputControl(hover) || (navigating && outputControl(cursor))))
+        if(pausedInput) label(30,544,"DISPLAY STALLED   CHOOSE A CONTROL AGAIN",pink);
+        else if(app.active() && (outputControl(hover) || (navigating && outputControl(cursor))))
             label(30,544,text ? "CHANGING OUTPUT STOPS AUDIO   SUBMITTED TEXT STILL SETTLES" :
                   "CHANGING OUTPUT NOW STOPS THE SAMPLE BEFORE SUBMISSION",pink);
         else label(30,544,navigating ? (cursor==None ?

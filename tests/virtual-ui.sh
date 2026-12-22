@@ -227,6 +227,13 @@ if [[ $walk == clear ]]; then
     exit
 fi
 if [[ $walk == activation ]]; then
+    before=$(pixels 766x16+30+543)
+    kill -STOP "$app"; xdotool key --delay 1 Return; sleep .18; kill -CONT "$app"
+    check 'Ready | Offline | DISPLAY STALLED'
+    [[ $(pixels 766x16+30+543) != "$before" ]]
+    key Right; check Ready
+    key F6; check Ready
+    [[ $(pixels 766x16+30+543) == "$before" ]]
     for modifier in ctrl alt Super_L; do
         key "$modifier+Return"; check Ready
         move 115 514
@@ -379,7 +386,7 @@ if [[ $walk == context ]]; then
             key Delete; check Ready
             xdotool mouseup 1; sleep .16; check Ready
         else
-            key Right Right Right Right Right Right; check Complete
+            key Right Right Right Right Right Right Right; check Complete
             key Return; check Ready
             key Return; sleep .16; check Ready
             key alt+F6; key Return; sleep .16; check Ready
@@ -399,10 +406,19 @@ fi
 if [[ $walk == navigation ]]; then
     root=$(xdotool search --maxdepth 0 --name '.*' | head -1)
     startbox() { pixels 212x52+27+489; }
+    key Right Right Right Right; check Ready
+    key Return; check 'Example | Draft'
+    key Return; check 'Example | Recovering'
+    key Left; check 'Example | Recovering'
+    key Return; check Ready
+    # Back restores the Recovery outline, not Start.
+    key Return; check 'Example | Draft'
+    key b; check Ready
+    key F6; check Ready
     key Right Right; check Ready
     key Return; check Ready
     idle=$(startbox)
-    # Guided -> Silence -> DE -> EN -> Recovery -> three once choices -> three
+    # Guided -> Silence -> Recovery -> DE -> EN -> three once choices -> three
     # permanent choices -> Start. Hidden samples and Link are skipped.
     key Right Right Right Right Right Right Right Right Right Right
     check Ready; [[ $(startbox) == "$idle" ]]

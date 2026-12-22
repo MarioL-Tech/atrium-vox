@@ -161,14 +161,18 @@ instead. Neither switch listens automatically.
 | Esc | Exit. Losing focus interrupts the simulation. |
 
 An underline marks selected buttons; the white outline is keyboard
-focus. The first arrow during a turn focuses Stop. The outline must be
+focus. On the main screen the arrows cross Single, Guided, Silence
+and Recovery before moving to the language choices. Enter on Recovery
+opens the illustration; Back restores its outline on the main screen.
+The first arrow during a turn focuses Stop. The outline must be
 shown before Enter can select it. If the control disappears, the display
 stalls or focus is lost, move again to choose a control. Enter cannot
 silently revert to starting a turn. Recovery ignores underlying demo
 shortcuts until you return. Finish a pending Mute click before opening
 Recovery. A pending Unmute cannot carry over to another page.
-If Recovery shows **Display stalled**, select a control again after
-the window responds. A held press cannot advance it on release.
+If the idle panel or Recovery shows **Display stalled**, select a
+control again after the window responds. A held press cannot start a
+turn or advance a page on release. No action is retried automatically.
 
 Try **P**, **2**, **Enter**. While the headphone level moves, press **9**
 to interrupt. Press **9** again, then **Enter**. The next reply remains

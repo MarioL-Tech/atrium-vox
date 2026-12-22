@@ -207,6 +207,11 @@ static void navigation(Panel& panel) {
     };
     assert(app.scenario(false,true));
     auto single=visit();
+    panel.cursor=Panel::Silence;
+    panel.navigate(app,true);
+    assert(panel.cursor==Panel::Examples);
+    panel.navigate(app,true);
+    assert(panel.cursor==Panel::DE);
     assert(!single[Panel::UndoOnce] && app.select(VirtualVox::Out::Text,true));
     assert(visit()[Panel::UndoOnce] && panel.hit(782,455,app)==Panel::UndoOnce);
     assert(app.undoOnce() && panel.hit(782,455,app)==Panel::None);

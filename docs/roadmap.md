@@ -85,10 +85,14 @@ is selected by a test result.
   guidance, including mute and reconnect before a weather comparison.
 - [x] Pointer and keyboard focus warn before route changes while active,
   even with temporary outputs. Submitted text is not cancelled.
-- [ ] Keep arrow traversal in visual order across the top row and check
-  the Recovery illustration from keyboard navigation, not just its hotkey.
-- [ ] Make idle display stalls visible when they invalidate an input,
-  without extending the presentation deadline or retrying any action.
+- [x] Arrows follow the main top row. Keyboard entry to Recovery and
+  Back preserve focus on the illustration, never on Start.
+- [x] A stalled idle view shows retry guidance while rejecting a queued
+  Enter. No automatic retry or change to the presentation deadline.
+- [ ] Check that Up and Down from Next in Recovery move to the visible
+  buttons above and below it.
+- [ ] Offer a sequential private walkthrough suite for the documented
+  desktop checks. Stop at the first failure without retrying.
 
 ## Verified host checkpoints
 

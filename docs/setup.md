@@ -6,6 +6,19 @@ are required. Use Bash, a C++17 compiler, pkg-config and SDL2 development files
 [pinned developer shell and clean source export](nix.md). On other Linux distributions
 use the corresponding compiler, pkg-config and SDL2 headers/libraries.
 
+For the clickable **conversation demo**, follow [Virtual Vox](virtual.md)
+instead. It has additional host dependencies, uses only generated samples
+and dummy outputs, and starts idle:
+
+```sh
+bash build.sh virtual
+./build/virtual-vox --help
+./build/virtual-vox
+```
+
+The commands below are separate targets. In particular, `./build/vox`
+is the original simulator with different keyboard controls.
+
 ```sh
 bash build.sh test   # compiler only; assertions and build/state-*.ppm
 bash build.sh sim    # desktop SDL2 executable
