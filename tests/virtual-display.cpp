@@ -168,6 +168,13 @@ static void guided(SDL_Window* window,Panel& panel,bool de,bool weather=false) {
     if(weather) {
         assert(app.silenceCase()==VirtualVox::Quiet::Ambiguous && panel.hit(760,225,app)==Panel::Ambiguous);
     } else {
+        verify(panel.renderer,"START RUNS ONE SAMPLE. THE","REPLY IS TEXT ONLY.");
+        app.mute();
+        draw();
+        verify(panel.renderer,"MUTED. START IS OFF.");
+        app.mute();
+        assert(app.select(VirtualVox::Out::Vox));
+        draw();
         verify(panel.renderer,"START RUNS ONE SAMPLE.");
         auto empty=mask(454,164,Panel::mint,380);
         assert(!std::count(empty.begin(),empty.end(),1) && panel.hit(760,225,app)==Panel::None);

@@ -72,10 +72,14 @@ is selected by a test result.
   key combinations and unfinished clicks; preserve Stop and mute.
 - [x] Undo once discards an unused temporary route without lifting a
   persistent hold or changing privacy. No active turn can be redirected.
-- [ ] Check the desktop's pending state when reconnecting with a
-  one-shot choice before submission and after the draft appears.
-- [ ] Make the difference between selecting a silent reply and stopping
-  playback clear before the next opt-in.
+- [x] Reconnect before submission preserves a silent next submission.
+  Reconnect during draft recovers text without spending a second turn.
+  Checked all nine persistent/one-shot combinations at both boundaries.
+- [x] Distinguish idle text-only replies from a disabled muted Start.
+- [ ] Correct the end-of-weather reset hint: Guided selects the kite
+  story, while Clear View returns to Ambiguous.
+- [ ] Test explicit keyboard exit from a completed comparison and
+  ensure that a stale click cannot start the next script.
 
 ## Verified host checkpoints
 

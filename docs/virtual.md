@@ -94,7 +94,13 @@ scripted follow-up. Stopping only the audio is different: a matching
 saved answer can still settle.
 
 Try **Reconnect** during a draft. The saved answer returns without
-speech. Stop before submission leaves that question available for a
+speech. If you reconnect **before** submission, there is no reply to recover.
+An unused one-turn choice becomes text only for the next submission,
+even if the selected destination comes back. After the draft appears
+that choice has already been consumed. The next explicit turn uses your
+effective ongoing preference unless you make another choice.
+
+Stop before submission leaves that question available for a
 fresh try. Stop after submission does not cancel the text. Each start
 has its own request ID, even after an interrupted attempt.
 
@@ -270,6 +276,8 @@ exercise the 550×350 controls, animated eyes and draft/final text.
 Use `activation` for combined input batches and a separate fresh Start.
 Use `clear` for pending refusal, recovered text and clearing while muted.
 Use `recovery` for the four illustrated endings and return to the demo.
+Use `reconnect` for the interactive turn before submission and after
+the draft appears. Unlike the illustration this runs the desktop reader.
 Each creates a separate display and compares
 synthetic pixel regions in memory. It does not inspect your desktop.
 The separate display test uses a fixed fictional T1 projection with a

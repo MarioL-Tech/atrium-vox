@@ -3,7 +3,7 @@
 set -euo pipefail
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET app server
 usage() {
-    echo 'Usage: bash tests/virtual-ui.sh [--small] [default|guided|silence|context|once|navigation|resize|minimum|activation|clear|recovery]'
+    echo 'Usage: bash tests/virtual-ui.sh [--small] [default|guided|silence|context|once|navigation|resize|minimum|activation|clear|recovery|reconnect]'
 }
 screen=960x620
 scale=80
@@ -15,7 +15,7 @@ esac
 walk=${1:-default}
 (( $# <= 1 )) || { usage >&2; exit 2; }
 case $walk in
-    default|guided|silence|context|once|navigation|resize|minimum|activation|clear|recovery) ;;
+    default|guided|silence|context|once|navigation|resize|minimum|activation|clear|recovery|reconnect) ;;
     *) usage >&2; exit 2 ;;
 esac
 for tool in Xvfb xdotool magick; do
@@ -112,6 +112,27 @@ xdotool getwindowgeometry --shell "$w" | awk -F= -v s="$scale" -v display="$scre
         g["X"]>=0 && g["Y"]>=0 && g["X"]+11*s<=d[1] && g["Y"]+7*s<=d[2])}'
 xdotool windowfocus "$w"
 click() { move "$1" "$2"; xdotool click 1; sleep .08; }
+if [[ $walk == reconnect ]]; then
+    activeHint=$(answer)
+    click 786 335; check Ready
+    silentHint=$(answer)
+    [[ $activeHint != "$silentHint" ]]
+    click 782 455; check Ready
+    [[ $(answer) == "$activeHint" ]]
+    click 610 335; click 116 515; check Listening
+    click 750 514; check 'Stopped | Offline | RECONNECTED'
+    [[ $(answer) == "$silentHint" ]]
+    click 116 515; check Listening; check 'Complete | Final | NO AUDIO'
+    saved=$(answer)
+    key shift+2; check Complete
+    key Return; check Listening; check 'Processing | Draft'
+    key r; check 'Stopped | Final | RECONNECTED | NO AUDIO'
+    [[ $(answer) == "$saved" ]]
+    key Return; check Listening; check 'Speaking | Final'; key x; check Stopped
+    key Escape; wait "$app"; unset app
+    echo 'PASS: reconnect before submission vs draft, one silent reply and explicit new turn'
+    exit
+fi
 if [[ $walk == recovery ]]; then
     move 418 512; xdotool mousedown 1; sleep .1; key b; check Ready
     xdotool mouseup 1; check Muted
@@ -182,8 +203,9 @@ if [[ $walk == clear ]]; then
     [[ $(pixels 414x232+434+82) == "$original" ]]
     key Return; check Listening; check 'Complete | Final'
     key m; check Muted; key Delete; check Muted
-    [[ $(pixels 414x232+434+82) == "$original" ]]
+    [[ $(pixels 414x232+434+82) != "$original" ]]
     key Return; check Muted; key m; check Ready
+    [[ $(pixels 414x232+434+82) == "$original" ]]
     key Escape; wait "$app"; unset app
     echo 'PASS: settled view reset, pending refusal, mute and retained text route'
     exit

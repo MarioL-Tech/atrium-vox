@@ -268,7 +268,11 @@ struct Panel {
                   draft ? "ACTUARIUS   DRAFT" : app.waiting() ? "ACTUARIUS   PENDING" :
                   outcome ? "ACTUARIUS   STATUS" : "ACTUARIUS   FINAL",app.waiting() || outcome ? pink : mint);
             if(outcome) answer(outcome);
-            else if(!text && !app.active()) answer("START RUNS ONE SAMPLE.");
+            else if(!text && !app.active()) {
+                if(muted) answer("MUTED. START IS OFF.");
+                else if(routes.resolve()==Out::Text) answer("START RUNS ONE SAMPLE. THE REPLY IS TEXT ONLY.");
+                else answer("START RUNS ONE SAMPLE.");
+            }
             else answer(draft ? text->provisional() : !text || app.waiting() ? "..." : text->reply());
             if(app.canClear()) button(Clear,"CLEAR VIEW");
         }

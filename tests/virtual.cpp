@@ -514,6 +514,37 @@ static void samePhrase() {
     std::puts("PASS: identical synthetic phrase, no topic vs scripted weather, distinct grants and IDs");
 }
 
+static void reconnectOverride() {
+    for(auto persistent:{Out::Vox,Out::Headphones,Out::Text})
+    for(auto temporary:{Out::Vox,Out::Headphones,Out::Text})
+    for(bool afterDraft:{false,true}) {
+        Run run;
+        auto& app=run.app;
+        assert(app.select(persistent) && app.select(temporary,true));
+        if(afterDraft) run.preview();
+        else run.begin();
+        app.reconnect();
+        assert(!app.active() && !app.epoch() && !app.buffered());
+        if(afterDraft) {
+            assert(app.waiting() && !app.canUndoOnce());
+            assert(app.text()->snapshotRequests()==1 && app.text()->provisional().empty());
+        } else {
+            assert(!app.text() && !app.audio().submissions && app.canUndoOnce());
+            assert(app.audio().resolve()==Out::Text && app.audio().needsSelection());
+            run.preview();
+        }
+        run.finish();
+        assert(app.audio().submissions==1 && !app.audio().oneShot());
+        assert(!app.replyBlocks() && !app.replyBlocks(true) && run.peer.answer.empty());
+        assert(app.audio().needsSelection()==(persistent==Out::Headphones));
+        assert(app.audio().resolve()==(persistent==Out::Vox ? Out::Vox : Out::Text));
+        run.preview();
+        run.finish();
+        assert(app.audio().submissions==2 && !app.replyBlocks(true));
+        assert(bool(app.replyBlocks())==(persistent==Out::Vox));
+    }
+}
+
 static void cancelOverride() {
     for(bool held:{false,true}) for(bool privateReply:{false,true}) {
         Run run;
@@ -699,6 +730,7 @@ int main(int argc,char** argv) {
     clearSettled();
     replySinks();
     cancelOverride();
+    reconnectOverride();
     brokenPreview();
     firstBlock();
     playbackClock();
