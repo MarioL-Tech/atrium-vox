@@ -92,8 +92,12 @@ For a separate trusted text projection, pipe the same decoded
 Each case starts one text-only German controller turn with request ID
 `example-01`. Use `receive`, `observe` and optional `disconnect` steps;
 the latter immediately requests recovery. Compare the expected preview,
-final snapshot and recovery at each observation. End with a successful
-answer. The controller checks that supplied answer, not the canned line;
+final snapshot and recovery at each observation. A running snapshot
+after a get keeps the view pending with an empty draft. Finish with
+success, cancellation, interruption or failure. The separate display
+test renders fixed examples of all four outcomes directly and after
+recovery; non-success shows a status instead of an answer. The controller
+checks the supplied snapshot, not the canned line;
 it never synthesizes, displays or logs the supplied text. This test accepts
 at most 1 MiB, 16 traces and 512 steps per trace, with one result line
 on success. It is not a raw protocol parser. Use synthetic data only.

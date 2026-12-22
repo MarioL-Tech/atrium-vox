@@ -36,7 +36,7 @@ static void verify(SDL_Renderer* renderer,const char* first,const char* second="
     for(size_t i=0;i<actual.size();++i) assert((actual[i]&0xffffff)==expected[i]);
 }
 
-static void exercise(SDL_Window* window,Panel& panel,bool recover) {
+static void exercise(SDL_Window* window,Panel& panel,bool recover,const char* state,const char* label) {
     synthetic::Projection peer;
     peer.prepare(german);
     VirtualVox app(peer);
@@ -57,19 +57,31 @@ static void exercise(SDL_Window* window,Panel& panel,bool recover) {
     present("ANZEIGE WIRD GEPRUEFT.");
     auto late=peer.text("example-01",false);
     late["sequence"]=2;
+    auto snapshot=peer.text("example-01",true);
+    if(label) snapshot.erase("reply");
+    snapshot["state"]=state;
     if(recover) {
         app.reconnect();
         assert(app.text()->lastRequest().at("type")=="turn.get" && !app.receiveText(late));
+        auto running=snapshot;
+        running.erase("reply");
+        running["state"]="running";
+        assert(!app.receiveText(running) && app.waiting());
         present("...");
     }
-    for(unsigned n=0;n<50 && app.waiting();++n) { now+=20; app.tick(now); }
+    assert(app.receiveText(snapshot));
+    app.tick(now+20);
     assert(!app.waiting() && !app.active() && app.text()->submissions()==1);
-    assert(app.text()->finalSnapshot()==peer.text("example-01",true));
-    present("PRuFE DIE ANZEIGE & <OK>","ZUERST. LICHT BLEIBT AUS.");
+    assert(app.text()->finalSnapshot()==snapshot);
+    auto settled=[&] {
+        if(label) present(label);
+        else present("PRuFE DIE ANZEIGE & <OK>","ZUERST. LICHT BLEIBT AUS.");
+    };
+    settled();
     assert(!app.receiveText(late) && !app.receiveText(peer.text("example-01",true)));
     app.reconnect();
     app.tick(now+30000);
-    present("PRuFE DIE ANZEIGE & <OK>","ZUERST. LICHT BLEIBT AUS.");
+    settled();
     assert(!app.active() && !app.epoch() && peer.answer.empty() && !app.view().pending());
     assert(!app.sink().blocks && !app.sink(true).blocks);
 }
@@ -86,8 +98,12 @@ int main() {
     assert(texture);
     synthetic::init();
     Panel panel{renderer,texture};
-    exercise(window,panel,false);
-    exercise(window,panel,true);
+    for(bool recover:{false,true}) {
+        exercise(window,panel,recover,"succeeded",nullptr);
+        exercise(window,panel,recover,"cancelled","CANCELLED");
+        exercise(window,panel,recover,"interrupted","INTERRUPTED");
+        exercise(window,panel,recover,"failed","FAILED");
+    }
     espeak_Terminate();
     SDL_DestroyTexture(texture);
     SDL_DestroyRenderer(renderer);

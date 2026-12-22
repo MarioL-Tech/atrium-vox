@@ -182,7 +182,11 @@ public:
         mode.link(true);
         if(routes.text) routes.text->requestSnapshot();
     }
-    bool receiveText(const Json& e) { return routes.text && routes.text->receive(e); }
+    bool receiveText(const Json& e) {
+        if(!routes.text || !routes.text->receive(e)) return false;
+        if(routes.text->state()==Phase::Complete && routes.text->reply().empty()) stop();
+        return true;
+    }
     Result receive(const Json& e,uint32_t now) {
         if(!active() || (!speaker && !headphones)) return Result::Ignore;
         // A callback can run before the next simulated driver tick.

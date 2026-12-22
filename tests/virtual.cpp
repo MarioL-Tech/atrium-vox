@@ -118,7 +118,7 @@ static bool readers(const Json& cases) {
             } else return false;
         }
         if(observations.empty() || observations!=item.at("expected") ||
-           turn->state()!=RelayTurn::Phase::Complete || turn->reply().empty()) return false;
+           turn->state()!=RelayTurn::Phase::Complete || !turn->provisional().empty()) return false;
         run.step();
         if(app.active() || app.epoch() || app.view().pending() || app.sink().blocks ||
            app.sink(true).blocks || turn->submissions()!=1 || app.audio().submissions!=1 ||
@@ -148,20 +148,28 @@ static void projectedAnswers() {
     // both settle as text and keep later stale events out of the view.
     synthetic::Projection projection;
     const Json delta=projection.text("example-01",false);
-    const Json saved=projection.text("example-01",true);
+    auto snapshot=[&](std::string state) {
+        Json e=projection.text("example-01",true);
+        e["state"]=state;
+        if(state!="succeeded") e.erase("reply");
+        return e;
+    };
     const Json get={{"v","atrium.draft1"},{"type","turn.get"},{"request_id","example-01"}};
     const Json see={{"op","observe"}};
     const Json first={{"op","receive"},{"event",delta}};
-    for(bool disconnect:{false,true}) {
+    for(auto state:{"succeeded","cancelled","failed","interrupted"}) for(bool disconnect:{false,true}) {
+        auto saved=snapshot(state);
         Json steps=Json::array({first,see});
         Json expected=Json::array({{{"preview",delta.at("text")},{"final",nullptr},{"recovery",nullptr}}});
         if(disconnect) {
             steps.push_back({{"op","disconnect"}});
+            steps.push_back({{"op","receive"},{"event",snapshot("running")}});
             steps.push_back(first);
             steps.push_back(see);
             expected.push_back({{"preview",""},{"final",nullptr},{"recovery",get}});
         }
         steps.push_back({{"op","receive"},{"event",saved}});
+        steps.push_back({{"op","receive"},{"event",snapshot("succeeded")}});
         steps.push_back(first);
         steps.push_back(see);
         expected.push_back({{"preview",""},{"final",saved},{"recovery",nullptr}});

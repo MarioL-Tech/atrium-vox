@@ -84,11 +84,16 @@ struct Panel {
         auto epoch=app.epoch();
         auto& routes=app.audio();
         auto state=app.view().state();
+        auto text=app.text();
+        const char* outcome=nullptr;
+        if(text && text->state()==RelayTurn::Phase::Complete && text->reply().empty()) {
+            const auto& terminal=text->finalSnapshot().at("state");
+            outcome=terminal=="cancelled" ? "Cancelled" : terminal=="interrupted" ? "Interrupted" : "Failed";
+        }
         const char* status=state==State::Muted ? "Muted" : epoch ? "Listening" :
             state==State::Settling ? "Wait" : app.remotePlaying() ? "Headphones" :
             state==State::Speaking ? "Speaking" : app.active() ? "Processing" :
-            app.stopped() ? "Stopped" : app.text() ? "Complete" : "Ready";
-        auto text=app.text();
+            outcome ? outcome : app.stopped() ? "Stopped" : text ? "Complete" : "Ready";
         bool recovering=text && text->state()==RelayTurn::Phase::Waiting;
         bool draft=text && !text->provisional().empty();
         std::string title=std::string("Virtual Vox | ")+status+" | "+
@@ -115,8 +120,9 @@ struct Panel {
         box(434,202,414,112,0x151f36);
         label(454,224,!text ? "ACTUARIUS   MOCK" : recovering ? "ACTUARIUS   RECOVERING" :
               draft ? "ACTUARIUS   DRAFT" : app.waiting() ? "ACTUARIUS   PENDING" :
-              "ACTUARIUS   FINAL",app.waiting() ? pink : mint);
-        answer(draft ? text->provisional() : !text || app.waiting() ? "..." : text->reply());
+              outcome ? "ACTUARIUS   STATUS" : "ACTUARIUS   FINAL",app.waiting() || outcome ? pink : mint);
+        if(outcome) answer(outcome);
+        else answer(draft ? text->provisional() : !text || app.waiting() ? "..." : text->reply());
         label(434,331,"SIMULATED OUTPUT",dim);
         label(652,331,routes.oneShot() ? "ONE REPLY ONLY" : "SHIFT ONE TURN",mint);
         auto target=routes.producing ? routes.current : routes.resolve();
