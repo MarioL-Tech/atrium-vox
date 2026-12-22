@@ -13,9 +13,21 @@ int main(int argc,char** argv) {
         if(argc==2 && (std::string_view(argv[1])=="--help" || std::string_view(argv[1])=="-h")) {
             std::puts("Virtual Vox: offline simulation. No microphone, speakers or account.\n"
                       "Run virtual-vox without arguments in a graphical desktop session.\n"
-                      "Choose DE or EN and an output, then click Start one turn or press Enter.\n"
-                      "X stops, M toggles simulated mute, B shows recovery examples, Esc exits.\n"
-                      "Arrow keys browse controls; Enter selects. F6 leaves keyboard navigation.");
+                      "Prepared samples only. Tab switches DE/EN. No speech recognition.\n"
+                      "\n"
+                      "S  Single (default)   G  Guided pair   Q  Silence\n"
+                      "In Silence: U unrelated speech, T thanks, A ambiguous question.\n"
+                      "W  After Ambiguous, prepare a weather comparison. Delete clears the view.\n"
+                      "Enter or keypad Enter starts ONE sample. Start each follow-up separately.\n"
+                      "Arrows browse controls; Enter selects the outline. F6 leaves navigation.\n"
+                      "X  Stop the sample or audio, not submitted text. M  Toggle mute. Esc  Exit.\n"
+                      "\n"
+                      "1  Mock Vox    2  Mock headphones    3  Text only    P  Private mode\n"
+                      "Shift + 1/2/3 applies to one submission. Undo once discards an unused choice.\n"
+                      "Private replies use mock headphones or text. 9 toggles headphone availability.\n"
+                      "After loss, reselect an available output. Reconnecting alone keeps text.\n"
+                      "R  Simulate reconnect; recover pending text without replay.\n"
+                      "B  Open or leave a fixed recovery illustration while idle. No request is sent.");
             return 0;
         }
         std::fputs("Usage: virtual-vox [--help]\n",stderr);

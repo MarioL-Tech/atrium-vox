@@ -61,7 +61,9 @@ cleanup() {
 }
 trap cleanup EXIT
 export SDL_VIDEODRIVER=vox-unavailable SDL_AUDIODRIVER=dummy
-[[ $(build/virtual-vox --help) == "Virtual Vox: offline simulation."* ]]
+guide=$(build/virtual-vox --help)
+[[ $guide == "Virtual Vox: offline simulation."* && $(build/virtual-vox -h) == "$guide" ]]
+[[ $guide == *"Guided pair"*"Silence"*"one submission"*"without replay"* ]]
 if diagnostic=$(build/virtual-vox fictional-argument 2>&1); then exit 1; else [[ $? == 2 ]]; fi
 [[ $diagnostic == 'Usage: virtual-vox [--help]' ]]
 if diagnostic=$(build/virtual-vox 2>&1); then exit 1; else [[ $? == 1 ]]; fi

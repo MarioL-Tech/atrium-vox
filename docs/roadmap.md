@@ -104,8 +104,11 @@ is selected by a test result.
 - [x] Keypad Enter now shares Return handling. Both private sizes
   passed Start, Stop, Recovery and refusal on Ctrl, mute, unpresented
   selection and focus loss.
-- [ ] Include the sample modes, dummy outputs and reconnect boundaries
-  in display-free help for the standalone executable.
+- [x] Standalone display-free help covers sample modes, dummy outputs,
+  one-shot scope and reconnect. Both help forms matched without a
+  display in an otherwise empty directory; extra arguments refused.
+- [ ] Differentiate active output warnings for Silence (no submission),
+  pending text and already-final text during dummy playback.
 - [x] On 560×364 the old launch margins left only 517×329. Prefer a
   550×350 client when it fits. Check exact fit, first Start, refusal
   one pixel short on either axis and fresh activation after resize.

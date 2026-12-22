@@ -20,7 +20,8 @@ needs its German and English voice data. All three Virtual Vox programs
 check both voices at startup. If that check fails, verify that the
 runtime and its language data come from the same environment. No model
 download is needed.
-Use `./build/virtual-vox --help` for controls without opening a window.
+Use `./build/virtual-vox --help` or `-h` for a display-free guide to
+sample modes, keyboard controls, output choices and reconnect.
 If the SDL display is unavailable, run the demo in a graphical desktop
 session. For a terminal-only controller check, use `./build/virtual-test`.
 
