@@ -129,7 +129,10 @@ focus. The first arrow during a turn focuses Stop. The outline must be
 shown before Enter can select it. If the control disappears, the display
 stalls or focus is lost, move again to choose a control. Enter cannot
 silently revert to starting a turn. Recovery ignores underlying demo
-shortcuts until you return.
+shortcuts until you return. Finish a pending Mute click before opening
+Recovery. A pending Unmute cannot carry over to another page.
+If Recovery shows **Display stalled**, select a control again after
+the window responds. A held press cannot advance it on release.
 
 Try **P**, **2**, **Enter**. While the headphone level moves, press **9**
 to interrupt. Press **9** again, then **Enter**. The next reply remains
@@ -199,8 +202,9 @@ strokes stay connected. SDL maps pointer events to the original controls.
 
 The window is resizable. Resize or change the display index and Vox
 interrupts an active turn, clears unfinished clicks and requires a fresh
-Start. Pending text may still finish. Below 550×350, enlarge the window
-to restore the controls. Blank margins around the panel are not buttons.
+Start. Pending text may still finish. Below 550×350 the panel shows
+the minimum size. Enlarge the window to restore the controls, or use
+Escape to quit. Blank margins around the panel are not buttons.
 Private X11 tests used actual window resizes; the display-switch check
 used injected display indexes and usable bounds, not physical monitors.
 

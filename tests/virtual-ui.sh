@@ -106,6 +106,11 @@ xdotool getwindowgeometry --shell "$w" | awk -F= -v s="$scale" -v display="$scre
 xdotool windowfocus "$w"
 click() { move "$1" "$2"; xdotool click 1; sleep .08; }
 if [[ $walk == recovery ]]; then
+    move 418 512; xdotool mousedown 1; sleep .1; key b; check Ready
+    xdotool mouseup 1; check Muted
+    move 418 512; xdotool mousedown 1; sleep .1; key b; check 'Example | Draft'
+    xdotool mouseup 1; sleep .15; key b; check Muted
+    key m; check Stopped; key s; check Ready
     click 790 335; move 418 335; sleep .12
     route=$(pixels 414x112+434+320)
     click 489 38
@@ -125,7 +130,19 @@ if [[ $walk == recovery ]]; then
     saved=$(answer)
     key b; check 'Example | Draft'
     key 2 r Delete m; check 'Example | Draft'
+    move 654 428; sleep .1
+    clearHint=$(pixels 350x56+30+366)
+    kill -STOP "$app"; xdotool mousedown 1; sleep .18; kill -CONT "$app"
+    check 'Example | Draft | Recovered | DISPLAY STALLED'
+    xdotool mouseup 1; sleep .15
+    [[ $(pixels 350x56+30+366) != "$clearHint" ]]
+    check 'Example | Draft | Recovered | DISPLAY STALLED'
     key Right Return; check 'Example | Recovering'
+    [[ $(pixels 350x56+30+366) == "$clearHint" ]]
+    kill -STOP "$app"; xdotool key --delay 1 b; sleep .18; kill -CONT "$app"
+    check 'Example | Recovering | Recovered | DISPLAY STALLED'
+    key Return; check 'Example | Recovering'
+    key Right
     key Return; check 'Example | Saved'
     key Right Return; check 'Example | Draft | Interrupted'
     key Left Return; check 'Example | Recovering'
@@ -210,9 +227,9 @@ if [[ $walk == activation ]]; then
     exit
 fi
 if [[ $walk == minimum ]]; then
-    xdotool windowsize --sync "$w" 549 350; check 'Enlarge window'
+    xdotool windowsize --sync "$w" 549 350; check 'Enlarge window to 550 x 350'
     key Return; check 'Enlarge window'
-    xdotool windowsize --sync "$w" 550 349; sleep .2
+    xdotool windowsize --sync "$w" 550 349; sleep .2; check 'Enlarge window to 550 x 350'
     key Return; check 'Enlarge window'
     xdotool windowsize --sync "$w" 550 350; scale=50; check Ready
     idle=$(eyes)

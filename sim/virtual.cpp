@@ -122,8 +122,12 @@ int main(int argc,char** argv) {
         if((!fresh() || !foreground()) && control!=Panel::Stop &&
            !(control==Panel::Mute && app.view().state()!=State::Muted)) return;
         if(panel.examples && !panel.enabled(control,app)) return;
+        if(panel.examples) panel.exampleStalled=false;
         switch(control) {
         case Panel::Examples: case Panel::Back:
+            // Opening a different page would discard the pending mute
+            // preserved by supersede(). Let the owner finish it first.
+            if(pressed==Panel::Mute) break;
             if(panel.enabled(control,app)) {
                 panel.examples=control==Panel::Examples;
                 panel.step=panel.ending=0;
@@ -173,6 +177,7 @@ int main(int argc,char** argv) {
     };
     bool pressOnce=false,shift=false;
     auto suspend=[&](VirtualVox::Halt reason=VirtualVox::Halt::Focus) {
+        if(panel.examples && reason==VirtualVox::Halt::Display) panel.exampleStalled=true;
         presented.reset();
         startShown=clearShown=false;
         shown=panel.cursor=Panel::None;
@@ -288,11 +293,13 @@ int main(int argc,char** argv) {
             suspend(VirtualVox::Halt::Geometry);
             if(app.waiting()) app.tick(SDL_GetTicks());
             panel.lastTitle.clear();
-            SDL_SetWindowTitle(window,surface.faceVisible ? "Virtual Vox | Enlarge window" :
+            SDL_SetWindowTitle(window,surface.faceVisible ? "Virtual Vox | Enlarge window to 550 x 350" :
                                "Virtual Vox | Move face on screen");
             SDL_SetRenderDrawColor(renderer,10,14,31,255);
             SDL_RenderClear(renderer);
-            panel.label(188,260,surface.faceVisible ? "ENLARGE WINDOW" : "MOVE ON SCREEN",Panel::white,6);
+            panel.label(188,205,surface.faceVisible ? "ENLARGE WINDOW" : "MOVE ON SCREEN",Panel::white,6);
+            if(surface.faceVisible) panel.label(236,284,"MINIMUM 550 X 350",Panel::mint,4);
+            panel.label(308,362,"ESC TO EXIT",Panel::dim,4);
             SDL_RenderPresent(renderer);
             SDL_WaitEventTimeout(nullptr,100);
             continue;

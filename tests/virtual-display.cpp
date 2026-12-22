@@ -237,6 +237,20 @@ int main() {
     {
         FixturePeer peer;
         VirtualVox app(peer);
+        panel.navigating=true;
+        panel.cursor=panel.hover=Panel::Single;
+        assert(panel.draw(window,app,peer,0));
+        SDL_Rect edge{26,38,6,1};
+        uint32_t line[6]{};
+        assert(SDL_RenderReadPixels(renderer,&edge,SDL_PIXELFORMAT_RGB888,line,sizeof line)==0);
+        for(unsigned n=0;n<6;++n)
+            assert((line[n]&0xffffff)==(n==2 || n==3 ? 0x091525u : Panel::white));
+        panel.navigating=false;
+        panel.cursor=panel.hover=Panel::None;
+    }
+    {
+        FixturePeer peer;
+        VirtualVox app(peer);
         const char* results[]={"PRuFE DIE ANZEIGE & <OK>","INTERRUPTED","CANCELLED","FAILED"};
         panel.examples=true;
         for(unsigned n=0;n<std::size(results);++n) {

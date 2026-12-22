@@ -32,7 +32,7 @@ struct Panel {
                    Single, Guided, Silence, Unrelated, Thanks, Ambiguous,
                    OnceLocal, OncePhones, OnceText, Weather, Clear, Examples,
                    Advance, Cycle, Back, None };
-    bool examples=false;
+    bool examples=false,exampleStalled=false;
     unsigned step=0,ending=0;
     static constexpr const char* endings[]={"Recovered","Interrupted","Cancelled","Failed"};
     static constexpr SDL_Rect buttons[]={
@@ -144,7 +144,11 @@ struct Panel {
         auto b=buttons[id];
         unsigned bg=selected ? accent : 0x20324c;
         if(enabled && hover==id) bg=selected ? white : 0x365374;
-        if(navigating && cursor==id && enabled) box(b.x-2,b.y-2,b.w+4,b.h+4,white);
+        if(navigating && cursor==id && enabled) {
+            // Separate the outline from even a white selected hover fill.
+            box(b.x-4,b.y-4,b.w+8,b.h+8,white);
+            box(b.x-2,b.y-2,b.w+4,b.h+4,0x091525);
+        }
         box(b.x,b.y,b.w,b.h,enabled || selected ? bg : 0x141e31);
         if(selected) box(b.x+4,b.y+b.h-5,b.w-8,3,0x091525);
         label(b.x+b.w/2-int(name.size())*6,b.y+b.h/2-7,name,selected ? 0x091525 : enabled ? white : 0x798aa5);
@@ -153,6 +157,7 @@ struct Panel {
     void examplePage(SDL_Window* window) {
         const char* stage=step==0 ? "Draft" : step==1 ? "Recovering" : "Saved";
         std::string title=std::string("Virtual Vox | Example | ")+stage+" | "+endings[ending];
+        if(exampleStalled) title+=" | DISPLAY STALLED";
         if(title!=lastTitle) {
             SDL_SetWindowTitle(window,title.c_str());
             lastTitle=title;
@@ -165,6 +170,10 @@ struct Panel {
         label(30,200,"3   SAVED RESULT",step==2 ? mint : dim);
         label(30,292,"NO NEW REQUEST OR AUDIO");
         label(30,326,"YOUR DEMO STAYS PAUSED");
+        if(exampleStalled) {
+            label(30,370,"DISPLAY STALLED",pink);
+            label(30,398,"CHOOSE A CONTROL AGAIN",white);
+        }
         label(30,450,"ARROWS MOVE   ENTER SELECTS",dim);
         label(30,492,"B RETURNS TO YOUR DEMO",dim);
         box(434,82,414,106,0x151f36);

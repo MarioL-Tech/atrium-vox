@@ -58,10 +58,15 @@ is selected by a test result.
 - [x] Injected eSpeak initialization and German/English voice selection
   failures now give a clear refusal instead of an assertion in the
   controller, display test and desktop. Both V1 streams stayed identical.
-- [ ] Check intermittent missed Recovery inputs under host load. Keep
-  the presentation watchdog and activation rules intact.
-- [ ] Check keyboard focus visibility on bright selected controls and
-  verify the minimum-size guidance when enlarging the window.
+- [x] Controlled presentation stalls discarded clicks and Back in
+  Recovery. Show retry guidance and retain the watchdog. The original
+  intermittent misses were not instrumented; their cause remains open.
+- [x] Contrast the keyboard outline against white hover fills, show the
+  minimum window size, and keep pending Mute ahead of page changes.
+- [ ] Distinguish the last reply's actual dummy sink from the selected
+  destination for the next turn, especially after a one-turn override.
+- [ ] Check whether changing the display language or demo leaves a
+  pending temporary destination understandable before the next Start.
 
 ## Verified host checkpoints
 
