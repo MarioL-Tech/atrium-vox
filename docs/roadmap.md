@@ -46,8 +46,11 @@ is selected by a test result.
 - [x] Measured idle rendering on a private software display. Keep the
   20 ms audio cadence separate from visible idle and hidden event waits.
   See [Virtual Vox](virtual.md) for scope and measurements.
-- [ ] Check the desktop controls at lower resolutions and under scaling,
-  including pointer targets and keyboard-only use.
+- [x] Desktop controls on a small display: the original 880×560 window
+  clipped controls at 800×480. Checked pointer and keyboard paths with
+  a scaled panel and the original face resolution.
+- [ ] Check read-only recovery after a missing delta or an oversized
+  combined preview, including a final snapshot and late callbacks.
 - [x] Tested delayed stream end and driver completion after mute, expiry,
   disconnect, stop and revocation. Ten queue/driver cases preserve late
   text and the new opt-in. A retired bridge now ignores even playback.end.

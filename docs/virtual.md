@@ -1,6 +1,6 @@
 # Virtual Vox desktop demo
 
-Use a C++17 compiler, Bash and pkg-config with SDL2, eSpeak NG,
+Use a C++17 compiler, Bash and pkg-config with SDL2 (2.0.12 or later), eSpeak NG,
 libsamplerate, nlohmann/json and Mbed TLS (mbedcrypto). The
 [Linux developer shell](nix.md) describes the same dependencies.
 From the repository root:
@@ -63,6 +63,11 @@ interrupts it. This is a desktop simulation, not physical scanout proof.
 
 ## Desktop rendering
 
+The panel fits inside smaller usable desktops without enlarging the
+simulated hardware. On an 800×480 virtual desktop it occupies 704×448.
+The host draws the complete panel before scaling, so neighboring letter
+strokes stay connected. SDL maps pointer events to the original controls.
+
 The simulator requests a software window framebuffer, waits up to 40 ms
 between idle frames and wakes for input. Active turns retain 20 ms audio
 steps. Hidden windows skip rendering entirely; pending text can still
@@ -82,8 +87,9 @@ and input after a deliberate stall are checked separately.
 
 ## Independent tests
 
-Run `bash tests/virtual-ui.sh` after building with Xvfb, xdotool and
-ImageMagick 7 installed. It creates a separate display and compares
+Run `bash tests/virtual-ui.sh` and `bash tests/virtual-ui.sh --small`
+after building with Xvfb, xdotool and ImageMagick 7 installed.
+Each creates a separate display and compares
 synthetic pixel regions in memory. It does not inspect your desktop.
 The separate display test uses a fixed fictional T1 projection with a
 different answer from the spoken example. It checks every pixel in the

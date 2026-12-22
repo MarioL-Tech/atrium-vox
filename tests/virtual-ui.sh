@@ -17,7 +17,12 @@ cleanup() {
 trap cleanup EXIT
 unset DISPLAY WAYLAND_DISPLAY
 export SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy
-Xvfb -screen 0 960x620x24 -nolisten tcp -displayfd 3 3>"$tmp/display" >"$tmp/log" 2>&1 & server=$!
+case ${1:-} in
+    "") screen=960x620; scale=80 ;;
+    --small) screen=800x480; scale=64 ;;
+    *) exit 2 ;;
+esac
+Xvfb -screen 0 "${screen}x24" -nolisten tcp -displayfd 3 3>"$tmp/display" >"$tmp/log" 2>&1 & server=$!
 for i in {1..80}; do [[ -s $tmp/display ]] && break; sleep .05; done
 display=$(cat "$tmp/display")
 [[ $display =~ ^[0-9]+$ ]]
@@ -42,12 +47,20 @@ check() {
     exit 1
 }
 key() { xdotool key --delay 55 "$@"; }
+move() { xdotool mousemove --window "$w" "$(($1*scale/80))" "$(($2*scale/80))"; }
 pixels() {
-    magick import -window "$w" -crop "$1" +repage -format '%#' info:
+    local width height x y
+    IFS=x+ read -r width height x y <<<"$1"
+    local crop="$((width*scale/80))x$((height*scale/80))+$((x*scale/80))+$((y*scale/80))"
+    magick import -window "$w" -crop "$crop" +repage -format '%#' info:
 }
 eyes() { pixels 280x130+70+165; }
 answer() { pixels 400x44+440+250; }
 check Ready
+xdotool getwindowgeometry --shell "$w" | awk -F= -v s="$scale" -v display="$screen" '
+    {g[$1]=$2}
+    END {split(display,d,"x"); exit !(g["WIDTH"]==11*s && g["HEIGHT"]==7*s &&
+        g["X"]>=0 && g["Y"]>=0 && g["X"]+11*s<=d[1] && g["Y"]+7*s<=d[2])}'
 xdotool windowfocus "$w"
 idle=$(eyes)
 sleep .42
@@ -79,7 +92,7 @@ check 'Processing | Draft'; check 'Complete | Final'
 key p 1 Return; check Listening; key m; check Muted; key Return; check Muted
 key m; check Stopped
 # The main flow must also work without memorizing shortcuts.
-click() { xdotool mousemove --window "$w" "$1" "$2" click 1; sleep .08; }
+click() { move "$1" "$2"; xdotool click 1; sleep .08; }
 click 733 110
 click 113 516; check Listening; check 'Speaking | Final'
 [[ $(answer) == "$final" ]]
@@ -130,12 +143,12 @@ check 'Stopped | Offline'
 key Return; check Listening
 stall
 check 'Stopped | Offline'
-xdotool mousemove --window "$w" 112 515 mousedown 1
+move 112 515; xdotool mousedown 1
 blur
 xdotool mouseup 1
 sleep .15; check 'Stopped | Offline'
 # Hold a start press across a stall; release alone cannot opt in.
-xdotool mousemove --window "$w" 112 515 mousedown 1; sleep .1
+move 112 515; xdotool mousedown 1; sleep .1
 stall
 xdotool mouseup 1; sleep .18; check 'Stopped | Offline'
 # Focus returns with Enter already queued, not a new opt-in.
@@ -157,7 +170,7 @@ echo 'PASS: focus, minimize, stale opt-in, stalled listening and key repeat'
 # Shift on press is a ceiling on scope even if released before click.
 key 2 9 9
 hint=$(pixels 414x24+434+405)
-xdotool keydown Shift_L mousemove --window "$w" 472 378 mousedown 1
+xdotool keydown Shift_L; move 472 378; xdotool mousedown 1
 sleep .1; xdotool keyup Shift_L; sleep .1; xdotool mouseup 1; sleep .12
 key Return; check 'Speaking | Final'; check 'Complete | Final'
 [[ $(pixels 414x24+434+405) == "$hint" ]] || { echo 'persistent hold was lost'; exit 1; }

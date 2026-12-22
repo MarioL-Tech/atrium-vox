@@ -12,10 +12,23 @@ int main() {
     // context just for uploading the window framebuffer.
     SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION,"0");
     if(SDL_Init(SDL_INIT_VIDEO)!=0) return 1;
-    auto window=SDL_CreateWindow("Virtual Vox",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,880,560,0);
+    // Keep the 11:7 panel inside small usable desktops. SDL applies the
+    // same logical transform to the pointer and the software renderer.
+    SDL_Rect desktop{};
+    int unit=80;
+    if(SDL_GetDisplayUsableBounds(0,&desktop)==0)
+        unit=std::max(1,std::min({unit,(desktop.w-16)/11,(desktop.h-32)/7}));
+    auto window=SDL_CreateWindow("Virtual Vox",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,11*unit,7*unit,0);
     auto renderer=window ? SDL_CreateRenderer(window,-1,SDL_RENDERER_SOFTWARE) : nullptr;
     auto texture=renderer ? SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGB565,SDL_TEXTUREACCESS_STREAMING,240,240) : nullptr;
-    if(!texture) { SDL_Quit(); return 1; }
+    if(!texture || SDL_RenderSetLogicalSize(renderer,880,560)!=0) { SDL_Quit(); return 1; }
+    // At fractional scales, scaling each 2-pixel glyph cell independently
+    // leaves gaps. Compose at native size, then filter the finished panel.
+    SDL_Texture* canvas=nullptr;
+    if(unit<80) {
+        canvas=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_TARGET,880,560);
+        if(!canvas || SDL_SetTextureScaleMode(canvas,SDL_ScaleModeLinear)!=0) { SDL_Quit(); return 1; }
+    }
     synthetic::init();
     Panel panel{renderer,texture};
     FixturePeer peer;
@@ -127,7 +140,13 @@ int main() {
         }
         // A newly enabled epoch must be presented before its first sample.
         auto epoch=app.epoch();
-        if(!panel.draw(window,app,peer,SDL_GetTicks())) { app.stop(); return 1; }
+        if((canvas && SDL_SetRenderTarget(renderer,canvas)!=0) ||
+           !panel.draw(window,app,peer,SDL_GetTicks()) ||
+           (canvas && (SDL_SetRenderTarget(renderer,nullptr)!=0 ||
+                       SDL_RenderCopy(renderer,canvas,nullptr,nullptr)!=0))) {
+            app.stop();
+            return 1;
+        }
         SDL_RenderPresent(renderer);
         SDL_PumpEvents();
         auto now=SDL_GetTicks();
@@ -150,6 +169,7 @@ int main() {
     }
     app.stop();
     espeak_Terminate();
+    if(canvas) SDL_DestroyTexture(canvas);
     SDL_DestroyTexture(texture);
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
