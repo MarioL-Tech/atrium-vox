@@ -3,6 +3,7 @@
 #include "conversation_playback.hpp"
 #include "relay_turn.hpp"
 #include "../tests/bus_probe.hpp"
+#include "../tests/holdout.hpp"
 #include "../tests/synthetic_speech.hpp"
 #include "../tests/voice_fixture.hpp"
 
@@ -62,6 +63,7 @@ struct DesktopRoutes final : AudioRoutes {
 
 class VirtualVox {
 public:
+    enum class Quiet { Off, Unrelated, Thanks, Ambiguous };
     static constexpr uint32_t presentationMs=120;
 private:
     using Result=VoiceDraft::Result;
@@ -73,6 +75,9 @@ private:
     };
     std::optional<FollowUp> next;
     std::string previous;
+    Quiet quiet=Quiet::Off;
+    bool ignored=false;
+    unsigned priorSubmits=0,priorBlocks=0;
     synthetic::Input input;
     DesktopRoutes routes;
     BusProbe local,phones;
@@ -151,6 +156,24 @@ public:
     bool remotePlaying() const { return bool(headphones); }
     unsigned buffered() const { return view().pending()+headphoneQueue.pending(); }
     bool guided() const { return next || !previous.empty(); }
+    Quiet silenceCase() const { return quiet; }
+    bool stayedSilent() const {
+        return ignored && !text() && !active() && !buffered() && peer.answer.empty() &&
+               routes.submissions==priorSubmits && local.blocks+phones.blocks==priorBlocks;
+    }
+    bool silence(Quiet which,bool de) {
+        const char* category=which==Quiet::Unrelated ? "other-topic" :
+                             which==Quiet::Thanks ? "closing" :
+                             which==Quiet::Ambiguous ? "no-topic" : nullptr;
+        if(!category) return false;
+        for(const auto& sample:synthetic::h1) {
+            if(sample.expected!=synthetic::Intent::Ignore || std::string_view(sample.category)!=category) continue;
+            if(!choose({de ? "de" : "en",de ? sample.de : sample.en,"",""})) return false;
+            quiet=which;
+            return true;
+        }
+        return false;
+    }
     const std::string& priorAnswer() const { return previous; }
     bool followReady() const {
         return next && !active() && !waiting() && text() && text()->reply()==peer.script.answer;
@@ -169,6 +192,8 @@ public:
         if(active() || waiting()) return false;
         previous.clear();
         next.reset();
+        quiet=Quiet::Off;
+        ignored=false;
         routes.text.reset();
         interrupted=false;
         peer.prepare(line);
@@ -187,6 +212,9 @@ public:
         }
         routes.text.reset();
         ++serial;
+        priorSubmits=routes.submissions;
+        priorBlocks=local.blocks+phones.blocks;
+        ignored=false;
         auto id=std::string("example-")+(serial<10 ? "0" : "")+std::to_string(serial);
         input.grant={"fixture","vox-01","session-01",id,1,serial,true,false,false};
         sequence=position=0;
@@ -289,8 +317,18 @@ public:
         if(!text() && elapsed>=400) {
             if(!input.ended || input.pcm.empty()) { stop(); return; }
             input.clear();
-            routes.text.emplace(input.grant.request,peer.script.question);
             Candidate admission(mode,input.grant,GrantWindow{endpoint,5000});
+            if(quiet!=Quiet::Off) {
+                // The selected fixture supplies the decision, not a local
+                // classifier. Never construct a text turn for these cases.
+                auto decision=quiet==Quiet::Unrelated ? demo::Context::OtherConversation :
+                              quiet==Quiet::Thanks ? demo::Context::NoAnswerNeeded :
+                              demo::Context::Uncertain;
+                ignored=admission.resolve(ticket,input.grant,decision,now);
+                if(!ignored) stop();
+                return;
+            }
+            routes.text.emplace(input.grant.request,peer.script.question);
             if(!admission.resolve(ticket,input.grant,demo::Context::SpokenAnswer,now)) {
                 routes.text.reset();
                 stop();

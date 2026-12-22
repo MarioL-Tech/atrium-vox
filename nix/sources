@@ -34,6 +34,7 @@ tests/capture16.cpp
 tests/check.cpp
 tests/conversation.cpp
 tests/hf1.cpp
+tests/holdout.hpp
 tests/playback16.cpp
 tests/projected.hpp
 tests/raw_frames.cpp

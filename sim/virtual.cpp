@@ -5,6 +5,7 @@
 using namespace vox;
 using namespace vox::sim;
 using Out=VirtualVox::Out;
+using Quiet=VirtualVox::Quiet;
 
 int main() {
     SDL_SetMainReady();
@@ -63,9 +64,16 @@ int main() {
         switch(control) {
         case Panel::Start: app.begin(SDL_GetTicks()); break;
         case Panel::DE: case Panel::EN:
-            if((control==Panel::DE)!=de && app.scenario(app.guided(),!de)) de=!de;
+            if((control==Panel::DE)!=de && (app.silenceCase()==Quiet::Off ?
+                app.scenario(app.guided(),!de) : app.silence(app.silenceCase(),!de))) de=!de;
             break;
         case Panel::Single: case Panel::Guided: app.scenario(control==Panel::Guided,de); break;
+        case Panel::Silence: app.silence(Quiet::Unrelated,de); break;
+        case Panel::Unrelated: case Panel::Thanks: case Panel::Ambiguous:
+            if(app.silenceCase()!=Quiet::Off)
+                app.silence(control==Panel::Unrelated ? Quiet::Unrelated :
+                            control==Panel::Thanks ? Quiet::Thanks : Quiet::Ambiguous,de);
+            break;
         case Panel::Stop: if(app.active()) app.stop(); break;
         case Panel::Mute: app.mute(); break;
         case Panel::Reconnect: app.reconnect(); break;
@@ -112,7 +120,9 @@ int main() {
                     if(control==Panel::Start && (!ready || app.view().state()==State::Muted))
                         control=Panel::None;
                     if((control==Panel::DE || control==Panel::EN || control==Panel::Single ||
-                        control==Panel::Guided) && !ready) control=Panel::None;
+                        control==Panel::Guided || control==Panel::Silence ||
+                        control==Panel::Unrelated || control==Panel::Thanks ||
+                        control==Panel::Ambiguous) && !ready) control=Panel::None;
                     if(!fresh() && control!=Panel::Stop &&
                        !(control==Panel::Mute && app.view().state()!=State::Muted)) control=Panel::None;
                     pressed=control;
@@ -129,6 +139,10 @@ int main() {
             case SDLK_RETURN: action(Panel::Start,false); break;
             case SDLK_s: action(Panel::Single,false); break;
             case SDLK_g: action(Panel::Guided,false); break;
+            case SDLK_q: action(Panel::Silence,false); break;
+            case SDLK_u: action(Panel::Unrelated,false); break;
+            case SDLK_t: action(Panel::Thanks,false); break;
+            case SDLK_a: action(Panel::Ambiguous,false); break;
             case SDLK_TAB: action(de ? Panel::EN : Panel::DE,false); break;
             case SDLK_x: action(Panel::Stop,false); break;
             case SDLK_m: action(Panel::Mute,false); break;

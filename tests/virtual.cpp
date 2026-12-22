@@ -391,6 +391,48 @@ static void guidedTurns() {
     std::puts("PASS: scripted pair, explicit follow-up, two IDs, interruption and read-only recovery");
 }
 
+static void silentExamples() {
+    using Quiet=VirtualVox::Quiet;
+    for(bool de:{false,true}) for(bool remote:{false,true}) for(bool once:{false,true}) {
+        Run run;
+        auto& app=run.app;
+        if(remote) { app.privacy(); assert(app.select(Out::Headphones)); }
+        run.preview();
+        run.finish();
+        auto old=app.text()->finalSnapshot();
+        auto blocks=app.sink(remote).blocks;
+        assert(blocks);
+        if(once) assert(app.select(Out::Text,true));
+        for(auto which:{Quiet::Unrelated,Quiet::Thanks,Quiet::Ambiguous}) {
+            assert(app.silence(which,de) && !app.text() && !app.stayedSilent());
+            assert(!run.peer.question.empty() && !app.guided());
+            run.begin();
+            run.step();
+            app.mute();
+            assert(!app.stayedSilent() && !app.begin(run.now));
+            app.mute();
+            run.begin();
+            assert(!app.scenario(false,de) && !app.silence(Quiet::Thanks,!de));
+            for(unsigned n=0;n<400 && app.active();++n) run.step();
+            assert(app.stayedSilent() && !app.epoch() && !app.text() && !app.waiting());
+            assert(trace.size()>2 && trace.front().at("type")=="capture.start" &&
+                   trace.back().at("type")=="capture.end");
+            for(const auto& e:trace) assert(e.at("type").get<std::string>().find("capture.")==0);
+            assert(!app.receiveText(old) && app.audio().submissions==1 && app.audio().oneShot()==once);
+            assert(!app.sink(!remote).blocks && app.sink(remote).blocks==blocks);
+            assert(run.peer.answer.empty() && !app.buffered());
+            run.step();
+            assert(app.stayedSilent() && !app.active());
+        }
+        assert(app.scenario(false,de) && !app.stayedSilent());
+        run.preview();
+        run.finish();
+        assert(app.audio().submissions==2 && !app.audio().oneShot() && run.peer.answer.empty()==once);
+        assert((app.sink(remote).blocks==blocks)==once);
+    }
+    std::puts("PASS: scripted DE/EN ignore, capture only, no submit or playback, one-shot retained");
+}
+
 static bool callbacks() {
     try {
         std::string input(1024*1024+1,'\0');
@@ -472,6 +514,7 @@ int main(int argc,char** argv) {
     }
     projectedAnswers();
     guidedTurns();
+    silentExamples();
     brokenPreview();
     firstBlock();
     playbackClock();

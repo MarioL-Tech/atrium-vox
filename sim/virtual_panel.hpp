@@ -6,6 +6,7 @@
 
 namespace vox::sim {
 struct Panel {
+    using Quiet=VirtualVox::Quiet;
     using Out=VirtualVox::Out;
     SDL_Renderer* renderer;
     SDL_Texture* texture;
@@ -13,13 +14,14 @@ struct Panel {
     std::string lastTitle{};
     static constexpr unsigned mint=0x5de4d1,white=0xe6edf9,dim=0x9cadc6,pink=0xff87a2;
     enum Control { DE, EN, Local, Phones, Text, Link, Start, Stop, Mute, Privacy, Reconnect,
-                   Single, Guided, None };
+                   Single, Guided, Silence, Unrelated, Thanks, Ambiguous, None };
     static constexpr SDL_Rect buttons[]={
         {702,91,62,34},{772,91,62,34},
         {434,359,78,38},{520,359,170,38},{698,359,150,38},
         {434,439,414,34},
         {30,492,206,46},{244,492,106,46},{358,492,124,46},{490,492,176,46},{674,492,174,46},
-        {30,19,108,38},{146,19,120,38}
+        {30,19,108,38},{146,19,120,38},{274,19,130,38},
+        {442,210,136,36},{586,210,108,36},{702,210,138,36}
     };
     static Control hit(int x,int y) {
         SDL_Point p{x,y};
@@ -52,6 +54,10 @@ struct Panel {
                 c=='?' ? question : c=='J' ? j : c=='Q' ? q :
                 c>='A' && c<='Z' ? letters[c-'A'] : c>='0' && c<=':' ? digits[c-'0'] : nullptr;
             if(c=='.') box(x,y+6*scale,scale,scale,color);
+            if(c==',') {
+                box(x+scale,y+6*scale,scale,scale,color);
+                box(x,y+7*scale,scale,scale,color);
+            }
             if(glyph) for(int col=0;col<5;++col) for(int row=0;row<7;++row)
                 if(glyph[col]&(1<<row)) box(x+col*scale,y+row*scale,scale,scale,color);
         }
@@ -95,7 +101,8 @@ struct Panel {
         const char* status=state==State::Muted ? "Muted" : epoch ? "Listening" :
             state==State::Settling ? "Wait" : app.remotePlaying() ? "Headphones" :
             state==State::Speaking ? "Speaking" : app.active() ? "Processing" :
-            outcome ? outcome : app.stopped() ? "Stopped" : text ? "Complete" : "Ready";
+            outcome ? outcome : app.stopped() ? "Stopped" : app.stayedSilent() ? "Silent" :
+            text ? "Complete" : "Ready";
         bool recovering=text && text->state()==RelayTurn::Phase::Waiting;
         bool draft=text && !text->provisional().empty();
         std::string title=std::string("Virtual Vox | ")+status+" | "+
@@ -106,8 +113,11 @@ struct Panel {
         }
         box(0,0,880,560,0x0a0e1f);
         bool ready=!app.active() && !app.waiting();
-        button(Single,"S SINGLE",!app.guided(),ready);
+        auto quiet=app.silenceCase();
+        bool demo=quiet!=Quiet::Off;
+        button(Single,"S SINGLE",!app.guided() && !demo,ready);
         button(Guided,"G GUIDED",app.guided(),ready);
+        button(Silence,"Q SILENCE",demo,ready);
         label(434,32,"SIMULATION   NO MIC OR SPEAKERS",dim);
         render(*this,app.view(),now,app.sink().peak);
         SDL_Rect face{25,74,370,370};
@@ -116,19 +126,30 @@ struct Panel {
         box(434,82,414,106,0x151f36);
         bool de=peer.script.language==std::string_view("de");
         bool muted=state==State::Muted;
-        label(454,102,!app.guided() ? "SAMPLE LANGUAGE" :
+        label(454,102,demo ? "SCRIPTED IGNORE" : !app.guided() ? "SAMPLE LANGUAGE" :
               app.priorAnswer().empty() ? "SCRIPT 1 OF 2" : "SCRIPT 2 OF 2",mint);
         button(DE,"DE",de,ready);
         button(EN,"EN",!de,ready);
         label(454,139,peer.script.question);
-        if(!app.priorAnswer().empty()) label(454,164,"PRIOR: "+app.priorAnswer(),mint);
+        if(demo) label(454,164,"NO SPEAKER RECOGNITION",mint);
+        else if(!app.priorAnswer().empty()) label(454,164,"PRIOR: "+app.priorAnswer(),mint);
         else if(app.followReady()) label(454,164,"NEXT: START FOLLOW UP",mint);
         box(434,202,414,112,0x151f36);
-        label(454,224,!text ? "ACTUARIUS   MOCK" : recovering ? "ACTUARIUS   RECOVERING" :
-              draft ? "ACTUARIUS   DRAFT" : app.waiting() ? "ACTUARIUS   PENDING" :
-              outcome ? "ACTUARIUS   STATUS" : "ACTUARIUS   FINAL",app.waiting() || outcome ? pink : mint);
-        if(outcome) answer(outcome);
-        else answer(draft ? text->provisional() : !text || app.waiting() ? "..." : text->reply());
+        if(demo) {
+            button(Unrelated,"UNRELATED",quiet==Quiet::Unrelated,ready);
+            button(Thanks,"THANKS",quiet==Quiet::Thanks,ready);
+            button(Ambiguous,"AMBIGUOUS",quiet==Quiet::Ambiguous,ready);
+            label(454,258,quiet==Quiet::Unrelated ? "OFF TOPIC" : quiet==Quiet::Thanks ?
+                  "NO ANSWER NEEDED" : "NO PRIOR TOPIC",dim);
+            label(454,284,app.stayedSilent() ? "0 SUBMITS   0 REPLIES PLAYED" :
+                  app.active() ? "RUNNING SCRIPT" : "START TO TRY THIS EXAMPLE",mint);
+        } else {
+            label(454,224,!text ? "ACTUARIUS   MOCK" : recovering ? "ACTUARIUS   RECOVERING" :
+                  draft ? "ACTUARIUS   DRAFT" : app.waiting() ? "ACTUARIUS   PENDING" :
+                  outcome ? "ACTUARIUS   STATUS" : "ACTUARIUS   FINAL",app.waiting() || outcome ? pink : mint);
+            if(outcome) answer(outcome);
+            else answer(draft ? text->provisional() : !text || app.waiting() ? "..." : text->reply());
+        }
         label(434,331,"SIMULATED OUTPUT",dim);
         label(652,331,routes.oneShot() ? "ONE REPLY ONLY" : "SHIFT ONE TURN",mint);
         auto target=routes.producing ? routes.current : routes.resolve();

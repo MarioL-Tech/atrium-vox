@@ -46,7 +46,7 @@ check() {
     # Only report a known synthetic status, never arbitrary window text.
     state=unknown
     title=$(xdotool getwindowname "$w")
-    for candidate in Ready Stopped Muted Listening Processing Speaking Headphones Complete Wait; do
+    for candidate in Ready Stopped Muted Listening Processing Speaking Headphones Complete Wait Silent; do
         if [[ $title == "Virtual Vox | $candidate | "* ]]; then state=$candidate; break; fi
     done
     echo "Missing simulated state: $1 at line ${BASH_LINENO[0]} (last: $state)" >&2
@@ -69,6 +69,26 @@ xdotool getwindowgeometry --shell "$w" | awk -F= -v s="$scale" -v display="$scre
         g["X"]>=0 && g["Y"]>=0 && g["X"]+11*s<=d[1] && g["Y"]+7*s<=d[2])}'
 xdotool windowfocus "$w"
 click() { move "$1" "$2"; xdotool click 1; sleep .08; }
+if [[ ${2:-} == silence ]]; then
+    click 338 38
+    result() { pixels 370x22+452+280; }
+    initial=$(result)
+    click 114 516; check Listening; key m; check Muted
+    key Return; check Muted; key m; check Stopped
+    for x in 500 630 766; do
+        click "$x" 228; check Ready
+        click 114 516; check Listening; check 'Silent | Offline'
+        [[ $(result) != "$initial" ]]
+    done
+    key Tab p 2
+    for sample in u t a; do
+        key "$sample" Return; check Listening; check 'Silent | Offline'
+    done
+    key s Return; check Listening; check 'Headphones | Final'
+    key Escape; wait "$app"; unset app
+    echo 'PASS: silence samples, mute, private route, explicit return to Single'
+    exit
+fi
 if [[ ${2:-} == guided ]]; then
     prior() { pixels 370x20+454+162; }
     click 198 38

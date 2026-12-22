@@ -37,10 +37,25 @@ speech. Stop before submission leaves that question available for a
 fresh try. Stop after submission does not cancel the text. Each start
 has its own request ID, even after an interrupted attempt.
 
+**Silence** demonstrates when not to answer. Pick **Unrelated**,
+**Thanks** or **Ambiguous**, choose DE or EN and press Start. The
+generated sentence goes through the simulated listening indicator and
+capture gate. A successful example ends at **Silent** with **0 submits**
+and **0 replies played**, even with a speaker selected. A pending
+one-reply choice is not spent. Switch to Single or Guided to leave.
+
+These are scripted ignore decisions, not speaker recognition or a test of
+how well a model understands people. The prepared phrases come from the
+unchanged H1 examples `other-topic`, `closing` and `no-topic`. “And
+tomorrow?” here has no previous topic. No classifier, transcript or
+active chat is needed. Stop or mute before the decision does not count
+as a successful ignore.
+
 | Keyboard alternative | Action |
 | --- | --- |
 | Enter | Opt into **one** simulated turn. No automatic follow-up. |
 | S / G | Select Single or reset Guided while idle. |
+| Q, then U / T / A | Select Silence, then unrelated speech, thanks or an ambiguous question. |
 | Tab | Switch between the German and English scenarios while idle. |
 | X | Stop input or output. A submitted question can still get final text. |
 | M | Toggle simulated mute. Unmuting does not start listening. |
@@ -133,6 +148,7 @@ Run `bash tests/virtual-ui.sh` and `bash tests/virtual-ui.sh --small`
 after building with Xvfb, xdotool and ImageMagick 7 installed.
 For the guided walkthrough use `bash tests/virtual-ui.sh "" guided`
 or `bash tests/virtual-ui.sh --small guided`.
+Replace `guided` with `silence` to exercise all six silent examples.
 Each creates a separate display and compares
 synthetic pixel regions in memory. It does not inspect your desktop.
 The separate display test uses a fixed fictional T1 projection with a
