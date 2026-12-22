@@ -3,7 +3,9 @@
 #include "../firmware/communication/mock.hpp"
 #include "../firmware/audio/activity16.hpp"
 #include "../sim/relay_turn.hpp"
+#include "../sim/audio_routes.hpp"
 #include "bus_probe.hpp"
+#include "voice_samples.hpp"
 #include <cassert>
 #include <cstdio>
 #include <fstream>
@@ -17,21 +19,8 @@ using Direction=VoiceDraft::Direction;
 // Trusted test configuration, independent of the received message.
 static const VoiceGrant endpoint{"fixture","vox-01","session-01","example-01",1,1,true,true,false};
 
-static Json event(Json start,const char* type) {
-    start.erase("format");
-    start["type"]=type;
-    return start;
-}
-static Json frame(const Json& start,unsigned seq,bool capture=false,bool silence=false) {
-    auto f=event(start,capture ? "capture.frame" : "playback.frame");
-    f["sequence"]=seq;
-    unsigned char pcm[960]{},encoded[1281];
-    if(!silence) { pcm[0]=0; pcm[1]=0x80; } // -32768 in little endian
-    size_t used=0;
-    assert(!mbedtls_base64_encode(encoded,sizeof encoded,&used,pcm,capture ? 640 : 960));
-    f["audio"]=std::string(reinterpret_cast<char*>(encoded),used);
-    return f;
-}
+using synthetic::event;
+using synthetic::frame;
 static bool unexpected(uint64_t,const unsigned char*,size_t) {
     assert(false && "unexpected audio delivery");
     return false;
@@ -229,6 +218,97 @@ static void contextualPlayback(const Json& start,const Json& stop) {
     std::puts("PASS: conversation context + separate one-reply stream, private output, revoke and drain");
 }
 
+// Join the existing desktop fixtures without making the text reader
+// responsible for playback. No route or permission is read from the text.
+static void headphoneTrace(const Json& capture,const Json& start,const Json& messages) {
+    using Out=AudioRoutes::Output;
+    enum Path { Stop, Lost, Unverified, MissingGrant };
+    for(auto path:{Stop,Lost,Unverified,MissingGrant}) {
+        struct Routed : AudioRoutes {
+            RelayTurn text{endpoint.request,"Synthetic private question"};
+            Binding submitSynthetic(Ticket id) override {
+                text.submitSynthetic(id);
+                return AudioRoutes::submitSynthetic(id);
+            }
+            void stopOutput(Ticket id) override {
+                text.stopOutput(id);
+                AudioRoutes::stopOutput(id);
+            }
+            void disconnected() override {
+                text.disconnected();
+                AudioRoutes::disconnected();
+            }
+        } routes;
+        Meter local,headphones;
+        Output queue(headphones);
+        CaptureFixture receiver;
+        receiver.start=capture;
+        Capture16 mic(receiver,MicSlot::Right);
+        Vox device(routes,local,&mic);
+        device.link(true);
+        device.mute(false);
+        routes.setPrivate(device,true);
+        assert(routes.select(device,"Sprich über meine Kopfhörer"));
+        if(path==Unverified) routes.available(device,Out::Headphones,false);
+        device.talk(true);
+        assert(device.indicator(mic.press(),true));
+        Stereo16Bus data{};
+        data[0][1]=0x80000000;
+        assert(device.micFrame(mic.press(),0,data));
+        device.talk(false);
+        auto& text=routes.text;
+        assert(receiver.frames==1 && receiver.input.retired() && text.submissions()==1);
+        assert(device.route()==Destination::Here && device.silentReaction());
+        assert(routes.current==(path==Unverified ? Out::Text : Out::Headphones));
+        assert(text.receive(messages.at(1)) && !text.receive(messages.at(1)));
+        auto ticket=text.playbackTicket();
+        assert(ticket && !text.audio(device,endpoint.request,ticket,0,{},0));
+
+        VoiceGrant destination{"fixture","headphones-01","session-02",endpoint.request,
+                               1,2,false,path!=MissingGrant,path!=Unverified};
+        VoiceDraft remote(destination,Direction::Playback,true);
+        auto routed=start;
+        routed["device_id"]=destination.device;
+        routed["session_id"]=destination.session;
+        routed["stream_generation"]=destination.stream;
+        auto send=[&](const Json& e) {
+            auto result=remote.receivePlayback(e,[&](uint32_t n,const Block& b) {
+                return queue.push(n,b,100);
+            });
+            if(result==Result::Stop || result==Result::Fault) queue.stop();
+            return result;
+        };
+        bool allowed=path==Stop || path==Lost;
+        assert(send(start)==Result::Ignore);
+        if(allowed) {
+            assert(send(routed)==Result::Start);
+            assert(send(frame(routed,0))==Result::Frame);
+            assert(send(frame(routed,1))==Result::Frame);
+            assert(queue.play(100,false,100) && headphones.peak && queue.pending()==1);
+            if(path==Stop) {
+                auto stop=event(routed,"playback.stop");
+                stop["reason"]="user";
+                assert(send(stop)==Result::Stop && send(stop)==Result::Ignore);
+            } else {
+                routes.available(device,Out::Headphones,false);
+                remote.retire();
+                queue.stop();
+            }
+        } else assert(send(routed)==Result::Ignore);
+        assert(!headphones.peak && !queue.pending() && !local.blocks);
+        device.link(false);
+        device.link(true);
+        routes.available(device,Out::Headphones,true);
+        assert(text.requestSnapshot() && text.lastRequest()==messages.at(2));
+        assert(text.receive(messages.at(3)) && !text.receive(messages.at(3)));
+        assert(text.reply()==messages.at(3).at("reply") && text.submissions()==1);
+        assert(send(routed)==Result::Ignore && send(frame(routed,2))==Result::Ignore);
+        assert(!queue.play(140,false,100) && headphones.blocks==unsigned(allowed));
+        assert(!device.frame(ticket,0,{},140) && !device.pending() && !local.blocks);
+    }
+    std::puts("PASS: synthetic headphone stop/loss, private denial and one silent text recovery");
+}
+
 int main() {
     std::ifstream file("tests/voice-draft1.json"),text("tests/relay-draft1.json");
     const auto fixture=Json::parse(file);
@@ -236,6 +316,8 @@ int main() {
     auto capture=event(start,"capture.start");
     contextualPlayback(start,stop);
     capture["format"]="pcm_s16le_16000_mono";
+    const auto messages=Json::parse(text);
+    headphoneTrace(capture,start,messages);
     filteredCapture(capture);
     Fixture muted;
     muted.receiver.start=capture;
@@ -265,7 +347,7 @@ int main() {
     assert(f.send(stop)==Result::Stop && f.send(stop)==Result::Ignore);
     assert(f.send(frame(start,1))==Result::Ignore && f.send(start)==Result::Ignore);
     assert(!f.device.pending() && !f.sink.peak && f.turn.stops()==1);
-    assert(f.turn.receive(Json::parse(text).at(3)));
+    assert(f.turn.receive(messages.at(3)));
     assert(f.turn.submissions()==1 && f.turn.state()==RelayTurn::Phase::Complete);
     f.tick(20);
     assert(!f.sink.blocks);

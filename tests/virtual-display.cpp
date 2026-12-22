@@ -1,0 +1,97 @@
+#define SDL_MAIN_HANDLED
+#include "../sim/virtual_panel.hpp"
+#include "projected.hpp"
+
+using namespace vox;
+using namespace vox::sim;
+
+// Independent expected layout, including literal punctuation and diacritics.
+// Compare every foreground/background pixel in and beside the answer area.
+static void verify(SDL_Renderer* renderer,const char* first,const char* second="") {
+    SDL_Rect area{434,246,446,68};
+    using Image=std::array<uint32_t,446*68>;
+    Image actual{},expected{};
+    assert(SDL_RenderReadPixels(renderer,&area,SDL_PIXELFORMAT_RGB888,
+                                actual.data(),446*4)==0);
+    for(int y=0;y<68;++y) for(int x=0;x<446;++x)
+        expected[y*446+x]=x<414 ? 0x151f36 : 0x0a0e1f;
+    const uint8_t amp[]={54,73,85,34,80},left[]={8,20,34,65,0},right[]={0,65,34,20,8};
+    for(int row=0;row<2;++row) {
+        const char* line=row ? second : first;
+        for(int i=0;line[i];++i) {
+            char c=line[i];
+            if(c==' ') continue;
+            int x=20+i*12,y=8+row*22;
+            auto dot=[&](int a,int b) {
+                for(int j=0;j<2;++j) for(int k=0;k<2;++k)
+                    expected.at((y+b*2+j)*446+x+a*2+k)=0xe6edf9;
+            };
+            if(c=='.') { dot(0,6); continue; }
+            if(c=='u') { dot(1,-2); dot(3,-2); c='U'; } // ü
+            auto glyph=c=='&' ? amp : c=='<' ? left : c=='>' ? right : letters[c-'A'];
+            for(int a=0;a<5;++a) for(int b=0;b<7;++b)
+                if(glyph[a]&(1<<b)) dot(a,b);
+        }
+    }
+    for(size_t i=0;i<actual.size();++i) assert((actual[i]&0xffffff)==expected[i]);
+}
+
+static void exercise(SDL_Window* window,Panel& panel,bool recover) {
+    synthetic::Projection peer;
+    peer.prepare(german);
+    VirtualVox app(peer);
+    assert(app.select(VirtualVox::Out::Text) && app.begin(0));
+    uint32_t now=0;
+    auto present=[&](const char* line=nullptr,const char* next="") {
+        assert(panel.draw(window,app,peer,now));
+        if(line) verify(panel.renderer,line,next);
+        SDL_RenderPresent(panel.renderer);
+        if(app.epoch()) assert(app.visible(app.epoch(),now));
+        SDL_PumpEvents();
+    };
+    for(;now<8000 && (!app.text() || app.text()->provisional().empty());now+=20) {
+        present();
+        app.tick(now);
+    }
+    assert(app.text() && app.waiting() && !app.epoch());
+    present("ANZEIGE WIRD GEPRUEFT.");
+    auto late=peer.text("example-01",false);
+    late["sequence"]=2;
+    if(recover) {
+        app.reconnect();
+        assert(app.text()->lastRequest().at("type")=="turn.get" && !app.receiveText(late));
+        present("...");
+    }
+    for(unsigned n=0;n<50 && app.waiting();++n) { now+=20; app.tick(now); }
+    assert(!app.waiting() && !app.active() && app.text()->submissions()==1);
+    assert(app.text()->finalSnapshot()==peer.text("example-01",true));
+    present("PRuFE DIE ANZEIGE & <OK>","ZUERST. LICHT BLEIBT AUS.");
+    assert(!app.receiveText(late) && !app.receiveText(peer.text("example-01",true)));
+    app.reconnect();
+    app.tick(now+30000);
+    present("PRuFE DIE ANZEIGE & <OK>","ZUERST. LICHT BLEIBT AUS.");
+    assert(!app.active() && !app.epoch() && peer.answer.empty() && !app.view().pending());
+    assert(!app.sink().blocks && !app.sink(true).blocks);
+}
+
+int main() {
+    SDL_SetMainReady();
+    SDL_setenv("SDL_AUDIODRIVER","dummy",1);
+    assert(SDL_Init(SDL_INIT_VIDEO)==0);
+    auto window=SDL_CreateWindow("Synthetic text check",0,0,880,560,0);
+    assert(window);
+    auto renderer=SDL_CreateRenderer(window,-1,SDL_RENDERER_SOFTWARE);
+    assert(renderer);
+    auto texture=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGB565,SDL_TEXTUREACCESS_STREAMING,240,240);
+    assert(texture);
+    synthetic::init();
+    Panel panel{renderer,texture};
+    exercise(window,panel,false);
+    exercise(window,panel,true);
+    espeak_Terminate();
+    SDL_DestroyTexture(texture);
+    SDL_DestroyRenderer(renderer);
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+    std::puts("PASS: fixed T1 draft, literal wrapped final pixels, recovery, no reply synthesis or replay");
+}

@@ -1,0 +1,256 @@
+#pragma once
+#include "candidate.hpp"
+#include "conversation_playback.hpp"
+#include "relay_turn.hpp"
+#include "../tests/bus_probe.hpp"
+#include "../tests/synthetic_speech.hpp"
+#include "../tests/voice_fixture.hpp"
+
+namespace vox::sim {
+// Trusted, fixed scenarios. The synthetic peer supplies the transcript and
+// answer; the desktop is not a recognizer or a second admission policy.
+using Json=VoiceDraft::Json;
+struct Script {
+    const char *language,*question,*preview,*answer;
+};
+inline constexpr Script german{"de","Was ist der nächste Schritt?","Teste ","Teste die Fernbedienung."};
+inline constexpr Script english{"en","What should I check first?","Check ","Check the display first."};
+
+struct FixturePeer {
+    Script script=german;
+    synthetic::Clip question;
+    std::vector<Block> answer;
+    void prepare(Script line) {
+        script=line;
+        espeak_ng_SetRandSeed(123);
+        question=synthetic::synth(line.language,165,line.question);
+        answer.clear();
+    }
+    virtual ~FixturePeer()=default;
+    virtual Json text(const std::string& id,bool final) const {
+        Json e={{"v","atrium.draft1"},{"request_id",id}};
+        if(final) e.update({{"type","turn.snapshot"},{"state","succeeded"},{"reply",script.answer}});
+        else e.update({{"type","turn.delta"},{"sequence",1},{"text",script.preview}});
+        return e;
+    }
+};
+
+// One dispatch binds the text reader and the simulator's output choice.
+struct DesktopRoutes final : AudioRoutes {
+    std::optional<RelayTurn> text;
+    Binding submitSynthetic(Ticket id) override {
+        text->submitSynthetic(id);
+        return AudioRoutes::submitSynthetic(id);
+    }
+    void stopOutput(Ticket id) override {
+        if(text) text->stopOutput(id);
+        AudioRoutes::stopOutput(id);
+    }
+    void disconnected() override {
+        if(text) text->disconnected();
+        AudioRoutes::disconnected();
+    }
+};
+
+class VirtualVox {
+    using Result=VoiceDraft::Result;
+    using Phase=RelayTurn::Phase;
+    FixturePeer& peer;
+    synthetic::Input input;
+    DesktopRoutes routes;
+    BusProbe local,phones;
+    Output headphoneQueue{phones};
+    demo::Conversation mode{routes,local,input,demo::Timing::HF1,120};
+    std::optional<ConversationPlayback> speaker;
+    std::optional<VoiceDraft> headphones;
+    VoiceGrant grant;
+    Ticket ticket=0;
+    uint32_t endpoint=0,sequence=0,position=0,expires=0;
+    unsigned serial=0;
+    bool muted=false,previewed=false,interrupted=false;
+    void observe(const Json& e) { if(input.observe) input.observe(e); }
+    void flush() {
+        speaker.reset();
+        headphones.reset();
+        headphoneQueue.stop();
+        input.clear();
+    }
+    bool open(uint32_t now) {
+        grant=input.grant;
+        grant.capture=false;
+        grant.playback=true;
+        ++grant.stream;
+        expires=now+10000;
+        if(routes.current==Out::Headphones) {
+            grant.device="headphones-01";
+            grant.session="session-02";
+            grant.privateSink=true;
+            headphones.emplace(grant,VoiceDraft::Direction::Playback,routes.privacy);
+        } else if(routes.current==Out::Vox && !routes.privacy) {
+            speaker.emplace(mode,ticket,input.grant,grant,false,expires);
+        } else return false;
+        auto start=synthetic::event(grant,"playback.start");
+        start["format"]="pcm_s16le_24000_mono";
+        if(receive(start,now)!=Result::Start) return false;
+        // Generate only the prepared synthetic line, never a recovered or
+        // text-only answer. No reply synthesis before a playback grant.
+        if(peer.answer.empty())
+            peer.answer=synthetic::generate<24000>(peer.script.language,165,peer.script.answer);
+        return true;
+    }
+    void play(uint32_t now) {
+        if(now>=expires) { stop(); return; }
+        if(position<peer.answer.size()) {
+            auto frame=synthetic::playbackFrame(grant,position,peer.answer[position]);
+            if(receive(frame,now)!=Result::Frame ||
+               (headphones && !headphoneQueue.play(now,false,100))) { stop(); return; }
+            ++position;
+            return;
+        }
+        auto end=synthetic::event(grant,"playback.end");
+        end["frame_count"]=position;
+        if(receive(end,now)!=Result::End) { stop(); return; }
+        if(headphones) {
+            headphoneQueue.stop(true);
+            mode.completed(ticket,now); // remote sink never rearms Vox
+        } else if(!speaker->finish(now)) { stop(); return; }
+        flush();
+    }
+public:
+    using Out=AudioRoutes::Output;
+    explicit VirtualVox(FixturePeer& p,void (*trace)(const Json&)=nullptr):peer(p) {
+        input.observe=trace;
+        mode.link(true);
+        mode.mute(false);
+    }
+    const Vox& view() const { return mode.view(); }
+    const DesktopRoutes& audio() const { return routes; }
+    const BusProbe& sink(bool remote=false) const { return remote ? phones : local; }
+    const RelayTurn* text() const { return routes.text ? &*routes.text : nullptr; }
+    bool waiting() const { return text() && text()->state()!=Phase::Complete; }
+    bool active() const { return mode.on(); }
+    bool stopped() const { return interrupted; }
+    bool remotePlaying() const { return bool(headphones); }
+    bool choose(Script line) {
+        if(active() || waiting()) return false;
+        routes.text.reset();
+        interrupted=false;
+        peer.prepare(line);
+        return true;
+    }
+    bool begin(uint32_t now) {
+        if(active() || waiting() || muted || !mode.ownerEnable(now,true)) return false;
+        routes.text.reset();
+        ++serial;
+        auto id=std::string("example-")+(serial<10 ? "0" : "")+std::to_string(serial);
+        input.grant={"fixture","vox-01","session-01",id,1,serial,true,false,false};
+        sequence=position=0;
+        ticket=0;
+        previewed=interrupted=false;
+        return true;
+    }
+    // Call only AFTER presenting the listening indicator for this epoch.
+    uint64_t epoch() const { return mode.epoch(); }
+    bool visible(uint64_t id,uint32_t now) { return mode.visible(id,true,now); }
+    bool select(Out out,bool once=false) {
+        if(out!=Out::Vox && out!=Out::Headphones && out!=Out::Text) return false;
+        if(active()) stop();
+        return mode.selectOutput(routes.phrases[unsigned(out)],once);
+    }
+    void privacy() {
+        if(active()) stop();
+        mode.setPrivate(!routes.privacy);
+    }
+    void availability() {
+        bool was=active();
+        mode.toggleAvailability();
+        if(was && !active()) stop();
+    }
+    void stop() {
+        mode.stop();
+        flush();
+        interrupted=true;
+    }
+    void mute() {
+        if(!muted) stop();
+        muted=!muted;
+        mode.mute(muted);
+    }
+    void reconnect() {
+        stop();
+        mode.link(false);
+        mode.link(true);
+        if(routes.text) routes.text->requestSnapshot();
+    }
+    bool receiveText(const Json& e) { return routes.text && routes.text->receive(e); }
+    Result receive(const Json& e,uint32_t now) {
+        if(!active() || (!speaker && !headphones)) return Result::Ignore;
+        // A callback can run before the next simulated driver tick.
+        // Reject old bindings before considering their callback clock.
+        if(headphones) {
+            if(!headphones->matches(e)) return Result::Ignore;
+            if(now>=expires) { stop(); return Result::Ignore; }
+        }
+        observe(e);
+        auto result=speaker ? speaker->receive(e,now) :
+            headphones->receivePlayback(e,[&](uint32_t n,const Block& b) {
+            return headphoneQueue.push(n,b,now);
+        });
+        if(result==Result::Fault || result==Result::Stop) stop();
+        return result;
+    }
+    // Single serialized 20 ms host step. Never catch up by replaying input.
+    void tick(uint32_t now) {
+        if(waiting() && now-endpoint>=1400) {
+            if(!receiveText(peer.text(input.grant.request,true))) { stop(); return; }
+        }
+        if(!active()) return;
+        auto prior=mode.epoch();
+        mode.tick(now);
+        if(!active()) { stop(); return; }
+        if(mode.epoch()) {
+            if(!prior) return; // a new epoch still needs a presented frame
+            Stereo16Bus data{};
+            if(sequence<peer.question.size()) {
+                auto& samples=peer.question[sequence];
+                for(size_t i=0;i<samples.size();++i) data[i][0]=uint32_t(samples[i])<<16;
+            }
+            if(sequence>peer.question.size()+100 ||
+               !mode.frame(mode.epoch(),sequence++,data,now)) { stop(); return; }
+            if(mode.candidate()) {
+                endpoint=now;
+                ticket=mode.candidate();
+            }
+            return;
+        }
+        if(!ticket) return; // quiet guard after previous output
+        auto elapsed=now-endpoint;
+        if(!text() && elapsed>=400) {
+            if(!input.ended || input.pcm.empty()) { stop(); return; }
+            input.clear();
+            routes.text.emplace(input.grant.request,peer.script.question);
+            Candidate admission(mode,input.grant,endpoint+5000);
+            if(!admission.resolve(ticket,input.grant,demo::Context::SpokenAnswer,now)) {
+                routes.text.reset();
+                stop();
+                return;
+            }
+        }
+        if(!text()) return;
+        if(!previewed && elapsed>=800 && waiting()) {
+            previewed=receiveText(peer.text(input.grant.request,false));
+            if(!previewed) { stop(); return; }
+        }
+        if(waiting()) return;
+        if(text()->reply().empty() || !text()->playbackTicket()) { stop(); return; }
+        if(routes.current==Out::Text) {
+            mode.completed(ticket,now);
+            return;
+        }
+        // Only the prepared synthetic line has matching generated audio.
+        if(text()->reply()!=peer.script.answer) { stop(); return; }
+        if(!speaker && !headphones && !open(now)) { stop(); return; }
+        play(now);
+    }
+};
+}

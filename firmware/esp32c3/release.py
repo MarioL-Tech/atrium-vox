@@ -10,7 +10,7 @@ import tempfile
 
 def openssl(*args, data=b""):
     return subprocess.run(["openssl", *args], input=data, stdout=subprocess.PIPE,
-                          check=True).stdout
+                          stderr=subprocess.DEVNULL, check=True).stdout
 
 
 def public_key(path):
@@ -85,4 +85,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        raise SystemExit("Release operation failed (" + type(error).__name__ +
+                         "). Check inputs and tool availability.") from None

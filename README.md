@@ -44,7 +44,7 @@ installation with the rollback-enabled bootloader. The tester confirmed
 the wireless update to release 2. Rollback remains untested on hardware.
 The regular LAN build cannot install this feature wirelessly.
 
-![Vox reactions, listening, focus timer, weather, bedtime and morning](docs/vox.gif)
+Run the [offline demo](docs/setup.md) to preview reactions and routines.
 
 ## Vox Studio
 
@@ -57,12 +57,27 @@ browser. No server, npm install, device login or Wi-Fi password required.
 Choose a room, adjust the live preview and export a profile. Load it with
 `./build/vox --profile /path/to/vox.txt`. Actuarius remains the default.
 
-![Offline Studio with device settings and animated preview](docs/studio.png)
+Use the [Studio guide](docs/studio.md) to try the animated preview locally.
 
 Studio's playground uses fictional data for intercom, arrival reminders,
 phone ringing, conversation handoff, TV control, network recovery,
 diagnostics and update rollback. These controls do not operate real devices.
 See [Studio instructions](docs/studio.md) and [SuperMini memory budget](docs/capacity.md).
+
+## Virtual Vox: one offline conversation
+
+With the [desktop dependencies](docs/virtual.md), run:
+
+```sh
+bash build.sh virtual
+./build/virtual-vox
+```
+
+Press **Enter** to opt into one synthetic question. **Tab** switches
+German and English. Follow the eyes, draft and final reply. **X** stops
+the simulated audio without cancelling the text. No microphone, speaker,
+account, model or server is used. See [Virtual Vox](docs/virtual.md)
+for private headphone and interruption checks.
 
 ## Quick start
 
@@ -168,10 +183,15 @@ simulate owner phrases, not speech recognition. No audio is sent to devices.
 | Ctrl+F11 | Antworte nur schriftlich | Text only |
 
 Add **Shift** for just the next submission. Otherwise the choice lasts across
-agents until changed or the simulator exits. **9** toggles the chosen remote
-output's simulated availability. Switching or losing an active output stops
-the reply; only later ordinary replies can fall back to Vox. **0** toggles
-private mode: headphones only, otherwise text. No presence tracking.
+agents until changed or the simulator exits. **9** toggles the active reply's
+chosen remote output (even a one-time choice), or the next choice when idle.
+Losing an active speaker stops its audio without moving it or cancelling
+the chat. **If your preferred remote is unavailable, replies stay text-only
+even after it reconnects.** The title shows “select speaker” when it is back.
+Choose an available speaker again without Shift to restore ongoing speech.
+A Shift choice affects one submission only and never clears that hold.
+**0** toggles private mode: verified headphones only, otherwise text.
+No presence tracking or automatic fallback to Vox.
 
 Keep actual device names, network details, pairing secrets and personal exports
 out of the repo. Use the ignored `private/` directory for local profiles.
@@ -221,6 +241,11 @@ not reliable wake-up alarms. The app must be running. See
 - [Proposed GPIO map and power checks](docs/wiring.md) · [Wiring diagram](docs/wiring.svg) (unverified)
 - [Mechanical assembly guide](docs/assembly.md)
 - [Hardware bring-up gates](docs/bring-up.md)
+
+## Distribution
+
+See the [source and release checks](docs/distribution.md). A checkout,
+Git history, local profile or build directory is not a public bundle.
 
 ## Licensing
 

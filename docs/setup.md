@@ -41,6 +41,21 @@ See [the voice draft](voice-draft1.md) for the corresponding synthetic
 capture/playback test. It uses Mbed TLS 3.6 Base64 and nlohmann/json on
 the host only. Unlike the desktop greeting target, it never opens audio.
 
+## Offline output-loss check
+
+Select TV with Ctrl+F10, submit with Space, then press 9 while the reply
+is active. The current audio stops. The next reply is text-only. Press 9
+again to simulate reconnection: there is no replay and later replies stay
+silent. Ctrl+Shift+F7 permits just one local reply outside private mode.
+Choose Ctrl+F7 or another available speaker without Shift to recover
+ongoing speech. Private mode (0) always limits speech to verified
+headphones. The choice lasts only for this simulator process.
+
+An unavailable one-shot consumes one submission silently; an unaffected
+persistent choice then resumes. If the simulated link drops before a
+one-shot is used, only its text-only restriction survives for the next
+submission. A fresh explicit selection can replace it.
+
 ## Optional desktop greetings
 
 The normal build never opens an audio device. For **fixed English greetings
@@ -57,7 +72,10 @@ and focus time, or tap **Space** then **B** for good night. Only those
 greetings are audible. The ordinary mock reply tones still go to the peak
 meter. The voice build synthesizes short, fixed phrases synchronously in memory,
 not transcripts. It clears the SDL queue on interruption, mute, disconnect,
-focus loss and turn retirement. A late greeting may be cut short. The voice
+focus loss and turn retirement. Private mode, text-only output and remote
+selection suppress local greetings even when the remote is offline.
+Changing privacy or output also clears an idle greeting already in the
+queue. No greeting is replayed when the route returns. The desktop voice
 choice is not an embedded or Relay TTS decision.
 
 ## Daily routines

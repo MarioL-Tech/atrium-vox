@@ -17,7 +17,9 @@ ref="path:$src"
 ```
 
 Only flake metadata, the manifest and named regular host sources are
-copied. No ESP-IDF tree, hardware, models, board records, private files
+copied. Host inputs must also be on the [public text list](distribution.md);
+only the two named protocol fixtures are allowed as JSON. No ESP-IDF
+tree, hardware, models, board records, private files
 or generated builds belong in the snapshot. The store is public locally.
 Use a trusted checkout, not a tree being modified concurrently.
 

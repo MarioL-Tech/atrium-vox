@@ -87,7 +87,16 @@ The tests do not establish that a real TV or bystander will be detected.
   completion at Vox permits another turn after driver drain, the existing
   120 ms speaker guard when applicable, and fresh indicator confirmation.
   Nonlocal replies end this demo session; safe rearming needs a trusted
-  completion signal for the chosen output. No simultaneous barge-in.
+  completion signal for the chosen output. This also applies if chat
+  stays here but a spoken reply is routed to headphones, laptop or TV,
+  or suppressed by output policy. Local text settlement neither starts
+  listening nor tells the remote speaker to stop. Explicit text-only
+  decisions are distinct; they bind no speaker and need no playback grant.
+  The desktop route fixture retires interrupted replies synchronously:
+  a delayed grant or completion before the next tick cannot restore them.
+  A one-turn choice does not clear a persistent speaker hold. Fixed local
+  greetings are outside the hands-free grant and remain disabled throughout
+  that session. No simultaneous barge-in.
 - Stop, mute, disconnect, lost grant, lost listening indicator, input gap
   or expiry aborts capture. No automatic restart after reconnect or unmute.
   Stopping local playback does not cancel the underlying chat.

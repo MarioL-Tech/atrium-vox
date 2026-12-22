@@ -28,8 +28,10 @@ def directory(path, create=False):
 
 def pipe(source, destination):
     # Only the encrypted credential, public key or signature returns to Python.
-    with subprocess.Popen(source, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE) as p:
-        result = subprocess.run(destination, stdin=p.stdout, stdout=subprocess.PIPE, check=True)
+    with subprocess.Popen(source, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL) as p:
+        result = subprocess.run(destination, stdin=p.stdout, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, check=True)
         if p.wait() or not result.stdout:
             raise SystemExit("Credential operation failed")
         return result.stdout
@@ -116,4 +118,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        raise SystemExit("Local signing operation failed (" + type(error).__name__ +
+                         "). Check permissions, inputs and required tools.") from None

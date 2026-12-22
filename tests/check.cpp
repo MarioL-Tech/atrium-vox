@@ -519,7 +519,7 @@ void personalityChecks() {
 }
 
 // Optional contact-free animation export, using the same loop and renderer.
-void demo() {
+void runDemo() {
     Fixture f;
     Preview screen;
     f.d.local.startup=1600;
@@ -561,7 +561,102 @@ void demo() {
     }
 }
 
+static void remoteLossPolicy() {
+    using Out=AudioRoutes::Output;
+    for(auto remote:{Out::Headphones,Out::Laptop,Out::TV}) {
+        AudioRoutes routes;
+        Meter speaker;
+        Vox device(routes,speaker);
+        device.link(true);
+        device.mute(false);
+        auto select=[&](Out output,bool once=false) {
+            assert(routes.select(device,routes.phrases[unsigned(output)],once));
+        };
+        auto reply=[&](Out expected) {
+            auto before=routes.submissions;
+            device.talk(true);
+            device.talk(false);
+            auto id=routes.producing;
+            assert(id && routes.submissions==before+1 && routes.current==expected);
+            assert(device.silentReaction()==(expected!=Out::Vox));
+            if(expected!=Out::Vox) assert(!device.frame(id,0,Block{},0));
+            return id;
+        };
+        reply(Out::Vox);
+        routes.available(device,remote,false);
+        select(remote);
+        reply(Out::Text);
+        routes.available(device,remote,true);
+        reply(Out::Text);
+        select(remote);
+        auto playing=reply(remote);
+        auto stops=routes.stops;
+        routes.available(device,remote,false);
+        routes.available(device,remote,false);
+        assert(routes.stops==stops+1 && !routes.producing);
+        assert(!device.frame(playing,0,Block{},0) && !device.pending());
+        reply(Out::Text);
+        routes.available(device,remote,true);
+        assert(!routes.select(device,"unrecognized"));
+        reply(Out::Text);
+        select(Out::Vox,true);
+        reply(Out::Vox);
+        reply(Out::Text);
+        select(remote,true);
+        reply(remote);
+        reply(Out::Text);
+        routes.setPrivate(device,true);
+        reply(Out::Text);
+        select(remote);
+        reply(remote==Out::Headphones ? remote : Out::Text);
+        routes.available(device,remote,false);
+        routes.available(device,remote,true);
+        reply(Out::Text);
+        routes.setPrivate(device,false);
+        reply(Out::Text);
+        select(remote);
+        reply(remote);
+        device.link(false);
+        device.link(true);
+        reply(Out::Text);
+        select(Out::Vox);
+        reply(Out::Vox);
+
+        select(remote,true);
+        device.link(false);
+        device.link(true);
+        reply(Out::Text);
+        reply(Out::Vox);
+
+        // A failed one-shot affects only that submission, even if its
+        // destination reconnects before the submission happens.
+        select(remote,true);
+        routes.available(device,remote,false);
+        routes.available(device,remote,true);
+        reply(Out::Text);
+        reply(Out::Vox);
+        routes.available(device,remote,false);
+        select(remote);
+        routes.available(device,remote,true);
+        reply(Out::Text);
+        select(remote);
+        reply(remote);
+        select(Out::Vox,true);
+        auto local=reply(Out::Vox);
+        routes.available(device,remote,false);
+        routes.available(device,remote,true);
+        assert(routes.producing==local && routes.current==Out::Vox);
+        reply(Out::Text);
+        assert(routes.needsSelection());
+        select(Out::Vox);
+        assert(!routes.needsSelection());
+        assert(!speaker.blocks);
+    }
+    std::puts("PASS: text-only hold across remote loss/reconnect, scoped overrides and explicit recovery");
+}
+
 void audioRoutes() {
+    remoteLossPolicy();
     AudioRoutes a;
     Meter meter;
     Vox d(a,meter);
@@ -586,13 +681,22 @@ void audioRoutes() {
     assert(d.suggest(id,"joyful"));
     a.available(d,Out::TV,false);
     assert(!a.producing && !d.frame(id,0,Block{},0));
-    turn(Out::Vox);
+    turn(Out::Text);
     a.available(d,Out::TV,true);
-    assert(a.current==Out::Vox);
+    assert(a.current==Out::Text);
+    turn(Out::Text);
+    assert(a.select(d,"Sprich über den Fernseher"));
     turn(Out::TV);
     assert(d.bot()==Presence::Actuarius);
     assert(a.select(d,"Sprich über den Laptop",true));
-    turn(Out::Laptop);
+    auto laptop=turn(Out::Laptop);
+    assert(a.selected()==Out::Laptop && a.oneShot() && a.requested()==Out::TV);
+    a.toggleAvailability(d);
+    assert(!a.producing && !a.online[unsigned(Out::Laptop)] && a.online[unsigned(Out::TV)]);
+    assert(!a.oneShot() && a.selected()==Out::TV);
+    assert(!d.frame(laptop,0,Block{},0));
+    a.available(d,Out::Laptop,true);
+    assert(!a.producing && !d.frame(laptop,0,Block{},0));
     turn(Out::TV);
     a.setPrivate(d,true);
     turn(Out::Text);
@@ -604,7 +708,7 @@ void audioRoutes() {
     d.link(true);
     turn(Out::Text);
     a.setPrivate(d,false);
-    turn(Out::Vox);
+    turn(Out::Text);
     assert(a.select(d,"Antworte nur schriftlich"));
     turn(Out::Text);
     assert(a.select(d,"Sprich über Vox"));
@@ -675,7 +779,7 @@ void controls() {
 
 int main(int argc, char** argv) {
     if (argc==2 && std::string_view(argv[1])=="--demo") {
-        demo();
+        runDemo();
         return 0;
     }
     {

@@ -3,6 +3,7 @@
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace vox::sim {
@@ -29,6 +30,29 @@ private:
         catch(const Json::type_error&) { return false; }
         return true;
     }
+    // Match the reference reader's Unicode whitespace test on validated
+    // UTF-8. Never trim before measuring bytes or change submitted text.
+    static bool nonblank(std::string_view text) {
+        while(!text.empty()) {
+            unsigned char c=text.front();
+            if((c>=9 && c<=13) || (c>=28 && c<=32)) {
+                text.remove_prefix(1);
+                continue;
+            }
+            if(c<128) return true;
+            const auto before=text.size();
+            for(std::string_view space:{"\u0085","\u00a0","\u1680","\u2000","\u2001","\u2002",
+                "\u2003","\u2004","\u2005","\u2006","\u2007","\u2008","\u2009","\u200a",
+                "\u2028","\u2029","\u202f","\u205f","\u3000"}) {
+                if(text.substr(0,space.size())==space) {
+                    text.remove_prefix(space.size());
+                    break;
+                }
+            }
+            if(text.size()==before) return true;
+        }
+        return false;
+    }
     Json envelope(const char* type) const {
         return {{"v","atrium.draft1"},{"type",type},{"request_id",request}};
     }
@@ -38,11 +62,14 @@ private:
         phase=Phase::NeedSnapshot;
     }
 public:
+    static bool validSubmission(const std::string& value) {
+        return validText(value,2048) && nonblank(value);
+    }
     RelayTurn(std::string id,std::string message)
         : request(std::move(id)),transcript(std::move(message)) {
         if(request.empty() || request.size()>80 ||
            request.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")
-              !=std::string::npos || !validText(transcript,2048))
+              !=std::string::npos || !validSubmission(transcript))
             throw std::invalid_argument("Invalid synthetic turn");
     }
     Phase state() const { return phase; }
@@ -122,10 +149,10 @@ public:
             return true;
         }
         if(phase!=Phase::Streaming || event["type"]!="turn.delta" || event.size()!=5 ||
-           !event.contains("sequence") || !event["sequence"].is_number_unsigned() ||
+           !event.contains("sequence") || !event["sequence"].is_number_integer() ||
            !event.contains("text") || !event["text"].is_string()) return false;
         auto seq=event["sequence"].get<uint64_t>();
-        if(seq<next) return false;
+        if(seq<next || seq>8192) return false;
         const auto& text=event["text"].get_ref<const std::string&>();
         if(seq!=next || !validText(text,8192-preview.size())) {
             recover();

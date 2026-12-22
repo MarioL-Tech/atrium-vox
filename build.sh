@@ -4,9 +4,17 @@ cd "$(dirname "$0")"
 mkdir -p build
 compile=("${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -pedantic -O2)
 case "${1:-all}" in
-  all|test|sim|voice|studio|relay|voice-contract|onboarding|wake-probe|conversation|pipeline) ;;
-  *) echo 'Usage: bash build.sh [all|test|sim|voice|studio|relay|voice-contract|onboarding|wake-probe|conversation|pipeline]' >&2; exit 2 ;;
+  all|test|sim|voice|studio|relay|voice-contract|onboarding|wake-probe|conversation|pipeline|virtual) ;;
+  *) echo 'Usage: bash build.sh [all|test|sim|voice|studio|relay|voice-contract|onboarding|wake-probe|conversation|pipeline|virtual]' >&2; exit 2 ;;
 esac
+if [[ ${1:-all} == virtual ]]; then
+  flags=$(pkg-config --cflags --libs espeak-ng samplerate nlohmann_json mbedcrypto)
+  "${compile[@]}" tests/virtual.cpp $flags -o build/virtual-test
+  ./build/virtual-test
+  "${compile[@]}" tests/virtual-display.cpp $flags $(pkg-config --cflags --libs sdl2) -o build/virtual-display
+  "${compile[@]}" sim/virtual.cpp $flags $(pkg-config --cflags --libs sdl2) -o build/virtual-vox
+  exit
+fi
 if [[ ${1:-all} == pipeline ]]; then
   if [[ ! -f ${VOX_WHISPER_MODEL:-} ]]; then
     echo 'Set VOX_WHISPER_MODEL to a trusted local multilingual whisper.cpp model file.' >&2
@@ -44,6 +52,8 @@ if [[ ${1:-all} == onboarding ]]; then
 fi
 if [[ ${1:-all} == voice-contract ]]; then
   flags=$(pkg-config --cflags --libs nlohmann_json mbedcrypto)
+  "${compile[@]}" tests/raw_frames.cpp $flags -o build/raw-frames
+  ./build/raw-frames
   "${compile[@]}" tests/voice_contract.cpp $flags -o build/voice-contract
   ./build/voice-contract
   "${compile[@]}" tests/hf1.cpp $flags -o build/hf1

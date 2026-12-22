@@ -1,0 +1,91 @@
+# Virtual Vox desktop demo
+
+Use a C++17 compiler, Bash and pkg-config with SDL2, eSpeak NG,
+libsamplerate, nlohmann/json and Mbed TLS (mbedcrypto). The
+[Linux developer shell](nix.md) describes the same dependencies.
+From the repository root:
+
+```sh
+bash build.sh virtual
+./build/virtual-vox
+```
+
+The build first runs a deterministic controller test. The desktop opens
+idle. It does not open a sound device. All audio is synthetic, stays in
+memory and goes to dummy sinks. The two example questions and answers
+are fixed; this is neither speech recognition nor an actual assistant.
+
+| Key | Action |
+| --- | --- |
+| Enter | Opt into **one** simulated turn. No automatic follow-up. |
+| Tab | Switch between the German and English scenarios while idle. |
+| X | Stop input or output. A submitted question can still get final text. |
+| M | Toggle simulated mute. Unmuting does not start listening. |
+| R | Simulate disconnect and reconnect. Recover pending text, not audio. |
+| 1 / 2 / 3 | Choose local Vox, verified mock headphones or text. Add Shift for one submission only. |
+| P | Toggle private mode: mock headphones or text only. |
+| 9 | Toggle selected headphones offline or online. Reconnection alone does not restore speech. |
+| Esc | Exit. Losing focus interrupts the simulation. |
+
+Try **P**, **2**, **Enter**. While the headphone level moves, press **9**
+to interrupt. Press **9** again, then **Enter**. The next reply remains
+text-only until you explicitly select an available speaker. A one-shot
+override cannot clear the persistent hold. Leaving private mode does not
+grant a new speaker. Preferences last for this process only.
+
+## What runs
+
+The SDL panel renders the same 240-pixel face and Vox state as the
+simulator. Only after presenting a listening frame does the host confirm
+the current epoch and feed the synthetic 16 kHz question. A stalled
+indicator, Stop, mute or focus loss fails closed. The existing activity
+gate and endpoint feed V1 capture into an in-memory fixture. A scripted
+peer supplies the known transcript, not a local intent classifier. The
+HF1 fixture admits one T1 submission; draft text is replaced by a final
+snapshot. A separate playback grant drives V1 PCM through the existing
+24-to-16 kHz converter. Local sample peaks animate the speaking eyes.
+Private output moves only the headphone meter. No chat cancellation,
+transfer or replay follows Stop. Changing speaker or privacy during a turn
+interrupts it. This is a desktop simulation, not physical scanout proof.
+
+## Independent tests
+
+Run `bash tests/virtual-ui.sh` after building with Xvfb, xdotool and
+ImageMagick 7 installed. It creates a separate display and compares
+synthetic pixel regions in memory. It does not inspect your desktop.
+The separate display test uses a fixed fictional T1 projection with a
+different answer from the spoken example. It checks every pixel in the
+reply area, including a wrapped line, the umlaut and literal `& <OK>`.
+Reconnect clears the draft before showing recovered text. Late events
+cannot replace that answer. No reply audio is generated for this case;
+the interactive window does not import callback traces.
+
+For an optional trusted offline V1 reader with matching test grants,
+run from the project root. Do not send the stream to a terminal or log:
+
+```sh
+set -o pipefail
+./build/virtual-test --v1 | /path/to/reader
+./build/virtual-test --v1 stop | /path/to/reader stop
+```
+
+Only V1 JSON lines go through these test pipes. The clean German case
+uses `example-01` and generations 1/2. The English interruption uses
+`example-02` and 2/3: a queued frame, Stop, then one delayed frame.
+The independent reader reports capture and played block counts only;
+durations depend on the installed synthesizer. T1 stays separate:
+the German case checks submit, delta and snapshot against the unchanged
+[fixture](../tests/relay-draft1.json). A reconnect before settlement
+uses one same-ID get. No new transport, authentication or product
+permissions are implied.
+
+For a separate trusted text projection, pipe the same decoded
+`readers` suite shape as `tests/relay.cpp` to `./build/virtual-test --t1`.
+Each case starts one text-only German controller turn with request ID
+`example-01`. Use `receive`, `observe` and optional `disconnect` steps;
+the latter immediately requests recovery. Compare the expected preview,
+final snapshot and recovery at each observation. End with a successful
+answer. The controller checks that supplied answer, not the canned line;
+it never synthesizes, displays or logs the supplied text. This test accepts
+at most 1 MiB, 16 traces and 512 steps per trace, with one result line
+on success. It is not a raw protocol parser. Use synthetic data only.

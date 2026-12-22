@@ -130,7 +130,8 @@ def main():
                         "--disable-background-networking",
                         "--no-first-run", "--no-default-browser-check",
                         "--host-resolver-rules=MAP vox.local " + ip,
-                        "--app=https://vox.local/"], check=True)
+                        "--app=https://vox.local/"], check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 if __name__ == "__main__":

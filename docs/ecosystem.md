@@ -35,7 +35,12 @@ physical safety controls on the device. Do not fork chat history per speaker.
 3. Keep the reply in that chat. A request to play through headphones changes
    the audio destination, not the conversation. Do not infer the destination
    from headset presence, computer activity or model-generated text.
-   Private speech requires a verified headphone sink; otherwise use text.
+   Vox is the default before any remote is selected. If an explicitly
+   preferred remote is unavailable, keep later replies text-only until
+   the owner explicitly selects an available speaker. Reconnection cannot
+   restore audio. A one-turn choice applies only to its own submission;
+   it never clears a hold on the persistent preference. Private speech
+   always requires a verified headphone sink; otherwise use text.
 4. Only approved reply content reaches TTS. Bind playback to one authorized
    destination, session and turn. Stop locally first, discard buffered and
    late audio, and invalidate remote playback without cancelling the chat.
@@ -89,4 +94,6 @@ After `bash build.sh relay`, optionally run
 The comparison uses only decoded `readers` steps. All 11 traces and 15
 observations matched in the local T1 comparison. This does not validate
 the raw frame suites: sender, byte bounds, BOM and duplicate-key handling
-must be checked before passing decoded objects to a reader.
+must be checked before passing decoded objects to a reader. A separate
+[desktop-only raw fixture](roadmap.md) now checks those structural cases
+against supplied test metadata. It is not a transport or an authenticator.

@@ -1,0 +1,278 @@
+#include "../sim/virtual.hpp"
+#include "projected.hpp"
+#include <iostream>
+#include <fstream>
+#include <sys/stat.h>
+
+using namespace vox;
+using namespace vox::sim;
+using Out=VirtualVox::Out;
+using Result=VoiceDraft::Result;
+static std::vector<Json> trace;
+static void record(const Json& e) { trace.push_back(e); }
+
+struct Run {
+    FixturePeer peer;
+    VirtualVox app{peer,record};
+    uint32_t now=0;
+    Run() { peer.prepare(german); }
+    void step() {
+        now+=20;
+        if(app.epoch()) assert(app.visible(app.epoch(),now));
+        app.tick(now);
+    }
+    void begin() {
+        trace.clear();
+        assert(app.begin(now) && !app.begin(now));
+        assert(app.view().state()==State::Listening || app.view().state()==State::Settling);
+    }
+    void preview() {
+        begin();
+        for(unsigned n=0;n<400;++n) {
+            step();
+            if(app.text() && !app.text()->provisional().empty()) break;
+        }
+        assert(app.view().state()==State::Processing && app.text() && !app.epoch());
+        assert(app.text()->submissions()==1 && app.text()->provisional()==peer.script.preview);
+        assert(app.text()->lastRequest()["message"]==peer.script.question && app.text()->reply().empty());
+    }
+    void finish() {
+        for(unsigned n=0;n<600 && (app.active() || app.waiting());++n) step();
+        assert(!app.active() && !app.waiting() && !app.epoch());
+        assert(app.text() && app.text()->submissions()==1 && app.text()->reply()==peer.script.answer);
+        assert(!app.receiveText(peer.text(app.text()->lastRequest()["request_id"],true)));
+        assert(!app.view().pending() && !app.sink().peak && !app.sink(true).peak);
+    }
+    void signal(bool remote) {
+        for(unsigned n=0;n<300 && !app.sink(remote).peak;++n) step();
+        assert(app.sink(remote).peak && app.remotePlaying()==remote && !app.epoch());
+        if(!remote) assert(app.view().state()==State::Speaking);
+    }
+};
+
+// A test-only pipe to an independent V1 reader. No UI, text or files.
+static void emit(bool interrupt) {
+    Run run;
+    auto& a=run.app;
+    a.privacy();
+    assert(a.select(Out::Headphones));
+    if(interrupt) {
+        run.begin();
+        a.stop();
+        run.peer.prepare(english);
+    }
+    run.preview();
+    run.signal(true);
+    assert(!a.sink().blocks);
+    if(!interrupt) {
+        std::ifstream file("tests/relay-draft1.json");
+        auto expected=Json::parse(file);
+        assert(a.text()->lastRequest()==expected.at(0));
+        assert(run.peer.text("example-01",false)==expected.at(1));
+        assert(a.text()->finalSnapshot()==expected.at(3));
+    } else {
+        auto n=trace.back().at("sequence").get<unsigned>();
+        VoiceGrant dst{"fixture","headphones-01","session-02","example-02",1,3,false,true,true};
+        auto late=synthetic::playbackFrame(dst,n+1,run.peer.answer.at(n+1));
+        assert(a.receive(late,run.now)==Result::Frame);
+        auto stop=late;
+        stop.erase("audio");
+        stop.erase("sequence");
+        stop["type"]="playback.stop";
+        stop["reason"]="user";
+        assert(a.receive(stop,run.now)==Result::Stop);
+        assert(!a.active() && !a.sink(true).peak);
+        late=synthetic::playbackFrame(dst,n+2,run.peer.answer.at(n+2));
+        assert(a.receive(late,run.now)==Result::Ignore);
+        trace.push_back(late);
+    }
+    run.finish();
+    for(auto& e:trace) std::cout<<e.dump()<<'\n';
+}
+
+// Trusted, decoded reader traces, never user speech or synthesis input.
+// Pause the scripted clock at submit; only supplied T1 callbacks may settle.
+static bool readers(const Json& cases) {
+    if(!cases.is_array() || cases.empty() || cases.size()>16) return false;
+    for(const auto& item:cases) {
+        Run run;
+        auto& app=run.app;
+        if(item.at("request_id")!="example-01" || !app.select(Out::Text)) return false;
+        run.begin();
+        for(unsigned n=0;n<400 && !app.text();++n) run.step();
+        auto* turn=app.text();
+        if(!turn || turn->lastRequest().at("message")!=german.question ||
+           turn->lastRequest().at("request_id")!=item.at("request_id") ||
+           app.audio().current!=Out::Text || !turn->provisional().empty()) return false;
+        Json observations=Json::array();
+        const auto& steps=item.at("steps");
+        if(!steps.is_array() || steps.size()>512) return false;
+        for(const auto& step:steps) {
+            const auto& op=step.at("op");
+            if(op=="receive") app.receiveText(step.at("event"));
+            else if(op=="disconnect") app.reconnect();
+            else if(op=="observe") {
+                Json recovery=turn->state()==RelayTurn::Phase::Waiting ? turn->lastRequest() : Json(nullptr);
+                observations.push_back({{"preview",turn->provisional()},{"final",turn->finalSnapshot()},
+                                        {"recovery",recovery}});
+            } else return false;
+        }
+        if(observations.empty() || observations!=item.at("expected") ||
+           turn->state()!=RelayTurn::Phase::Complete || turn->reply().empty()) return false;
+        run.step();
+        if(app.active() || app.epoch() || app.view().pending() || app.sink().blocks ||
+           app.sink(true).blocks || turn->submissions()!=1 || app.audio().submissions!=1 ||
+           app.audio().producing || !run.peer.answer.empty() || trace.empty() ||
+           trace.back().at("type")!="capture.end" ||
+           (turn->lastRequest().at("type")=="turn.submit" && turn->stops())) return false;
+    }
+    return true;
+}
+
+static bool callbacks() {
+    try {
+        std::string input(1024*1024+1,'\0');
+        std::cin.read(input.data(),input.size());
+        if(!std::cin.eof() || std::cin.bad()) return false;
+        input.resize(size_t(std::cin.gcount()));
+        auto suite=Json::parse(input,[](int depth,Json::parse_event_t,Json&) {
+            if(depth>16) throw std::invalid_argument("fixture depth");
+            return true;
+        });
+        return readers(suite.at("readers"));
+    } catch(const std::exception&) { return false; }
+}
+
+static void projectedAnswers() {
+    // Not the canned spoken line. Normal and recovered projections must
+    // both settle as text and keep later stale events out of the view.
+    synthetic::Projection projection;
+    const Json delta=projection.text("example-01",false);
+    const Json saved=projection.text("example-01",true);
+    const Json get={{"v","atrium.draft1"},{"type","turn.get"},{"request_id","example-01"}};
+    const Json see={{"op","observe"}};
+    const Json first={{"op","receive"},{"event",delta}};
+    for(bool disconnect:{false,true}) {
+        Json steps=Json::array({first,see});
+        Json expected=Json::array({{{"preview",delta.at("text")},{"final",nullptr},{"recovery",nullptr}}});
+        if(disconnect) {
+            steps.push_back({{"op","disconnect"}});
+            steps.push_back(first);
+            steps.push_back(see);
+            expected.push_back({{"preview",""},{"final",nullptr},{"recovery",get}});
+        }
+        steps.push_back({{"op","receive"},{"event",saved}});
+        steps.push_back(first);
+        steps.push_back(see);
+        expected.push_back({{"preview",""},{"final",saved},{"recovery",nullptr}});
+        Json suite=Json::array({{{"request_id","example-01"},{"steps",steps},{"expected",expected}}});
+        assert(readers(suite));
+        suite.at(0)["expected"].back()["final"]["reply"]="Different answer.";
+        assert(!readers(suite));
+    }
+}
+
+int main(int argc,char** argv) {
+    synthetic::init();
+    if(argc==2 && std::string_view(argv[1])=="--t1") {
+        bool ok=callbacks();
+        espeak_Terminate();
+        if(ok) std::puts("PASS: synthetic T1 controller callbacks, one submit per trace, no playback");
+        return ok ? 0 : 1;
+    }
+    if(argc>1) {
+        if(std::string_view(argv[1])!="--v1" || argc>3 ||
+           (argc==3 && std::string_view(argv[2])!="stop")) return 2;
+        struct stat output{};
+        if(fstat(1,&output) || !S_ISFIFO(output.st_mode)) return 2;
+        emit(argc==3);
+        espeak_Terminate();
+        return 0;
+    }
+    projectedAnswers();
+    Run run;
+    auto& a=run.app;
+    assert(!a.active() && !a.epoch());
+    run.begin();
+    a.tick(20); // no presented indicator
+    assert(!a.active() && trace.empty());
+    run.begin();
+    a.mute();
+    assert(!a.begin(run.now));
+    a.mute();
+    assert(!a.active() && !a.epoch());
+    run.preview();
+    a.stop();
+    run.finish();
+    assert(!a.sink().blocks && a.text()->stops()==1);
+    auto stale=run.peer.text(a.text()->lastRequest()["request_id"],true);
+    run.preview();
+    assert(!a.receiveText(stale));
+    a.reconnect();
+    assert(a.text()->lastRequest()["type"]=="turn.get");
+    run.finish();
+    assert(!a.sink().blocks);
+    run.preview();
+    run.signal(false);
+    auto old=trace.back();
+    a.stop();
+    auto count=a.sink().blocks;
+    assert(a.receive(old,run.now)==Result::Ignore && !a.sink().tails);
+    run.finish();
+    assert(a.sink().blocks==count);
+    assert(a.choose(english) && !a.text());
+    run.preview();
+    run.signal(false);
+    assert(a.receive(old,UINT32_MAX)==Result::Ignore && a.active());
+    run.finish();
+    assert(a.sink().tails==1 && a.sink().blocks>count);
+    run.preview();
+    run.signal(false);
+    old=trace.back();
+    a.reconnect();
+    assert(a.receive(old,run.now)==Result::Ignore && !a.sink().peak);
+    run.finish();
+    assert(a.text()->lastRequest()["type"]=="turn.submit" && a.sink().tails==1);
+    count=a.sink().blocks;
+    a.privacy();
+    run.preview();
+    run.finish();
+    assert(a.sink().blocks==count && !a.sink(true).blocks);
+    assert(a.select(Out::Headphones));
+    run.preview();
+    run.signal(true);
+    old=trace.back();
+    a.availability();
+    a.availability();
+    assert(a.audio().needsSelection() && a.receive(old,run.now)==Result::Ignore);
+    run.finish();
+    auto remote=a.sink(true).blocks;
+    run.preview();
+    run.finish();
+    assert(a.sink(true).blocks==remote && a.sink().blocks==count);
+    assert(a.select(Out::Headphones,true));
+    run.preview();
+    run.finish();
+    assert(a.audio().needsSelection() && a.sink(true).tails==1 && a.sink().blocks==count);
+    assert(a.select(Out::Headphones));
+    run.preview();
+    run.signal(true);
+    auto expired=trace.back();
+    expired["sequence"]=expired.at("sequence").get<unsigned>()+1;
+    auto unrelated=expired;
+    unrelated["session_id"]="old-session";
+    assert(a.receive(unrelated,UINT32_MAX)==Result::Ignore && a.active());
+    run.now+=10000;
+    assert(a.receive(expired,run.now)==Result::Ignore && !a.active() && !a.sink(true).peak);
+    run.finish();
+    a.privacy();
+    assert(a.select(Out::Vox));
+    run.preview();
+    run.signal(false);
+    a.mute();
+    run.finish();
+    a.mute();
+    assert(!a.active() && !a.epoch() && a.sink().tails==1);
+    espeak_Terminate();
+    std::puts("PASS: Virtual Vox DE/EN one-turn, provisional/final, stop, mute, recovery and private loss");
+}

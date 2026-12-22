@@ -24,6 +24,8 @@ bash build.sh pipeline --german
 bash build.sh pipeline --holdout
 # Four simultaneous endpoints, one model, deliberate deadline pressure
 bash build.sh pipeline --burst
+# Local interruption with a full synthetic playback queue
+bash build.sh pipeline --timing
 ```
 
 The standard run checks 12 cases. Extended checks 15 and deliberately
@@ -120,6 +122,21 @@ no empty decodes or timeouts. Exit 2 for the miss. These are isolated
 decisions, not a continuous dialogue. A TV saying the exact same question
 is **not** a distinguishable negative. HF1 A/D exercise identical synthetic
 capture with different supplied context, not speaker recognition.
+
+## Output timing
+
+The dialogue reports host elapsed time from the synthetic endpoint to
+the first converted block containing a nonzero sample. The sample offset
+is a separate 16 kHz stream position. The host generates a complete
+canned reply first and steps playback without sleeping; this is neither
+first audible sound nor time from the last spoken word. No network or
+agent generation is included.
+
+`--timing` asks one question per language and interrupts a nonzero
+reply with three more frames queued. The measured interval covers only
+the synchronous local stop call, not detection, OS scheduling, speaker
+drain or room echo. The test checks the samples were cleared, no tail
+was played, a late frame was ignored and the settled text survived.
 
 ## Single-worker deadline stress
 

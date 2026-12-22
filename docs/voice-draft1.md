@@ -159,3 +159,12 @@ queue, stream binding, private routing, interruption and text completion.
 The grant and transcript are injected test inputs. A fresh grant per new
 generation is the caller's responsibility. No real authentication, session
 registry, STT, TTS, hardware I/O or live Relay transport is exercised.
+
+The private headphone trace binds the same request to a simulated desktop
+text reader and a separate headphone session. The local Vox sink stays
+silent. Unverified headphones or a missing grant produce no output. With
+permission, one simulated block plays and one remains queued. Stop or
+simulated sink loss flushes it. Reconnection recovers only the text with
+one accepted final snapshot. The test harness itself delivers loss and
+flushes the mock sink; it does not demonstrate remote delivery, network
+latency or a real headphone check.

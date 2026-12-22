@@ -1,10 +1,9 @@
 # Enclosure dry fit
 
-The editable mechanical source is [atrium-vox-v1.sc](../hardware/cad/atrium-vox-v1.sc).
-The [four printable STEP exports](../hardware/printable/) are separate from
-the [electronic reference models](../hardware/electronics/). The simulator
-requires none of them. This is a proposed unpowered fit check, not a verified
-manufacturing process or wiring guide.
+The source bundle does not supply mechanical CAD, printable STEP files
+or electronic reference models. Use your own verified parts and drawings.
+The simulator requires none of them. This is a proposed unpowered fit
+check, not a verified manufacturing process or wiring guide.
 
 1. Open a copy of the assembly and compare the STEP exports at the same scale.
    Confirm dimensions against the actual modules before slicing. No printer

@@ -1,0 +1,87 @@
+# Vox offline integration roadmap
+
+Only synthetic local tests are enabled here. The board does not run this
+conversation stack. No protocol version, model, transport or product timeout
+is selected by a test result.
+
+## Verified host checkpoints
+
+- [x] [Virtual Vox](virtual.md): one opt-in runs one generated German
+  or English question. A private display check compares face pixels and
+  verifies final text survives Stop and reconnect. Both dummy outputs
+  reject stale bindings before callback expiry. Independent V1 playback
+  checks passed, including a queued Stop and late frame. A separate T1
+  controller fixture accepts synthetic saved answers without speech.
+- [x] [Text reader](ecosystem.md): 11/11 T1 traces, 15 observations.
+  First terminal wins. Revocation clears provisional and final results and
+  prevents recovery. No snapshot replays audio. Blank submissions and
+  out-of-range text sequences are rejected.
+- [x] [Raw structural fixture](../tests/raw_frames.cpp): T1 eb315239cdf8
+  60/60 (17 accepted); V1 6a090987548f 94/94 (41 accepted). Four local
+  text and eight voice examples matched positive objects by channel or
+  sender. Run `bash build.sh voice-contract` for local checks. With trusted
+  external vector documents, run
+  `./build/raw-frames /path/to/text-t1.json /path/to/voice-v1.json`.
+  No shared checkout or network required for normal builds.
+- [x] C1 candidate 7859610999a2 read-only comparison: 32/32 text and
+  53/53 voice. All 63 last-valid duplicate negatives were lost if parsed
+  through a last-key-wins map first. Escaped single keys and V1 signed
+  zero passed. This was a separate comparison, not adoption of C1.
+- [x] [Hands-free timing](conversation.md): HF1 A–F+, absolute cap and
+  independent clock uncertainty. Reproduced stale callback timestamps
+  closing a newer epoch; six delayed event paths now check binding first.
+- [x] [Speech measurements](pipeline.md): extended dialogue 15/15;
+  H1 German 3/4, English 4/4 intended matches, 0/28 unintended.
+  Under load the cooperative STT abort returned seconds late. A local
+  privacy cutoff cannot depend on worker exit.
+- [x] [Linux build](nix.md): pinned core built; simulator and contract
+  tests compiled with cached host tools, not the full pinned Nix closure.
+
+## Next checks and boundaries
+
+- [x] Tested delayed stream end and driver completion after mute, expiry,
+  disconnect, stop and revocation. Ten queue/driver cases preserve late
+  text and the new opt-in. A retired bridge now ignores even playback.end.
+- [x] Tested local chat with audio routed away in both timing profiles.
+  Text settlement cannot rearm Vox or stop remote audio. A fresh owner
+  opt-in recovers; explicitly text-only turns still complete silently.
+- [x] Reproduced an idle greeting entering the SDL queue in private mode.
+  Dummy-output tests now check privacy, remote and text-only choices,
+  unavailable outputs, one-turn preferences, queue flush and recovery.
+  This stays in the C++ simulator with the existing SDL/eSpeak fixtures.
+- [x] A one-turn remote choice now remains attached to the active reply.
+  The simulator's availability key previously toggled the next preference
+  instead. Loss stops the selected reply, not the next one.
+- [x] [Private headphone trace](voice-draft1.md): synthetic capture and
+  desktop reader, local silence, remote Stop and loss, missing grant,
+  unverified headphones and one text recovery without replay.
+- [x] Owner choice A: an unavailable preferred remote stays text-only,
+  even on reconnect. An available explicit persistent speaker selection
+  restores future output. One-turn overrides do not clear a persistent
+  hold. Tested headphones, laptop and TV with private and ordinary replies.
+- [x] Both hands-free timing profiles now use the simulator selection and
+  availability controls. Loss retires the grant before the next tick.
+  Stale completion, one-shot queue interruption, greeting denial during
+  hands-free use and explicit text-only recovery passed.
+- [x] [Public text checks](distribution.md): inventory, archive exclusions,
+  Linux export refusal and sanitized release-tool error regression.
+  These checks do not clear history, media or release binaries.
+- [x] [Output timing](pipeline.md): one Small run reached the first
+  nonzero block at 2383 ms (DE) and 2164 ms (EN) after endpoint. Mock
+  stop took 380 / 360 ns respectively. Both discarded three queued
+  blocks without replay or chat loss. Neither is acoustic latency.
+- [ ] Review any proposed new protocol behavior jointly before integrating.
+  Raw test metadata is not authenticated. Decoded events alone cannot
+  prove byte limits, duplicate handling, sender identity or permissions.
+- [ ] Owner review before live capture, hardware integration or provider use.
+  Relay owns post-transcription assessment. Keep independent physical mute,
+  visible listening, local stop and fresh speaker authorization mandatory.
+
+## Implementation choices
+
+Prefer Rust for new Linux tools when it improves safety or bounded
+execution. Keep ESP-IDF, the hardware-mirroring C++ simulator, native
+speech engines and Studio UI in their existing stacks. For a migration,
+first compare correctness, rejection and recovery on the same fixtures,
+then CPU, latency, RSS and Linux portability. Do not duplicate Protocol
+or Relay components.

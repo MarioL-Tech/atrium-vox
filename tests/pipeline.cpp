@@ -1,6 +1,7 @@
 // Desktop-only, closed synthetic scenario. No external text, live input,
 // network, audio device, file recording or agent tools.
 #include "synthetic_speech.hpp"
+#include "voice_fixture.hpp"
 #include "whisper_cpu.hpp"
 #include "german_score.hpp"
 #include "holdout.hpp"
@@ -23,64 +24,8 @@ static unsigned ms(Clock::time_point start) {
     return unsigned(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-start).count());
 }
 
-static Json event(const VoiceGrant& grant,const char* type) {
-    return {{"v","atrium.voice.draft1"},{"type",type},{"installation_id",grant.installation},
-            {"device_id",grant.device},{"session_id",grant.session},{"request_id",grant.request},
-            {"pairing_generation",grant.pairing},{"stream_generation",grant.stream}};
-}
-static std::string encode(const unsigned char* bytes,size_t size) {
-    unsigned char encoded[1281];
-    size_t n=0;
-    assert(mbedtls_base64_encode(encoded,sizeof encoded,&n,bytes,size)==0);
-    return {reinterpret_cast<char*>(encoded),n};
-}
-
-// Simulated receiver, not ESP memory. Bound each synthetic input to 30 s.
-struct Input final : CapturePort {
-    VoiceGrant grant;
-    std::optional<VoiceDraft> stream;
-    std::vector<float> pcm;
-    bool ended=false;
-    void clear() {
-        volatile float* p=pcm.data();
-        for(size_t i=0;i<pcm.size();++i) p[i]=0;
-        pcm.clear();
-        ended=false;
-    }
-    Input() { pcm.reserve(30*16000); }
-    ~Input() { clear(); }
-    bool allowed() const override { return true; }
-    Result read(const Json& e) {
-        return stream->receive(e,[&](uint64_t seq,const unsigned char* bytes,size_t len) {
-            if(len!=640 || seq>=1500 || seq*320!=pcm.size()) return false;
-            for(size_t i=0;i<len;i+=2) {
-                int sample=bytes[i]+256*bytes[i+1];
-                pcm.push_back((sample>=32768 ? sample-65536 : sample)/32768.f);
-            }
-            return true;
-        });
-    }
-    bool begin() override {
-        clear();
-        stream.emplace(grant,VoiceDraft::Direction::Capture);
-        auto e=event(grant,"capture.start");
-        e["format"]="pcm_s16le_16000_mono";
-        return read(e)==Result::Start;
-    }
-    bool frame(uint32_t seq,const CaptureBlock& b) override {
-        auto e=event(grant,"capture.frame");
-        e["sequence"]=seq;
-        e["audio"]=encode(b.data(),b.size());
-        return read(e)==Result::Frame;
-    }
-    bool finish(uint32_t count) override {
-        auto e=event(grant,"capture.end");
-        e["frame_count"]=count;
-        ended=read(e)==Result::End;
-        return ended;
-    }
-    void abort() override { stream.reset(); clear(); }
-};
+using synthetic::Input;
+using synthetic::event;
 
 struct Chat final : Adapter {
     std::optional<RelayTurn> turn;
@@ -159,7 +104,7 @@ struct Scenario {
         for(unsigned i=0;i<=Conversation::endBlocks && mode.epoch();++i) feed({});
         assert(input.ended && mode.candidate() && !input.pcm.empty());
     }
-    unsigned answer(Ticket ticket,Answer choice) {
+    unsigned answer(Ticket ticket,Answer choice,Clock::time_point endpoint,bool interrupt) {
         auto& turn=*chat.turn;
         assert(turn.submissions()==1 && turn.lastRequest().at("type")=="turn.submit");
         const char* reply=response(german,choice);
@@ -180,32 +125,51 @@ struct Scenario {
         auto tails=sink.tails;
         unsigned n=0;
         bool nonzero=false;
-        for(auto& b:blocks) {
-            std::array<unsigned char,960> bytes{};
-            for(unsigned i=0;i<b.size();++i) {
-                bytes[2*i]=uint8_t(b[i]);
-                bytes[2*i+1]=uint8_t(uint16_t(b[i])>>8);
-            }
-            auto e=event(grant,"playback.frame");
-            e["sequence"]=n++;
-            e["audio"]=encode(bytes.data(),bytes.size());
+        auto makeFrame=[&](unsigned seq) {
+            return synthetic::playbackFrame(grant,seq,blocks.at(seq));
+        };
+        while(n<blocks.size()) {
+            auto e=makeFrame(n++);
             assert(out.receive(e,now)==Result::Frame);
             mode.tick(now);
-            nonzero|=sink.peak>0;
+            if(!nonzero && sink.peak>0) {
+                nonzero=true;
+                auto first=std::find_if(sink.samples.begin(),sink.samples.end(),[](int x){return x!=0;});
+                assert(first!=sink.samples.end());
+                const auto offset=(n-1)*320+unsigned(first-sink.samples.begin());
+                std::printf("%s first nonzero block ready %u ms after endpoint, sample offset %u at 16 kHz\n",
+                            lang,ms(endpoint),offset);
+            } else if(interrupt && nonzero && sink.peak>0) {
+                // Fill the queue with subsequent blocks before local Stop.
+                // Do not advance the driver: stop occurs mid-playback.
+                const auto played=sink.blocks;
+                for(unsigned j=0;j<3;++j) assert(out.receive(makeFrame(n++),now)==Result::Frame);
+                assert(mode.view().pending()==3);
+                auto stopAt=Clock::now();
+                mode.stop();
+                auto ns=std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now()-stopAt);
+                assert(!mode.on() && !mode.view().pending() && !sink.peak && sink.tails==tails);
+                assert(std::all_of(sink.samples.begin(),sink.samples.end(),[](int x){return !x;}));
+                assert(out.receive(makeFrame(n),now+20)==Result::Ignore && !out.finish(now+40));
+                assert(sink.blocks==played && turn.stops()==1 && turn.reply()==reply);
+                std::printf("%s local mock stop %lld ns, 3 queued blocks discarded\n",lang,
+                            static_cast<long long>(ns.count()));
+                return elapsed;
+            }
             assert(!mode.epoch());
             now+=20;
         }
         auto end=event(grant,"playback.end");
         end["frame_count"]=n;
         assert(out.receive(end,now)==Result::End && out.finish(now));
-        assert(nonzero && sink.tails==tails+1 && !mode.epoch());
+        assert(!interrupt && nonzero && sink.tails==tails+1 && !mode.epoch());
         mode.tick(now);
         now+=Capture16::settleMs;
         mode.tick(now);
         assert(mode.epoch());
         return elapsed;
     }
-    void run(const char* name,const char* line,Answer expected) {
+    void run(const char* name,const char* line,Answer expected,bool interrupt=false) {
         chat.turn.reset();
         auto prior=sink.blocks;
         capture(line);
@@ -234,8 +198,8 @@ struct Scenario {
             } else assert(mode.epoch());
         } else {
             assert(accepted);
-            tts=answer(ticket,choice);
-            topic=true;
+            tts=answer(ticket,choice,begin,interrupt);
+            topic=!interrupt;
             lastAnswer=now;
         }
         if(!expired && choice!=expected) {
@@ -449,7 +413,8 @@ int main(int argc,char** argv) {
     bool compare=argc==3 && !std::strcmp(argv[2],"--german");
     bool evaluate=argc==3 && !std::strcmp(argv[2],"--holdout");
     bool load=argc==3 && !std::strcmp(argv[2],"--burst");
-    if(argc!=2 && !extended && !compare && !evaluate && !load) return 2;
+    bool timing=argc==3 && !std::strcmp(argv[2],"--timing");
+    if(argc!=2 && !extended && !compare && !evaluate && !load && !timing) return 2;
     synthetic::init();
     synthetic::Recognizer model(argv[1]);
     if(evaluate || load) {
@@ -465,13 +430,15 @@ int main(int argc,char** argv) {
     unsigned misses=0,unexpected=0,timeouts=0;
     for(bool german:{true,false}) {
         Scenario scenario(model,german);
-        scenario.exercise(extended);
+        if(timing) scenario.run("interrupt",german ? "Wie wird das Wetter heute?" :
+                                "What is the weather today?",Answer::Today,true);
+        else scenario.exercise(extended);
         misses+=scenario.misses;
         unexpected+=scenario.unexpected;
         timeouts+=scenario.timeouts;
     }
     espeak_Terminate();
     std::printf("%d synthetic cases: %u missed, %u unexpected, %u timed out; offline CPU, no audio device\n",
-                extended ? 15 : 12,misses,unexpected,timeouts);
+                timing ? 2 : extended ? 15 : 12,misses,unexpected,timeouts);
     return unexpected ? 1 : timeouts ? 3 : misses ? 2 : 0;
 }

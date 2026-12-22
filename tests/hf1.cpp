@@ -188,6 +188,53 @@ static void independentClocks() {
     std::puts("PASS: synthetic independent clocks, bounded latency, unknown age and local veto");
 }
 
+// The synthetic driver may signal completion long after local authority
+// disappeared. No callback from that stream can advance a later session.
+static void delayedOutput(const Json& start,const Json& frame,const Json& end) {
+    enum Loss { Mute, Disconnect, Stop, Expiry, Revoke };
+    for(bool driver:{false,true}) for(auto reason:{Mute,Disconnect,Stop,Expiry,Revoke}) {
+        Trace t;
+        t.admit();
+        auto grant=t.capture;
+        grant.stream=2;
+        grant.capture=false;
+        grant.playback=true;
+        ConversationPlayback out(t.mode,t.id,t.capture,grant,false,9000);
+        assert(out.receive(start,7000)==Result::Start);
+        assert(out.receive(frame,7020)==Result::Frame);
+        if(driver) {
+            t.mode.tick(7020);
+            assert(out.receive(end,7040)==Result::End);
+            assert(!out.finish(7040) && t.speaker.busy && t.speaker.tails==1);
+        }
+        uint32_t now=reason==Expiry ? 9000 : 7050;
+        switch(reason) {
+        case Mute: t.mode.mute(true); t.mode.mute(false); break;
+        case Disconnect: t.mode.link(false); t.mode.link(true); break;
+        case Stop: t.mode.stop(); break;
+        case Expiry: t.mode.tick(now); break;
+        case Revoke: out.revoke(); break;
+        }
+        assert(!t.mode.on() && !t.mode.view().pending() && !t.speaker.busy);
+        assert(t.speaker.flushes==unsigned(driver) && t.text.stops()==1);
+        if(reason==Disconnect) assert(t.text.requestSnapshot());
+        assert(t.text.receive({{"v","atrium.draft1"},{"type","turn.snapshot"},
+            {"request_id",t.capture.request},{"state","succeeded"},{"reply","Late text"}}));
+        assert(t.mode.ownerEnable(now));
+        t.mode.tick(now);
+        t.mode.tick(now+120);
+        auto epoch=t.mode.epoch();
+        assert(epoch && epoch!=t.epoch && t.mode.visible(epoch,true,now+120));
+        assert(out.receive(end,now+121)==Result::Ignore);
+        assert(!out.finish(now+122));
+        out.revoke();
+        assert(t.mode.epoch()==epoch && t.mode.frame(epoch,0,{},now+140));
+        assert(t.speaker.blocks==unsigned(driver) && t.speaker.tails==unsigned(driver));
+        assert(t.text.submissions()==1 && t.text.stops()==1 && t.text.reply()=="Late text");
+    }
+    std::puts("PASS: delayed playback end/driver completion after local loss and fresh opt-in");
+}
+
 static void playback() {
     for(bool privateReply:{false,true}) {
         Trace t;
@@ -222,6 +269,7 @@ static void playback() {
     frame["audio"]=std::string(1280,'A');
     end["type"]="playback.end";
     end["frame_count"]=1;
+    delayedOutput(start,frame,end);
     enum Case { Clean, NoGrant, Private, Late, StopQueue, StopDriver, ExpireDriver };
     for(auto test:{Clean,NoGrant,Private,Late,StopQueue,StopDriver,ExpireDriver}) {
         Trace t;

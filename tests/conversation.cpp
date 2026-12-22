@@ -1,4 +1,5 @@
 #include "../sim/conversation.hpp"
+#include "../sim/audio_routes.hpp"
 #include "../firmware/communication/mock.hpp"
 #include "../firmware/display/face.hpp"
 #include <cassert>
@@ -83,7 +84,7 @@ static void phrase(Trial& t,const char* voice,const char* text) {
     }
     for(unsigned i=0;i<=Conversation::endBlocks && t.mode.epoch();++i) t.feed(1,false);
     assert(t.relay.submissions==before);
-    t.decision(Context::SpokenAnswer); // fixture supplies context, not STT
+    t.decision(Context::TextOnly); // input-only exercise; no speaker grant
     assert(t.port.ends==before+1 && t.relay.submissions==before+1);
     assert(t.relay.source==Presence::Actuarius && !t.mode.epoch());
 }
@@ -136,7 +137,169 @@ static void stalledDisplay() {
     std::puts("PASS: stalled display abort, stale scanout denial and explicit recovery");
 }
 
+// A callback retained by an old broker may still carry its original
+// timestamp. It must not be used as the new session's clock.
+static void delayedCallbacks() {
+    for(unsigned path=0;path<6;++path) {
+        Trial t;
+        t.start();
+        auto oldEpoch=t.mode.epoch();
+        t.feed(4,true);
+        t.feed(Conversation::endBlocks,false);
+        auto old=t.mode.candidate();
+        auto stamp=t.now;
+        t.decision(Context::SpokenAnswer);
+        assert(t.mode.startLocal(old,false,t.now));
+        assert(t.mode.playback(old,0,{},t.now));
+        t.mode.mute(true);
+        assert(!t.mode.on() && !t.mode.view().pending() && t.relay.stops==1);
+        t.mode.mute(false);
+        t.now+=4000;
+        t.start();
+        auto fresh=t.mode.epoch();
+        assert(fresh!=oldEpoch);
+        t.feed(4,true);
+        switch(path) {
+        case 0: assert(!t.mode.visible(oldEpoch,false,stamp)); break;
+        case 1: assert(!t.mode.frame(oldEpoch,0,t.sound,stamp)); break;
+        case 2: assert(!t.mode.decide(old,Context::SpokenAnswer,stamp)); break;
+        case 3: assert(!t.mode.startLocal(old,false,stamp)); break;
+        case 4: assert(!t.mode.playback(old,1,{},stamp)); break;
+        case 5: assert(!t.mode.completed(old,stamp)); break;
+        }
+        t.mode.revokeLocal(old);
+        assert(t.mode.on() && t.mode.epoch()==fresh && t.mode.sending());
+        assert(!t.speaker.blocks && !t.port.aborts && t.relay.submissions==1);
+        t.feed(Conversation::endBlocks,false);
+        t.decision(Context::TextOnly);
+        assert(t.relay.submissions==2 && t.relay.producing!=old);
+    }
+    std::puts("PASS: delayed callbacks cannot close or feed a new recording epoch");
+}
+
+// The conversation stays Here even when only the audio was routed away.
+// A matching text completion cannot vouch for a remote sink's drain.
+static void silentRoutes() {
+    using Out=AudioRoutes::Output;
+    for(auto timing:{demo::Timing::Prototype,demo::Timing::HF1}) {
+        for(auto target:{Out::Headphones,Out::Laptop,Out::TV,Out::Text}) {
+            Meter speaker;
+            AudioRoutes routes(&speaker);
+            Counter port;
+            Conversation mode(routes,speaker,port,timing);
+            mode.link(true);
+            mode.mute(false);
+            assert(mode.selectOutput(routes.phrases[unsigned(target)]));
+            mode.setPrivate(target==Out::Headphones);
+            assert(mode.ownerEnable(0));
+            auto epoch=mode.epoch();
+            assert(mode.visible(epoch,true,0));
+            Stereo16Bus data{};
+            for(unsigned i=0;i<data.size();++i)
+                data[i][0]=(i/20)%2 ? 0x10000000 : 0xf0000000;
+            for(unsigned i=0;i<50;++i)
+                assert(mode.frame(epoch,i,i<10 ? data : Stereo16Bus{},20*(i+1)));
+            auto ticket=mode.candidate();
+            assert(ticket && mode.decide(ticket,Context::SpokenAnswer,1200));
+            assert(mode.view().route()==Destination::Here && mode.view().silentReaction());
+            assert(routes.current==target && routes.submissions==1);
+            assert(!mode.startLocal(ticket,false,1210,3000));
+            assert(!mode.completed(ticket,1220));
+            assert(!mode.on() && !mode.epoch() && !speaker.blocks && !routes.stops);
+            assert(!routes.producing && !routes.mayGreet(speaker));
+            assert(!mode.playback(ticket,0,{},1230));
+            assert(mode.ownerEnable(1300) && mode.epoch()!=epoch);
+            assert(!mode.completed(ticket,1350) && !mode.frame(mode.epoch(),0,data,1350));
+        }
+    }
+    std::puts("PASS: audio-only routing cannot implicitly rearm the local microphone");
+}
+
+static void routeChanges() {
+    using Out=AudioRoutes::Output;
+    for(auto timing:{demo::Timing::Prototype,demo::Timing::HF1})
+    for(auto remote:{Out::Headphones,Out::Laptop,Out::TV}) {
+        Meter speaker;
+        AudioRoutes routes(&speaker);
+        Counter port;
+        Conversation mode(routes,speaker,port,timing);
+        mode.link(true);
+        mode.mute(false);
+        uint32_t now=0;
+        Ticket old=0;
+        Stereo16Bus data{};
+        for(unsigned i=0;i<data.size();++i)
+            data[i][0]=(i/20)%2 ? 0x10000000 : 0xf0000000;
+        auto select=[&](Out out,bool once=false) {
+            assert(mode.selectOutput(routes.phrases[unsigned(out)],once));
+        };
+        auto admit=[&](Out expected,Context context=Context::SpokenAnswer) {
+            assert(mode.ownerEnable(now));
+            auto epoch=mode.epoch();
+            assert(epoch && !mode.completed(old,0) && mode.epoch()==epoch);
+            assert(!mode.frame(epoch,0,data,now) && mode.visible(epoch,true,now));
+            for(unsigned n=0;n<50;++n) {
+                now+=20;
+                assert(mode.frame(epoch,n,n<10 ? data : Stereo16Bus{},now));
+            }
+            auto id=mode.candidate();
+            assert(id && mode.decide(id,context,now) && routes.current==expected);
+            assert(!mode.completed(old,0) && mode.on() && !mode.epoch());
+            assert(!mode.playback(id,0,{},now));
+            return old=id;
+        };
+        auto closed=[&] {
+            assert(!mode.startLocal(old,false,now,3000));
+            assert(!mode.completed(old,now) && !mode.playback(old,0,{},now));
+            assert(!mode.on() && !mode.epoch() && !routes.producing);
+            assert(!speaker.blocks && !mode.view().pending() && !routes.mayGreet(speaker));
+        };
+        select(remote);
+        admit(remote);
+        mode.toggleAvailability();
+        mode.toggleAvailability();
+        // No intervening tick: a retired reply must not acquire a grant.
+        closed();
+        assert(routes.stops==1 && routes.needsSelection());
+        admit(Out::Text);
+        closed();
+        select(remote,true);
+        admit(remote);
+        closed();
+        assert(routes.needsSelection() && routes.stops==1);
+        select(Out::Vox,true);
+        auto id=admit(Out::Vox);
+        assert(!routes.mayGreet(speaker));
+        assert(mode.startLocal(id,false,now,3000));
+        assert(mode.playback(id,0,{},now) && mode.view().pending()==1);
+        mode.setPrivate(true);
+        closed();
+        mode.setPrivate(false);
+        assert(routes.stops==2 && routes.needsSelection());
+        admit(Out::Text);
+        closed();
+        select(remote);
+        mode.toggleAvailability();
+        admit(Out::Text);
+        mode.toggleAvailability();
+        closed();
+        select(remote);
+        admit(Out::Text,Context::TextOnly);
+        select(Out::Vox); // interrupts, so even text completion cannot rearm
+        assert(!mode.completed(old,now) && !mode.epoch() && !mode.on());
+        assert(routes.mayGreet(speaker));
+        admit(Out::Text,Context::TextOnly);
+        assert(mode.completed(old,now) && mode.epoch() && !routes.mayGreet(speaker));
+        mode.stop();
+        assert(routes.mayGreet(speaker) && !speaker.blocks);
+    }
+    std::puts("PASS: HF1 and prototype route loss, reconnect, scoped playback and stale completion");
+}
+
 int main() {
+    routeChanges();
+    silentRoutes();
+    delayedCallbacks();
     stalledDisplay();
 #ifdef VOX_SYNTHETIC_SPEECH
     speech();
@@ -186,6 +349,7 @@ int main() {
     auto id=t.relay.producing;
     assert(!t.mode.frame(old,t.n,t.sound,t.now));
     assert(!t.mode.completed(id+1,t.now));
+    assert(!t.mode.completed(id,t.now) && !t.mode.epoch()); // no grant yet
     assert(!t.mode.playback(id,0,{},t.now));
     assert(!t.mode.startLocal(id+1,false,t.now));
     assert(t.mode.startLocal(id,false,t.now));
@@ -212,6 +376,7 @@ int main() {
     assert(t.mode.on() && !t.mode.startLocal(id,false,t.now));
     assert(!t.mode.playback(t.relay.producing,0,{},t.now));
     assert(!t.mode.startLocal(t.relay.producing,true,t.now));
+    assert(!t.mode.on() && !t.mode.epoch());
     assert(!t.mode.startLocal(t.relay.producing,false,t.now));
     assert(!t.mode.completed(id,t.now));
     t.mode.stop();

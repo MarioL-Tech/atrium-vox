@@ -42,6 +42,9 @@ private:
     static bool field(const Json& event,const char* key,const std::string& expected) {
         return event.contains(key) && event[key]==expected;
     }
+public:
+    // Binding only, not permission or stream state. Reject unrelated
+    // callbacks before advancing deadlines on a live stream.
     bool matches(const Json& e) const {
         return e.is_object() && field(e,"v","atrium.voice.draft1") &&
             field(e,"installation_id",grant.installation) && field(e,"device_id",grant.device) &&
@@ -50,6 +53,7 @@ private:
             number(e,"stream_generation") && e["stream_generation"]==grant.stream &&
             e.contains("type") && e["type"].is_string();
     }
+private:
     Result fault() { state=State::Retired; return Result::Fault; }
 
     // Reject whitespace, alternate alphabets and noncanonical padding bits.
@@ -64,6 +68,15 @@ private:
             audio==std::string_view(reinterpret_cast<const char*>(encoded),used);
     }
 public:
+    static bool validPayload(const std::string& audio,Direction direction) {
+        unsigned char pcm[960];
+        return decode(audio,pcm,direction==Direction::Playback ? 960 : 640);
+    }
+    static bool validReason(const Json& value) {
+        for(auto reason:{"user","interrupted","expired","revoked","disconnected","invalid","overflow"})
+            if(value==reason) return true;
+        return false;
+    }
     VoiceDraft(const VoiceGrant& trusted,Direction direction,bool privateReply=false)
         :grant(trusted),playback(direction==Direction::Playback) {
         if(!id(grant.installation) || !id(grant.device) || !id(grant.session) ||
@@ -97,9 +110,9 @@ public:
         const auto& type=e["type"];
         if(type==(playback ? "playback.stop" : "capture.abort")) {
             if(e.size()!=9 || !e.contains("reason")) return fault();
-            for(auto reason:{"user","interrupted","expired","revoked","disconnected","invalid","overflow"})
-                if(e["reason"]==reason) { retire(); return Result::Stop; }
-            return fault();
+            if(!validReason(e["reason"])) return fault();
+            retire();
+            return Result::Stop;
         }
         if(state==State::Ready) {
             if(type!=(playback ? "playback.start" : "capture.start")) return Result::Ignore;

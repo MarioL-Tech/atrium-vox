@@ -2,7 +2,7 @@
 #include <SDL.h>
 #include <espeak-ng/speak_lib.h>
 #include <cstring>
-#include "../firmware/communication/mock.hpp"
+#include "audio_routes.hpp"
 
 // Optional host fixture only. Never pass transcripts or model output to eSpeak.
 // Synchronous synthesis: no producer is left running after an interruption.
@@ -40,8 +40,8 @@ struct Greetings : vox::Meter {
     bool drained() const override {
         return !output || SDL_GetQueuedAudioSize(output)==0;
     }
-    void greet(const vox::Vox& device, bool morning) {
-        if (!output || device.silentReaction() || !device.screenOn()) return;
+    void greet(const vox::Vox& device, const vox::AudioRoutes& routes, bool morning) {
+        if (!output || !routes.mayGreet(*this) || device.silentReaction() || !device.screenOn()) return;
         const auto& c = device.local;
         if (morning ? !c.morning : !device.fadeLeft()) return;
         const char* text = !morning ? "Good night." :

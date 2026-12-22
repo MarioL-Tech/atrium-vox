@@ -24,6 +24,9 @@ sim/greetings.hpp
 sim/main.cpp
 sim/profile.hpp
 sim/relay_turn.hpp
+sim/virtual.cpp
+sim/virtual.hpp
+sim/virtual_panel.hpp
 sim/voice_draft.hpp
 tests/activity16.cpp
 tests/bus_probe.hpp
@@ -32,7 +35,14 @@ tests/check.cpp
 tests/conversation.cpp
 tests/hf1.cpp
 tests/playback16.cpp
+tests/projected.hpp
+tests/raw_frames.cpp
 tests/relay.cpp
 tests/relay-draft1.json
+tests/synthetic_speech.hpp
+tests/virtual-display.cpp
+tests/virtual.cpp
 tests/voice-draft1.json
 tests/voice_contract.cpp
+tests/voice_fixture.hpp
+tests/voice_samples.hpp

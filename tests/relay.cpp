@@ -62,6 +62,31 @@ static void exercise(const Json& events,bool stopFirst,bool reconnect) {
 }
 
 static void boundaries(const Json& events) {
+    for(auto blank:{" ","\r\n\t","\u00a0\u2003\u202f","\u3000\u0085","\x1c\x1f"}) {
+        try { RelayTurn invalid("test",blank); assert(false); }
+        catch(const std::invalid_argument&) {}
+    }
+    for(size_t spaces:{2047u,2048u}) {
+        try {
+            std::string message=std::string(spaces,' ')+"x";
+            RelayTurn padded("test",message);
+            padded.submitSynthetic(1);
+            assert(spaces==2047 && padded.lastRequest().at("message")==message);
+        } catch(const std::invalid_argument&) { assert(spaces==2048); }
+    }
+    {
+        RelayTurn decoded("example-01","Synthetic");
+        decoded.submitSynthetic(1);
+        auto delta=events.at(1);
+        for(auto bad:Json::array({-1,0,8193,UINT64_MAX,1.0,true,nullptr})) {
+            delta["sequence"]=bad;
+            assert(!decoded.receive(delta) && decoded.state()==TurnPhase::Streaming);
+        }
+        delta["sequence"]=1; // signed C++ int, same value as parsed JSON
+        assert(decoded.receive(delta));
+        delta["sequence"]=8192;
+        assert(!decoded.receive(delta) && decoded.state()==TurnPhase::NeedSnapshot);
+    }
     for(auto id: {std::string(),std::string(81,'a'),std::string("not/valid")}) {
         try { RelayTurn invalid(id,"hello"); assert(false); }
         catch(const std::invalid_argument&) {}

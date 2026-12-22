@@ -52,10 +52,10 @@ int main(int argc, char** argv) {
     }
     SDL_SetMainReady();
     if (SDL_Init(SDL_INIT_VIDEO) != 0) return 1;
-    vox::AudioRoutes mock;
     vox::Retry retry;
 #ifdef VOX_GREETINGS
     Greetings meter;
+    vox::AudioRoutes mock(&meter);
     if (!meter.init()) {
         std::fputs("Greeting voice unavailable\n",stderr);
         SDL_Quit();
@@ -63,6 +63,7 @@ int main(int argc, char** argv) {
     }
 #else
     vox::Meter meter;
+    vox::AudioRoutes mock;
 #endif
     auto window = SDL_CreateWindow("Vox | Space: talk  B: bedtime  O: off  L: wake  M: mute",
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 480,480,0);
@@ -117,11 +118,7 @@ int main(int argc, char** argv) {
             local.startup = 0;
             switch (e.key.keysym.sym) {
             case SDLK_0: mock.setPrivate(device,!mock.privacy); break;
-            case SDLK_9: {
-                auto out=mock.requested();
-                mock.available(device,out,!mock.online[unsigned(out)]);
-                break;
-            }
+            case SDLK_9: mock.toggleAvailability(device); break;
             case SDLK_F7: case SDLK_F8: case SDLK_F9: case SDLK_F10: case SDLK_F11:
                 if (e.key.keysym.mod & KMOD_CTRL) {
                     mock.select(device,mock.phrases[e.key.keysym.sym-SDLK_F7],
@@ -162,7 +159,7 @@ int main(int argc, char** argv) {
             case SDLK_g:
                 device.goodMorning();
 #ifdef VOX_GREETINGS
-                meter.greet(device,true);
+                meter.greet(device,mock,true);
 #endif
                 break;
             case SDLK_j: local.briefing = !local.briefing; break;
@@ -184,7 +181,7 @@ int main(int argc, char** argv) {
             case SDLK_b:
                 if (mock.display(device,vox::DisplayIntent::Bedtime)) {
 #ifdef VOX_GREETINGS
-                    meter.greet(device,false);
+                    meter.greet(device,mock,false);
 #endif
                 }
                 break;
@@ -240,8 +237,9 @@ int main(int argc, char** argv) {
         auto output=mock.producing ? mock.current : mock.resolve();
         std::snprintf(title,sizeof title,"Mock audio: %s%s%s%s | %s / %s | Next: %s / %s | %s | %s%s%s%s%s%s",
             mock.names[unsigned(output)],mock.privacy ? " (private)" : "",
-            mock.temporary ? " (once)" : "",
-            !mock.online[unsigned(mock.requested())] ? " (preferred offline)" : "",
+            mock.oneShot() ? " (once)" : "",
+            !mock.online[unsigned(mock.selected())] ? " (preferred offline)" :
+                mock.needsSelection() ? " (select speaker)" : "",
             preset.name.c_str(),preset.room.c_str(),
             bots[int(mock.nextBot)],routes[int(mock.nextRoute)],profiles[int(daily.profile)],
             device.quietOutput() ? "Quiet " : "Normal ",
