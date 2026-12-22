@@ -50,7 +50,7 @@ display=$(cat "$tmp/display")
 [[ $display =~ ^[0-9]+$ ]] || { echo 'Private Xvfb display did not start' >&2; exit 1; }
 export DISPLAY=:$display
 build/virtual-display
-build/virtual-vox & app=$!
+build/virtual-vox 2>/dev/null & app=$!
 # Bind only to this launch. Never keep using the root window if mapping
 # or initial synthesis takes longer than expected.
 w=
@@ -65,17 +65,10 @@ for i in {1..120}; do
     sleep .05
 done
 [[ -n $w ]] || { echo 'No visible Ready window for this launch' >&2; exit 1; }
-check() {
-    for i in {1..120}; do
-        if [[ $(xdotool getwindowname "$w") == "Virtual Vox | $1"* ]]; then
-            sleep .06
-            return
-        fi
-        sleep .05
-    done
+report() {
     # Only report a known synthetic status, never arbitrary window text.
-    state=unknown
-    title=$(xdotool getwindowname "$w")
+    local state=unknown title candidate stage reason
+    title=$(xdotool getwindowname "$w" 2>/dev/null || :)
     for candidate in Example Ready Stopped Muted Listening Processing Speaking Headphones Complete Wait Silent Enlarge Move; do
         if [[ $title == "Virtual Vox | $candidate | "* ]]; then state=$candidate; break; fi
     done
@@ -85,8 +78,22 @@ check() {
     for reason in 'DISPLAY STALLED' 'FOCUS LOST' 'LOCAL QUEUE STOPPED' 'OUTPUT CHANGED' 'GRANT EXPIRED' 'WINDOW CHANGED'; do
         if [[ $title == *" | $reason" ]]; then state="$state / $reason"; break; fi
     done
-    echo "Missing simulated state: $1 at line ${BASH_LINENO[0]} (last: $state)" >&2
+    echo "$walk: $1 at line $2 (last: $state)" >&2
+    if [[ $state == *'DISPLAY STALLED'* ]]; then
+        echo 'The presentation watchdog fired. Run one walkthrough at a time on an idle host.' >&2
+    fi
     exit 1
+}
+trap 'report "walkthrough check failed" "$LINENO"' ERR
+check() {
+    for i in {1..120}; do
+        if [[ $(xdotool getwindowname "$w" 2>/dev/null) == "Virtual Vox | $1"* ]]; then
+            sleep .06
+            return
+        fi
+        sleep .05
+    done
+    report "Missing simulated state: $1" "${BASH_LINENO[0]}"
 }
 key() { xdotool key --delay 55 "$@"; }
 move() { xdotool mousemove --window "$w" "$(($1*scale/80))" "$(($2*scale/80))"; }
@@ -182,6 +189,31 @@ if [[ $walk == clear ]]; then
     exit
 fi
 if [[ $walk == activation ]]; then
+    for modifier in ctrl alt Super_L; do
+        key "$modifier+Return"; check Ready
+        move 115 514
+        xdotool keydown "$modifier" mousedown 1 keyup "$modifier" mouseup 1
+        sleep .14; check Ready
+        xdotool mousedown 1 key "$modifier" mouseup 1
+        sleep .14; check Ready
+    done
+    key m; check Muted; key alt+m; check Muted
+    move 418 512; xdotool mousedown 1 key ctrl mouseup 1; sleep .14; check Muted
+    key m; check Stopped
+    key Return; check Listening; key ctrl+x; check Stopped
+    key Return; check Listening; key ctrl+m; check Muted
+    key m; check Stopped; key s; check Ready
+    move 606 375; xdotool mousedown 1 key Shift_L mouseup 1
+    sleep .16; check Ready
+    narrowed=$(pixels 414x24+434+405)
+    key shift+2; check Ready
+    [[ $(pixels 414x24+434+405) == "$narrowed" ]]
+    key 2 9 9; check Ready
+    held=$(pixels 414x24+434+405)
+    key ctrl+1; check Ready
+    move 470 375; xdotool mousedown 1 key alt mouseup 1; sleep .15
+    [[ $(pixels 414x24+434+405) == "$held" ]]
+    key 1; check Ready
     # Queue two events together, well inside the stall watchdog. The
     # changed pixels prove the first action was actually accepted.
     batch() {

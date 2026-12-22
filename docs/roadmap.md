@@ -66,8 +66,10 @@ is selected by a test result.
 - [x] Per-reply dummy bus counts distinguish stopped or completed
   playback from pre-frame refusal. Show the previous reply separately
   from the next output, and name both destinations for a one-turn choice.
-- [ ] Report the last simulated state on failed pixel checks as well
-  as title timeouts, including when a busy host missed presentation.
+- [x] Walkthrough failures report a known state and test line, including
+  watchdog interruptions. Keep real-time checks separate from builds.
+- [x] Reproduced Ctrl+Enter starting and Alt+M unmuting. Guard desktop
+  key combinations and unfinished clicks; preserve Stop and mute.
 - [ ] Make one-turn output cancellation explicit without forcing a new
   persistent choice or releasing a held destination.
 

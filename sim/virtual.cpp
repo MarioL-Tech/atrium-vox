@@ -175,14 +175,18 @@ int main(int argc,char** argv) {
         case Panel::None: break;
         }
     };
-    bool pressOnce=false,shift=false;
+    constexpr int chordMask=KMOD_CTRL|KMOD_ALT|KMOD_GUI|KMOD_MODE;
+    bool pressOnce=false,shift=false,chord=false;
+    auto quieter=[&](Panel::Control c) {
+        return c==Panel::Stop || (c==Panel::Mute && app.view().state()!=State::Muted);
+    };
     auto suspend=[&](VirtualVox::Halt reason=VirtualVox::Halt::Focus) {
         if(panel.examples && reason==VirtualVox::Halt::Display) panel.exampleStalled=true;
         presented.reset();
         startShown=clearShown=false;
         shown=panel.cursor=Panel::None;
         pressed=panel.hover=Panel::None;
-        shift=false;
+        shift=chord=false;
         if(app.active()) app.stop(reason);
     };
     uint32_t last=SDL_GetTicks();
@@ -205,17 +209,24 @@ int main(int argc,char** argv) {
             if(!focused) continue;
             // Read modifiers in event order, even if a key release is
             // already queued by the time we handle a pointer press.
-            if(e.type==SDL_KEYDOWN || e.type==SDL_KEYUP) shift=e.key.keysym.mod&KMOD_SHIFT;
+            if(e.type==SDL_KEYDOWN || e.type==SDL_KEYUP) {
+                shift=e.key.keysym.mod&KMOD_SHIFT;
+                chord=e.key.keysym.mod&chordMask;
+                // Modifiers pressed and released during a click must not
+                // turn a desktop gesture into a Start or permanent choice.
+                if(chord && !quieter(pressed)) pressed=Panel::None;
+                if(shift && pressed!=Panel::None) pressOnce=true;
+            }
             if(e.type==SDL_MOUSEMOTION) panel.hover=panel.hit(e.motion.x,e.motion.y,app);
             if((e.type==SDL_MOUSEBUTTONDOWN || e.type==SDL_MOUSEBUTTONUP) &&
                e.button.button==SDL_BUTTON_LEFT) {
                 auto control=panel.hit(e.button.x,e.button.y,app);
+                if((chord || (SDL_GetModState()&chordMask)) && !quieter(control)) control=Panel::None;
                 if(e.type==SDL_MOUSEBUTTONDOWN) {
                     if((control==Panel::Start && !startShown) ||
                        (control==Panel::Clear && !clearShown)) control=Panel::None;
                     shown=panel.cursor=Panel::None;
-                    if(!fresh() && control!=Panel::Stop &&
-                       !(control==Panel::Mute && app.view().state()!=State::Muted)) control=Panel::None;
+                    if(!fresh() && !quieter(control)) control=Panel::None;
                     pressed=control;
                     pressOnce=shift || (SDL_GetModState()&KMOD_SHIFT);
                 } else {
@@ -225,6 +236,7 @@ int main(int argc,char** argv) {
             }
             if(e.type!=SDL_KEYDOWN || e.key.repeat) continue;
             auto key=e.key.keysym.sym;
+            if(chord && key!=SDLK_x && !(key==SDLK_m && quieter(Panel::Mute))) continue;
             switch(key) {
             case SDLK_ESCAPE: running=false; break;
             case SDLK_LEFT: case SDLK_UP: case SDLK_RIGHT: case SDLK_DOWN:

@@ -70,6 +70,10 @@ examples. A held output stays held after a one-reply choice. While that
 choice is pending you can also replace it by selecting another output.
 Shift-clicking a numbered button still selects it for one reply.
 Releasing Shift before the pointer cannot make the change permanent.
+Pressing Shift during a route click also limits it to one reply.
+Ctrl, Alt and Super combinations do not start a turn, unmute or change
+the route. They can still stop or mute the simulation. These rules apply
+to input delivered to the window, not shortcuts intercepted by the OS.
 The controls are desktop-only; the round display has not changed.
 
 **Single** is still the default. Choose **Guided**, then DE or EN for a
@@ -245,6 +249,9 @@ and input after a deliberate stall are checked separately.
 
 Run `bash tests/virtual-ui.sh` and `bash tests/virtual-ui.sh --small`
 after building with Xvfb, xdotool and ImageMagick 7 installed.
+Run one walkthrough at a time. A busy host can trigger the presentation
+watchdog even on a private display. A failed pixel or title check reports
+the test line and a known state, not the contents of arbitrary titles.
 List walkthroughs without opening a display: `bash tests/virtual-ui.sh --help`.
 For the guided walkthrough use `bash tests/virtual-ui.sh guided`
 or `bash tests/virtual-ui.sh --small guided`.
