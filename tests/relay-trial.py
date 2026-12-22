@@ -249,6 +249,7 @@ def run(root):
                 if case == "stop":
                     ui.key("x")
                     ui.expect("Stopped | Offline")
+                    ui.verify("STOPPED BEFORE SUBMISSION.", "TEXT ONLY   NO REPLAY")
                     assert not ui.capture() and not history()
                     ui.key("Return", "r", "Return")
                     ui.expect("Stopped | Offline")
@@ -271,19 +272,27 @@ def run(root):
                         assert history() == [row]
                     frames.append(ui.verify(delta["text"], "STOPPED   TEXT STILL PENDING" if stopped
                                             else "STOP DOES NOT CANCEL CHAT"))
-                    ui.send(saved)
-                    app.stdin.close()
-                    final = ("Stopped" if stopped else "Complete") + " | Final | NO AUDIO"
-                    ui.expect(final)
-                    frames.append(ui.verify(saved["reply"], "STOP KEPT THE TEXT REPLY" if stopped
-                                            else "TEXT ONLY   NO REPLAY"))
+                    if sys.argv[2:] == ["--lose-final"]:
+                        # The saved projection exists but never reaches the window.
+                        app.stdin.close()
+                        final = "Unavailable | Offline"
+                        ui.expect(final)
+                        frames.append(ui.verify("NO VERIFIED REPLY. NO RETRY.", "CHAT MAY HAVE SAVED THE TURN"))
+                    else:
+                        ui.send(saved)
+                        app.stdin.close()
+                        final = ("Stopped" if stopped else "Complete") + " | Final | NO AUDIO"
+                        ui.expect(final)
+                        frames.append(ui.verify(saved["reply"], "STOP KEPT THE TEXT REPLY" if stopped
+                                                else "TEXT ONLY   NO REPLAY"))
                     ui.key("Return", "r", "1", "Return")
                     ui.expect(final)
                     assert history() == [row]
                     ui.preview(frames)
                 ui.key("Escape")
                 assert app.wait(3) == 0
-    print("PASS: early Stop zero rows, one German turn, exact draft and saved pixels, no replay")
+    outcome = "lost final cleared draft" if sys.argv[2:] == ["--lose-final"] else "exact draft and saved pixels"
+    print("PASS: early Stop zero rows, one German turn,", outcome + ", no replay")
 
 
 if __name__ == "__main__":

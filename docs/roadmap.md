@@ -166,8 +166,12 @@ is selected by a test result.
 - [x] In both trial walkthroughs the muted window refuses click and
   Enter. Unmute returns to Ready with an empty chat. A fresh pointer
   Start admits one generated German sample.
-- [ ] Show the difference between an early Stop and losing the final
-  after Relay saved a row. Do not equate missing text with no submission.
+- [x] Early Stop sends nothing. In the lost-final walkthrough Relay
+  saves one row but the window never receives the final. The draft
+  clears, delivery is unconfirmed and no retry occurs.
+- [ ] Decision needed before a manual trial: only the owner should
+  press Start in a visible test window. The private display runner
+  supplies its own input and is not an owner-operated desktop demo.
 - [x] On 560×364 the old launch margins left only 517×329. Prefer a
   550×350 client when it fits. Check exact fit, first Start, refusal
   one pixel short on either axis and fresh activation after resize.

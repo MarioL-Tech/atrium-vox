@@ -278,7 +278,8 @@ struct Panel {
                    text ? "..." : app.active() ? "PREPARING SAMPLE." :
                    app.used() ? "STOPPED BEFORE SUBMISSION." : muted ? "MUTED. UNMUTE THEN START." :
                    "START SENDS ONE SAMPLE TO A TEMPORARY TEST CHAT.",6);
-            label(454,396,pendingOnly ? "STOPPED   TEXT STILL PENDING" :
+            label(454,396,app.trialFailed() && app.used() ? "CHAT MAY HAVE SAVED THE TURN" :
+                  pendingOnly ? "STOPPED   TEXT STILL PENDING" :
                   done && app.stopped() ? "STOP KEPT THE TEXT REPLY" :
                   app.waiting() ? "STOP DOES NOT CANCEL CHAT" : "TEXT ONLY   NO REPLAY",dim);
             label(210-int(std::strlen(status))*9,450,status,epoch ? pink : mint,3);

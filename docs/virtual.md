@@ -388,6 +388,13 @@ the local turn stopped, not that Relay cancelled the chat. The final
 frame keeps the saved answer. This tests a delayed return, not
 interruption of a live model: the harness has already read the row.
 
+Use `--lose-final` instead to cut the return pipe **after** the
+disposable harness verifies the saved row. Vox cannot see that row:
+it clears the unfinished draft and shows **Chat may have saved the
+turn**. The preview ends with this warning rather than a saved reply.
+Trying Start or reconnect again does not resubmit. This differs from
+stopping during Listening, when nothing was sent.
+
 ### Standalone display checks
 
 For a terminal-only run after building, use the same dummy video path

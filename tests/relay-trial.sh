@@ -5,9 +5,9 @@ umask 077
 ulimit -c 0
 unset DISPLAY WAYLAND_SOCKET WAYLAND_DISPLAY XAUTHORITY
 cd "$(dirname "$0")/.."
-[[ $EUID != 0 && ( $# == 1 || ( $# == 2 && $2 == --stop-draft ) ) &&
+[[ $EUID != 0 && ( $# == 1 || ( $# == 2 && ( $2 == --stop-draft || $2 == --lose-final ) ) ) &&
    $1 == /* && -x "$1/target/debug/atrium-relay" ]] ||
-    { echo 'Pass the absolute path of a trusted built offline Relay checkout.' >&2; exit 2; }
+    { echo 'Usage: bash tests/relay-trial.sh /absolute/path/to/atrium-relay [--stop-draft|--lose-final]' >&2; exit 2; }
 for tool in Xvfb xdotool magick unshare setpriv ip python3; do
     command -v "$tool" >/dev/null || { echo "Missing trial tool: $tool" >&2; exit 2; }
 done
