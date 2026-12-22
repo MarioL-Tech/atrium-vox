@@ -77,10 +77,13 @@ struct Panel {
     void navigate(const VirtualVox& app,bool forward) {
         static constexpr Control order[]={Single,Guided,Silence,Examples,DE,EN,Unrelated,Thanks,Ambiguous,
             Weather,Clear,OnceLocal,OncePhones,OnceText,Local,Phones,Text,Link,UndoOnce,Start,Stop,Mute,
-            Privacy,Reconnect,Advance,Cycle,Back};
+            Privacy,Reconnect,Cycle,Advance,Back};
         static_assert(std::size(order)==None);
         navigating=true;
         if(cursor==None && app.active()) { cursor=Stop; return; }
+        // Opening the illustration offers Next. Subsequent Up/Down
+        // follow the rows: Change ending, Next, Back.
+        if(cursor==None && examples && forward) { cursor=Advance; return; }
         auto index=std::find(std::begin(order),std::end(order),cursor)-std::begin(order);
         if(index==None && forward) index=None-1;
         for(unsigned n=0;n<None;++n) {
@@ -166,11 +169,12 @@ struct Panel {
         box(0,0,880,560,0x0a0e1f);
         label(30,34,"RECOVERY EXAMPLES",mint,3);
         label(434,36,"SIMULATION   NO MIC OR SPEAKERS",dim);
+        label(30,72,"FIXED GERMAN TEXT",dim);
         label(30,108,"1   PROVISIONAL DRAFT",step==0 ? mint : dim);
         label(30,154,"2   CONNECTION LOST",step==1 ? mint : dim);
         label(30,200,"3   SAVED RESULT",step==2 ? mint : dim);
         label(30,292,"NO NEW REQUEST OR AUDIO");
-        label(30,326,"YOUR DEMO STAYS PAUSED");
+        label(30,326,"ILLUSTRATION ONLY");
         if(pausedInput) {
             label(30,370,"DISPLAY STALLED",pink);
             label(30,398,"CHOOSE A CONTROL AGAIN",white);

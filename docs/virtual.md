@@ -40,8 +40,9 @@ Interrupted, Cancelled and Failed. Use **Next** twice to see a provisional
 German draft disappear on connection loss, then the saved result for the
 same fictional request. Only Recovered has reply text. “Saved” describes
 the example, not a local save. Nothing is sent, written or played.
-The arrow keys move between the three controls; Enter selects. **Back to
-demo** (B) restores your earlier view and output choices without starting
+From **Next**, Up moves focus to **Change ending** and Down moves to
+**Back to demo**. Enter activates the outlined control. **Back to demo**
+(B) restores your earlier view and output choices without starting
 a turn. This is a fixed illustration, not a connection test.
 
 After settlement, **Clear View** (Delete) removes the displayed result,

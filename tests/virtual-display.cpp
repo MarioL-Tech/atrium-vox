@@ -36,6 +36,21 @@ static void verify(SDL_Renderer* renderer,const char* first,const char* second="
     for(size_t i=0;i<actual.size();++i) assert((actual[i]&0xffffff)==expected[i]);
 }
 
+static void checkTargets(const Panel& panel,const VirtualVox& app) {
+    // The main panel, silence examples and illustration reuse coordinates.
+    // Enabled targets must fit with room for their focus borders.
+    for(unsigned n=0;n<Panel::None;++n) if(panel.enabled(Panel::Control(n),app)) {
+        const auto& rect=Panel::buttons[n];
+        assert(rect.x>=4 && rect.y>=4 && rect.x+rect.w<=876 && rect.y+rect.h<=556);
+        assert(rect.w>=32 && rect.h>=30);
+        for(int x:{rect.x,rect.x+rect.w/2,rect.x+rect.w-1})
+            for(int y:{rect.y,rect.y+rect.h/2,rect.y+rect.h-1})
+                assert(panel.hit(x,y,app)==Panel::Control(n));
+        for(unsigned m=0;m<n;++m) if(panel.enabled(Panel::Control(m),app))
+            assert(!SDL_HasIntersection(&rect,&Panel::buttons[m]));
+    }
+}
+
 enum class Recovery { None, Disconnect, Gap, Overflow };
 static void exercise(SDL_Window* window,Panel& panel,Recovery recovery,const char* state,const char* label) {
     synthetic::Projection peer;
@@ -127,6 +142,7 @@ static void guided(SDL_Window* window,Panel& panel,bool de,bool weather=false) {
         assert(app.silence(VirtualVox::Quiet::Ambiguous,de) && app.begin(now));
         while(app.active() && now<6000) advance();
         assert(app.canCompare() && panel.enabled(Panel::Weather,app));
+        checkTargets(panel,app);
         panel.cursor=Panel::Ambiguous;
         panel.navigate(app,true);
         assert(panel.cursor==Panel::Weather);
@@ -162,6 +178,7 @@ static void guided(SDL_Window* window,Panel& panel,bool de,bool weather=false) {
     assert(app.finishedGuide() && mask(538,164,Panel::mint,300)==prior);
     if(weather) verify(panel.renderer,de ? "MORGEN WERDEN ES ACHT GRAD." : "TOMORROW WILL BE CLOUDY.");
     else verify(panel.renderer,de ? "EIN FUCHS BRACHTE IHN ZUM SEE." : "A FOX LEFT IT BY THE LAKE.");
+    checkTargets(panel,app);
     assert(panel.hit(760,225,app)==Panel::Clear && app.clearView());
     draw();
     assert(!app.text() && app.priorAnswer().empty() && !app.active());
@@ -185,6 +202,7 @@ static void navigation(Panel& panel) {
     FixturePeer peer;
     VirtualVox app(peer);
     auto visit=[&] {
+        checkTargets(panel,app);
         std::array<bool,Panel::None> visited{};
         panel.cursor=Panel::None;
         panel.navigate(app,true);
@@ -218,6 +236,13 @@ static void navigation(Panel& panel) {
     panel.examples=true;
     auto modal=visit();
     assert(modal[Panel::Back] && modal[Panel::Cycle] && !modal[Panel::Start]);
+    panel.cursor=Panel::Advance;
+    panel.navigate(app,false);
+    assert(panel.cursor==Panel::Cycle);
+    panel.navigate(app,true);
+    assert(panel.cursor==Panel::Advance);
+    panel.navigate(app,true);
+    assert(panel.cursor==Panel::Back);
     panel.examples=false;
     assert(single[Panel::Start] && !single[Panel::Stop] && !single[Panel::Link] && !single[Panel::Thanks]);
     app.mute();

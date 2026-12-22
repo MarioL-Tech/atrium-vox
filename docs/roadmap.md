@@ -89,10 +89,13 @@ is selected by a test result.
   Back preserve focus on the illustration, never on Start.
 - [x] A stalled idle view shows retry guidance while rejecting a queued
   Enter. No automatic retry or change to the presentation deadline.
-- [ ] Check that Up and Down from Next in Recovery move to the visible
-  buttons above and below it.
+- [x] Recovery opens on Next in keyboard mode. Up and Down from there
+  follow the actual rows. Checked disjoint control bounds on the main
+  panel, Silence, guided replies and the illustration.
 - [ ] Offer a sequential private walkthrough suite for the documented
   desktop checks. Stop at the first failure without retrying.
+- [ ] Check tiny desktop startup, including the refusal path before
+  the Ready screen and a fresh opt-in after enlarging the window.
 
 ## Verified host checkpoints
 

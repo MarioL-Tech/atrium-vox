@@ -188,8 +188,8 @@ if [[ $walk == recovery ]]; then
     key Return; check 'Example | Recovering'
     key Right
     key Return; check 'Example | Saved'
-    key Right Return; check 'Example | Draft | Interrupted'
-    key Left Return; check 'Example | Recovering'
+    key Up Return; check 'Example | Draft | Interrupted'
+    key Down Return; check 'Example | Recovering'
     key Return; check 'Example | Saved | Interrupted'
     key F6; sleep .15
     kill -STOP "$app"; xdotool key --delay 1 b Return; kill -CONT "$app"
@@ -409,7 +409,7 @@ if [[ $walk == navigation ]]; then
     key Right Right Right Right; check Ready
     key Return; check 'Example | Draft'
     key Return; check 'Example | Recovering'
-    key Left; check 'Example | Recovering'
+    key Down; check 'Example | Recovering'
     key Return; check Ready
     # Back restores the Recovery outline, not Start.
     key Return; check 'Example | Draft'
@@ -507,7 +507,7 @@ if [[ $walk == once ]]; then
     click 114 516; check Listening; check 'Complete | Final'
     click 114 516; check Listening; check 'Speaking | Final'
     key Escape; wait "$app"; unset app
-    echo 'PASS: pointer-only overrides, held and private text, loss and persistent return'
+    echo 'PASS: pointer overrides, keyboard undo, held and private text, loss and persistent return'
     exit
 fi
 if [[ $walk == silence ]]; then
