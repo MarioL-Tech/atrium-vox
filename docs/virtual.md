@@ -224,7 +224,9 @@ turn. An old press cannot be completed on restore. A keyboard shortcut
 also cancels an unfinished click, except for a pending Stop or a click
 that still mutes. Releasing Start after keyboard Stop cannot opt in,
 and releasing Mute after keyboard mute cannot unmute. Buffered mute can
-silence the demo but cannot unmute it. This is a simulator threshold,
+silence the demo but cannot unmute it. Wait until **Unmute** appears
+before pressing M again or beginning an Unmute click. A second press
+queued against **Mute** cannot undo it. This is a simulator threshold,
 not a hardware timing guarantee. The existing activity
 gate and endpoint feed V1 capture into an in-memory fixture. A scripted
 peer supplies the known transcript, not a local intent classifier. The

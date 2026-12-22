@@ -124,8 +124,11 @@ is selected by a test result.
 - [x] Failed sample selection now shows Unavailable or Muted and Start
   off. Both private sizes refused stale Start. A small-display retry
   retained mute and the held text route through explicit unmute.
-- [ ] Check whether a second M or pointer release in the same input
-  batch can undo mute before the muted state has appeared.
+- [x] Reproduced two separate M presses and M plus a click undoing
+  mute before a frame showed Unmute. Require a presented Unmute for
+  the inverse action and for the beginning of a pointer gesture.
+- [ ] Check that enabling Private cannot be reversed by a second
+  shortcut or click queued before the new setting is visible.
 - [x] On 560×364 the old launch margins left only 517×329. Prefer a
   550×350 client when it fits. Check exact fit, first Start, refusal
   one pixel short on either axis and fresh activation after resize.

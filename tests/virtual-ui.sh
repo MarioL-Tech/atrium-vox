@@ -295,6 +295,16 @@ if [[ $walk == activation ]]; then
         xdotool mousedown 1 key "$modifier" mouseup 1
         sleep .14; check Ready
     done
+    # Separate physical presses (not keyboard auto-repeat) can arrive
+    # before the muted state has appeared. Neither can undo that mute.
+    kill -STOP "$app"; xdotool key --delay 14 m m; kill -CONT "$app"
+    sleep .2; check Muted
+    key m; check Stopped
+    move 418 512; sleep .1
+    kill -STOP "$app"; xdotool key --delay 8 m mousedown 1; kill -CONT "$app"
+    sleep .2; check Muted
+    xdotool mouseup 1; sleep .15; check Muted
+    click 418 512; check Stopped
     key m; check Muted; key alt+m; check Muted
     move 418 512; xdotool mousedown 1 key ctrl mouseup 1; sleep .14; check Muted
     key m; check Stopped

@@ -121,7 +121,7 @@ int main(int argc,char** argv) {
     };
     auto pressed=Panel::None;
     Panel::Control shown=Panel::None;
-    bool startShown=false,clearShown=false,undoShown=false;
+    bool startShown=false,clearShown=false,undoShown=false,unmuteShown=false;
     auto supersede=[&](Panel::Control control) {
         shown=Panel::None;
         // A shortcut supersedes an unfinished click. Preserve a pending
@@ -137,7 +137,8 @@ int main(int argc,char** argv) {
         bool permitStart=startShown;
         bool permitClear=clearShown;
         bool permitUndo=undoShown;
-        startShown=clearShown=undoShown=false;
+        bool permitUnmute=unmuteShown;
+        startShown=clearShown=undoShown=unmuteShown=false;
         // Buffered input may still make things quieter, never unmute,
         // clear a held route, or grant a fresh listening epoch.
         if((!fresh() || !foreground()) && control!=Panel::Stop &&
@@ -182,7 +183,11 @@ int main(int argc,char** argv) {
                             control==Panel::Thanks ? Quiet::Thanks : Quiet::Ambiguous,de);
             break;
         case Panel::Stop: if(app.active()) app.stop(); break;
-        case Panel::Mute: app.mute(); break;
+        case Panel::Mute:
+            // Mute immediately. Its inverse needs a new, visible Unmute
+            // control, not a second key or click queued against Mute.
+            if(app.view().state()!=State::Muted || permitUnmute) app.mute();
+            break;
         case Panel::Reconnect: app.reconnect(); break;
         case Panel::Privacy: app.privacy(); break;
         case Panel::Link: app.availability(); break;
@@ -209,7 +214,7 @@ int main(int argc,char** argv) {
     auto suspend=[&](VirtualVox::Halt reason=VirtualVox::Halt::Focus) {
         if(!app.active() && reason==VirtualVox::Halt::Display) panel.pausedInput=true;
         presented.reset();
-        startShown=clearShown=undoShown=false;
+        startShown=clearShown=undoShown=unmuteShown=false;
         shown=panel.cursor=Panel::None;
         pressed=panel.hover=Panel::None;
         // A stall or resize retires the pointer gesture, not a held key.
@@ -259,6 +264,7 @@ int main(int argc,char** argv) {
                 if((chord || (SDL_GetModState()&chordMask)) && !quieter(control)) control=Panel::None;
                 if(e.type==SDL_MOUSEBUTTONDOWN) {
                     if((control==Panel::Start && !startShown) ||
+                       (control==Panel::Mute && !quieter(control) && !unmuteShown) ||
                        (control==Panel::Clear && !clearShown) ||
                        (control==Panel::UndoOnce && !undoShown)) control=Panel::None;
                     shown=panel.cursor=Panel::None;
@@ -388,6 +394,7 @@ int main(int argc,char** argv) {
             startShown=panel.enabled(Panel::Start,app);
             clearShown=panel.enabled(Panel::Clear,app);
             undoShown=panel.enabled(Panel::UndoOnce,app);
+            unmuteShown=app.view().state()==State::Muted && panel.enabled(Panel::Mute,app);
             if(epoch && !app.visible(epoch,now)) suspend(VirtualVox::Halt::Display);
         }
         if(now-last>=20) {
