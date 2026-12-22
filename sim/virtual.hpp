@@ -288,6 +288,15 @@ public:
         if(active()) stop(Halt::Route);
         return mode.selectOutput(routes.phrases[unsigned(out)],once);
     }
+    bool canUndoOnce() const {
+        return !active() && !waiting() && !routes.producing && routes.temporary;
+    }
+    bool undoOnce() {
+        if(!canUndoOnce()) return false;
+        // Do not reselect the persistent route: that could lift its hold.
+        routes.temporary=false;
+        return true;
+    }
     void privacy() {
         if(active()) stop(Halt::Route);
         mode.setPrivate(!routes.privacy);

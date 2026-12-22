@@ -101,7 +101,7 @@ int main(int argc,char** argv) {
     };
     auto pressed=Panel::None;
     Panel::Control shown=Panel::None;
-    bool startShown=false,clearShown=false;
+    bool startShown=false,clearShown=false,undoShown=false;
     auto supersede=[&](Panel::Control control) {
         shown=Panel::None;
         // A shortcut supersedes an unfinished click. Preserve a pending
@@ -116,7 +116,8 @@ int main(int argc,char** argv) {
         // of its own. Never reuse Start from an earlier event in the batch.
         bool permitStart=startShown;
         bool permitClear=clearShown;
-        startShown=clearShown=false;
+        bool permitUndo=undoShown;
+        startShown=clearShown=undoShown=false;
         // Buffered input may still make things quieter, never unmute,
         // clear a held route, or grant a fresh listening epoch.
         if((!fresh() || !foreground()) && control!=Panel::Stop &&
@@ -152,6 +153,7 @@ int main(int argc,char** argv) {
             break;
         case Panel::Weather: app.compareWeather(); break;
         case Panel::Clear: if(permitClear) app.clearView(); break;
+        case Panel::UndoOnce: if(permitUndo) app.undoOnce(); break;
         case Panel::Single: case Panel::Guided: app.scenario(control==Panel::Guided,de); break;
         case Panel::Silence: app.silence(Quiet::Unrelated,de); break;
         case Panel::Unrelated: case Panel::Thanks: case Panel::Ambiguous:
@@ -183,7 +185,7 @@ int main(int argc,char** argv) {
     auto suspend=[&](VirtualVox::Halt reason=VirtualVox::Halt::Focus) {
         if(panel.examples && reason==VirtualVox::Halt::Display) panel.exampleStalled=true;
         presented.reset();
-        startShown=clearShown=false;
+        startShown=clearShown=undoShown=false;
         shown=panel.cursor=Panel::None;
         pressed=panel.hover=Panel::None;
         shift=chord=false;
@@ -224,7 +226,8 @@ int main(int argc,char** argv) {
                 if((chord || (SDL_GetModState()&chordMask)) && !quieter(control)) control=Panel::None;
                 if(e.type==SDL_MOUSEBUTTONDOWN) {
                     if((control==Panel::Start && !startShown) ||
-                       (control==Panel::Clear && !clearShown)) control=Panel::None;
+                       (control==Panel::Clear && !clearShown) ||
+                       (control==Panel::UndoOnce && !undoShown)) control=Panel::None;
                     shown=panel.cursor=Panel::None;
                     if(!fresh() && !quieter(control)) control=Panel::None;
                     pressed=control;
@@ -349,6 +352,7 @@ int main(int argc,char** argv) {
             // that was not actually shown on this frame.
             startShown=panel.enabled(Panel::Start,app);
             clearShown=panel.enabled(Panel::Clear,app);
+            undoShown=panel.enabled(Panel::UndoOnce,app);
             if(epoch && !app.visible(epoch,now)) suspend(VirtualVox::Halt::Display);
         }
         if(now-last>=20) {

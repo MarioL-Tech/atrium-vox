@@ -31,20 +31,20 @@ struct Panel {
     enum Control { DE, EN, Local, Phones, Text, Link, Start, Stop, Mute, Privacy, Reconnect,
                    Single, Guided, Silence, Unrelated, Thanks, Ambiguous,
                    OnceLocal, OncePhones, OnceText, Weather, Clear, Examples,
-                   Advance, Cycle, Back, None };
+                   Advance, Cycle, Back, UndoOnce, None };
     bool examples=false,exampleStalled=false;
     unsigned step=0,ending=0;
     static constexpr const char* endings[]={"Recovered","Interrupted","Cancelled","Failed"};
     static constexpr SDL_Rect buttons[]={
         {702,91,62,34},{772,91,62,34},
         {434,359,78,38},{520,359,170,38},{698,359,150,38},
-        {434,439,414,34},
+        {434,439,274,34},
         {30,492,206,46},{244,492,106,46},{358,492,124,46},{490,492,176,46},{674,492,174,46},
         {30,19,108,38},{146,19,120,38},{274,19,130,38},
         {442,210,136,36},{586,210,108,36},{702,210,138,36},
         {434,320,104,33},{544,320,184,33},{734,320,114,33},
         {642,250,198,30},{700,210,140,32},{412,19,144,38},
-        {434,402,414,48},{434,335,414,48},{434,490,414,48}
+        {434,402,414,48},{434,335,414,48},{434,490,414,48},{716,439,132,34}
     };
     Control hit(int x,int y,const VirtualVox& app) const {
         SDL_Point p{x,y};
@@ -66,6 +66,7 @@ struct Panel {
             return ready && app.silenceCase()!=Quiet::Off;
         case Weather: return app.canCompare();
         case Clear: return app.canClear();
+        case UndoOnce: return app.canUndoOnce();
         case Start: return ready && app.view().state()!=State::Muted && !app.finishedGuide();
         case Stop: return app.active();
         case Link: return app.audio().selected()==Out::Headphones;
@@ -75,7 +76,7 @@ struct Panel {
     }
     void navigate(const VirtualVox& app,bool forward) {
         static constexpr Control order[]={Single,Guided,Silence,DE,EN,Unrelated,Thanks,Ambiguous,Weather,Clear,
-            Examples,OnceLocal,OncePhones,OnceText,Local,Phones,Text,Link,Start,Stop,Mute,Privacy,Reconnect,
+            Examples,OnceLocal,OncePhones,OnceText,Local,Phones,Text,Link,UndoOnce,Start,Stop,Mute,Privacy,Reconnect,
             Advance,Cycle,Back};
         static_assert(std::size(order)==None);
         navigating=true;
@@ -305,8 +306,9 @@ struct Panel {
             if(peak) box(434,414,std::min(414,peak/32+1),6,mint);
         } else if(receipt) label(434,410,std::string("NEXT OUTPUT: ")+AudioRoutes::names[unsigned(target)],dim);
         else label(434,410,"CHOOSE OUTPUT THEN START",dim);
-        button(Link,online ? "9  SIMULATE HEADPHONE LOSS" : "9  RESTORE HEADPHONE LINK",
+        button(Link,online ? "9  DROP HEADPHONES" : "9  RESTORE HEADPHONES",
                false,routes.selected()==Out::Headphones);
+        button(UndoOnce,"UNDO ONCE",false,app.canUndoOnce());
         if(*detail) {
             label(210-int(std::strlen(detail))*6,447,detail,pink);
             label(210-6*7,467,"STOPPED",dim);

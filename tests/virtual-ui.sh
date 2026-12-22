@@ -210,6 +210,12 @@ if [[ $walk == activation ]]; then
     [[ $(pixels 414x24+434+405) == "$narrowed" ]]
     key 2 9 9; check Ready
     held=$(pixels 414x24+434+405)
+    key shift+1; check Ready
+    move 782 455; xdotool mousedown 1; sleep .1; key shift+3
+    xdotool mouseup 1; sleep .14
+    [[ $(pixels 414x24+434+405) != "$held" ]]
+    click 782 455
+    [[ $(pixels 414x24+434+405) == "$held" ]]
     key ctrl+1; check Ready
     move 470 375; xdotool mousedown 1 key alt mouseup 1; sleep .15
     [[ $(pixels 414x24+434+405) == "$held" ]]
@@ -367,6 +373,18 @@ fi
 if [[ $walk == once ]]; then
     hint() { pixels 340x20+434+407; }
     receipt() { pixels 238x21+451+221; }
+    key shift+3; check Ready
+    keyboardOnce=$(hint)
+    key Left Left Left Left Left; check Ready
+    key Return; check Ready
+    [[ $(hint) != "$keyboardOnce" ]]
+    key F6; check Ready
+    move 782 455
+    kill -STOP "$app"; xdotool key --delay 1 shift+3 mousedown 1; kill -CONT "$app"
+    sleep .18; xdotool mouseup 1; sleep .16
+    [[ $(hint) == "$keyboardOnce" ]]
+    click 782 455
+    [[ $(hint) != "$keyboardOnce" ]]
     click 481 335; localOnce=$(hint)
     click 631 335; phoneOnce=$(hint)
     click 785 335; textOnce=$(hint)
@@ -382,6 +400,10 @@ if [[ $walk == once ]]; then
     [[ $(receipt) == "$settled" && $(hint) != "$next" ]]
     click 620 455; click 620 455
     held=$(hint)
+    click 481 335; click 782 455
+    [[ $(hint) == "$held" ]]
+    click 114 516; check Listening; check 'Complete | Final | NO AUDIO'
+    [[ $(hint) == "$held" ]]
     click 481 335
     temporary=$(hint)
     [[ $temporary != "$held" ]]

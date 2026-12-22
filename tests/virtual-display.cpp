@@ -200,6 +200,9 @@ static void navigation(Panel& panel) {
     };
     assert(app.scenario(false,true));
     auto single=visit();
+    assert(!single[Panel::UndoOnce] && app.select(VirtualVox::Out::Text,true));
+    assert(visit()[Panel::UndoOnce] && panel.hit(782,455,app)==Panel::UndoOnce);
+    assert(app.undoOnce() && panel.hit(782,455,app)==Panel::None);
     panel.examples=true;
     auto modal=visit();
     assert(modal[Panel::Back] && modal[Panel::Cycle] && !modal[Panel::Start]);
@@ -216,6 +219,7 @@ static void navigation(Panel& panel) {
     assert(app.begin(0));
     auto live=visit();
     assert(live[Panel::Stop] && !live[Panel::Start] && !live[Panel::Thanks] && !live[Panel::Guided]);
+    assert(!live[Panel::UndoOnce]);
     app.stop();
     panel.navigating=false;
     panel.cursor=Panel::None;

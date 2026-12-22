@@ -70,8 +70,12 @@ is selected by a test result.
   watchdog interruptions. Keep real-time checks separate from builds.
 - [x] Reproduced Ctrl+Enter starting and Alt+M unmuting. Guard desktop
   key combinations and unfinished clicks; preserve Stop and mute.
-- [ ] Make one-turn output cancellation explicit without forcing a new
-  persistent choice or releasing a held destination.
+- [x] Undo once discards an unused temporary route without lifting a
+  persistent hold or changing privacy. No active turn can be redirected.
+- [ ] Check the desktop's pending state when reconnecting with a
+  one-shot choice before submission and after the draft appears.
+- [ ] Make the difference between selecting a silent reply and stopping
+  playback clear before the next opt-in.
 
 ## Verified host checkpoints
 

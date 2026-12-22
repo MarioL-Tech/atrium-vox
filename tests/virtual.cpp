@@ -514,6 +514,43 @@ static void samePhrase() {
     std::puts("PASS: identical synthetic phrase, no topic vs scripted weather, distinct grants and IDs");
 }
 
+static void cancelOverride() {
+    for(bool held:{false,true}) for(bool privateReply:{false,true}) {
+        Run run;
+        auto& app=run.app;
+        if(privateReply) app.privacy();
+        if(held) {
+            assert(app.select(Out::Headphones));
+            app.availability();
+            app.availability();
+        }
+        auto original=app.audio().resolve();
+        assert(!app.undoOnce());
+        for(auto choice:{Out::Vox,Out::Headphones,Out::Text}) {
+            assert(app.select(choice,true));
+            run.begin();
+            assert(!app.undoOnce() && app.active());
+            app.stop();
+            app.mute();
+            assert(app.undoOnce() && !app.undoOnce() && !app.begin(run.now));
+            assert(!app.audio().oneShot() && app.audio().needsSelection()==held);
+            assert(app.audio().resolve()==original && app.audio().privacy==privateReply);
+            app.mute();
+        }
+        assert(!app.audio().submissions && !app.epoch());
+        assert(app.select(Out::Headphones,true));
+        run.preview();
+        assert(!app.undoOnce());
+        run.signal(true);
+        assert(!app.undoOnce() && app.remotePlaying());
+        run.finish();
+        assert(!app.canUndoOnce() && app.audio().resolve()==original);
+        run.preview();
+        run.finish();
+        assert(!app.replyBlocks(true) && bool(app.replyBlocks())==(original==Out::Vox));
+    }
+}
+
 static void replySinks() {
     for(bool remote:{false,true}) for(bool interrupt:{false,true}) {
         Run run;
@@ -661,6 +698,7 @@ int main(int argc,char** argv) {
     samePhrase();
     clearSettled();
     replySinks();
+    cancelOverride();
     brokenPreview();
     firstBlock();
     playbackClock();

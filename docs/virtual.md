@@ -68,6 +68,10 @@ reply uses the Vox dummy sink, then returns to text if nothing changes.
 The override stays pending through language or script changes and silent
 examples. A held output stays held after a one-reply choice. While that
 choice is pending you can also replace it by selecting another output.
+To discard the pending choice without changing your preference, choose
+**Undo once** while idle. The previous preference takes effect subject to
+privacy and any existing hold. This does not start a turn. After submission
+the choice is already consumed; use Stop to interrupt playback instead.
 Shift-clicking a numbered button still selects it for one reply.
 Releasing Shift before the pointer cannot make the change permanent.
 Pressing Shift during a route click also limits it to one reply.
@@ -256,7 +260,8 @@ List walkthroughs without opening a display: `bash tests/virtual-ui.sh --help`.
 For the guided walkthrough use `bash tests/virtual-ui.sh guided`
 or `bash tests/virtual-ui.sh --small guided`.
 Replace `guided` with `silence` to exercise all six silent examples.
-Use `once` instead for the pointer-only temporary routing walkthrough.
+Use `once` instead for pointer routing, keyboard undo and pending
+click checks.
 Use `navigation` for keyboard focus, activation and cancellation checks.
 Use `context` for the ambiguous phrase and weather comparison.
 Use `resize` for window size, pending gestures and letterbox margins.
