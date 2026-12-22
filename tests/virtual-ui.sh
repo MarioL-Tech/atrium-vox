@@ -95,7 +95,7 @@ report() {
     # Only report a known synthetic status, never arbitrary window text.
     local state=unknown title candidate stage reason
     title=$(xdotool getwindowname "$w" 2>/dev/null || :)
-    for candidate in Example Ready Stopped Muted Listening Processing Speaking Headphones Complete Wait Silent; do
+    for candidate in Example Ready Unavailable Stopped Muted Listening Processing Speaking Headphones Complete Wait Silent; do
         if [[ $title == "Virtual Vox | $candidate | "* ]]; then state=$candidate; break; fi
     done
     case $title in

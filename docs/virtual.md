@@ -24,8 +24,10 @@ Use `./build/virtual-vox --help` or `-h` for a display-free guide to
 sample modes, keyboard controls, output choices and reconnect.
 If the initial sample cannot be generated, check eSpeak NG and
 libsamplerate. If **Sample failed** appears while choosing a demo, the
-previous view stays visible but Start is disabled. Choose a sample again
-and wait for it to appear before starting. **Reply audio failed** means
+previous view stays visible. **Unavailable** (or **Muted**) and **Start
+off** mean the old question cannot run. Choose Single, Guided or Silence
+again and wait for it to appear before starting. A successful selection
+does not unmute the demo or restore a held speaker. **Reply audio failed** means
 the final text is still available but no reply reached either dummy sink.
 There is no automatic retry.
 

@@ -279,6 +279,17 @@ int main() try {
     {
         FixturePeer peer;
         VirtualVox app(peer);
+        // No usable question: the old preview cannot grant a turn.
+        assert(panel.draw(window,app,peer,0));
+        assert(panel.lastTitle=="Virtual Vox | Unavailable | Offline | SAMPLE FAILED");
+        verify(renderer,"SAMPLE FAILED. START IS OFF.");
+        assert(!panel.enabled(Panel::Start,app) && panel.hit(115,515,app)==Panel::None);
+        app.mute();
+        assert(panel.draw(window,app,peer,0));
+        assert(panel.lastTitle=="Virtual Vox | Muted | Offline | SAMPLE FAILED");
+        assert(app.scenario(false,true) && !panel.enabled(Panel::Start,app));
+        app.mute();
+        assert(panel.enabled(Panel::Start,app) && !app.active());
         panel.navigating=true;
         panel.cursor=panel.hover=Panel::Single;
         assert(panel.draw(window,app,peer,0));

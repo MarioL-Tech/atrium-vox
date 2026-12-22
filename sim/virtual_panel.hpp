@@ -207,7 +207,8 @@ struct Panel {
             const auto& terminal=text->finalSnapshot().at("state");
             outcome=terminal=="cancelled" ? "Cancelled" : terminal=="interrupted" ? "Interrupted" : "Failed";
         }
-        const char* status=state==State::Muted ? "Muted" : epoch ? "Listening" :
+        bool missing=app.needsSample();
+        const char* status=state==State::Muted ? "Muted" : missing ? "Unavailable" : epoch ? "Listening" :
             state==State::Settling ? "Wait" : app.remotePlaying() ? "Headphones" :
             state==State::Speaking ? "Speaking" : app.active() ? "Processing" :
             outcome ? outcome : app.stopped() ? "Stopped" : app.stayedSilent() ? "Silent" :
@@ -224,7 +225,7 @@ struct Panel {
         const char* detail=std::string_view(status)=="Stopped" ? haltReason(app.halt()) : "";
         if(*detail) title+=std::string(" | ")+detail;
         if(receipt) title+=std::string(" | ")+receipt;
-        if(app.needsSample()) title+=" | SAMPLE FAILED";
+        if(missing) title+=" | SAMPLE FAILED";
         if(pausedInput) title+=" | DISPLAY STALLED";
         if(title!=lastTitle) {
             SDL_SetWindowTitle(window,title.c_str());
@@ -268,7 +269,7 @@ struct Panel {
                   "NO ANSWER NEEDED" : "NO PRIOR TOPIC",dim);
             if(app.canCompare()) button(Weather,"W TRY WEATHER");
             bool retryComparison=quiet==Quiet::Ambiguous && app.stayedSilent() && !app.canCompare();
-            label(454,284,muted ? "MUTED. START IS OFF." :
+            label(454,284,missing ? "SAMPLE FAILED. START IS OFF." : muted ? "MUTED. START IS OFF." :
                   retryComparison ? "START AGAIN TO TRY WEATHER" :
                   app.stayedSilent() ? "0 SUBMITS   0 REPLIES PLAYED" :
                   app.active() ? "RUNNING SCRIPT" : app.stopped() ? "NO DECISION. START TO RETRY." :
@@ -280,7 +281,7 @@ struct Panel {
                   outcome ? "ACTUARIUS   STATUS" : "ACTUARIUS   FINAL",app.waiting() || outcome ? pink : mint);
             if(outcome) answer(outcome);
             else if(!text && !app.active()) {
-                if(app.needsSample()) answer("SAMPLE FAILED. START IS OFF.");
+                if(missing) answer("SAMPLE FAILED. START IS OFF.");
                 else if(muted) answer("MUTED. START IS OFF.");
                 else if(routes.resolve()==Out::Text) answer("START RUNS ONE SAMPLE. THE REPLY IS TEXT ONLY.");
                 else answer("START RUNS ONE SAMPLE.");
@@ -312,6 +313,7 @@ struct Panel {
             "TEXT HELD   SELECT OUTPUT AGAIN" : "TEXT HELD   HEADPHONES OFFLINE",pink);
         else if(routes.privacy && target==Out::Text)
             label(434,410,"PRIVATE   HEADPHONES OR TEXT",pink);
+        else if(missing) label(434,410,"CHOOSE A SAMPLE AGAIN",pink);
         else if(muted) label(434,410,"UNMUTE THEN START ONE TURN",pink);
         else if(app.active()) {
             auto peak=app.sink(app.remotePlaying()).peak;
@@ -325,10 +327,10 @@ struct Panel {
         if(*detail) {
             label(210-int(std::strlen(detail))*6,447,detail,pink);
             label(210-6*7,467,"STOPPED",dim);
-        } else label(210-int(std::strlen(status))*9,450,status,epoch ? pink : mint,3);
+        } else label(210-int(std::strlen(status))*9,450,status,epoch || missing ? pink : mint,3);
         bool start=enabled(Start,app);
         bool retryFollow=!app.active() && !text && !app.priorAnswer().empty();
-        button(Start,app.finishedGuide() ? "USE CLEAR VIEW" : retryFollow ? "RETRY FOLLOW UP" :
+        button(Start,missing ? "START OFF" : app.finishedGuide() ? "USE CLEAR VIEW" : retryFollow ? "RETRY FOLLOW UP" :
                app.followReady() ? "START FOLLOW UP" : "START ONE TURN",start,start);
         button(Stop,"X STOP",app.active(),app.active(),pink);
         button(Mute,muted ? "M UNMUTE" : "M MUTE",muted,true,pink);
@@ -338,7 +340,7 @@ struct Panel {
             return c==Local || c==Phones || c==Text || c==Privacy ||
                    c==OnceLocal || c==OncePhones || c==OnceText;
         };
-        if(app.needsSample()) label(30,544,"SAMPLE FAILED   SELECT SINGLE GUIDED OR SILENCE AGAIN",pink);
+        if(missing) label(30,544,"SAMPLE FAILED   SELECT SINGLE GUIDED OR SILENCE AGAIN",pink);
         else if(pausedInput) label(30,544,"DISPLAY STALLED   CHOOSE A CONTROL AGAIN",pink);
         else if(app.active() && (outputControl(hover) || (navigating && outputControl(cursor))))
             label(30,544,demo ? "CHANGING OUTPUT STOPS THIS EXAMPLE   NO CHAT IS SUBMITTED" :
