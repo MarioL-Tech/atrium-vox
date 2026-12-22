@@ -147,7 +147,7 @@ instead. Neither switch listens automatically.
 
 | Keyboard alternative | Action |
 | --- | --- |
-| Enter | Normally opt into **one** simulated turn. With keyboard navigation on, activate only the outlined control. |
+| Enter or keypad Enter | Normally opt into **one** simulated turn. With keyboard navigation on, activate only the outlined control. |
 | Right / Down, Left / Up | Browse enabled buttons forward or backward in reading order. Moving never starts a turn. |
 | F6 | Toggle keyboard navigation. Leave it to restore direct Enter. |
 | B | Open or close Recovery while idle. Direct Enter advances the illustration, not a turn. |

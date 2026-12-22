@@ -271,7 +271,7 @@ int main(int argc,char** argv) {
                     else startShown=false; // no queued Enter fallback to Start
                 }
                 break;
-            case SDLK_RETURN:
+            case SDLK_RETURN: case SDLK_KP_ENTER:
                 if(!panel.navigating) action(panel.examples ? Panel::Advance : Panel::Start,false);
                 else if(shown==panel.cursor && panel.enabled(shown,app)) {
                     action(shown,shift);

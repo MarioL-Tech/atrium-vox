@@ -101,8 +101,11 @@ is selected by a test result.
   each allowed a queued Start and route change before cleanup. All
   three now end the input batch immediately. No synthetic frame was
   presented for the late activation even before the fix.
-- [ ] Check keypad Enter as an alternative to Return, including the
-  same presented-control, mute, modifier and Recovery restrictions.
+- [x] Keypad Enter now shares Return handling. Both private sizes
+  passed Start, Stop, Recovery and refusal on Ctrl, mute, unpresented
+  selection and focus loss.
+- [ ] Include the sample modes, dummy outputs and reconnect boundaries
+  in display-free help for the standalone executable.
 - [x] On 560×364 the old launch margins left only 517×329. Prefer a
   550×350 client when it fits. Check exact fit, first Start, refusal
   one pixel short on either axis and fresh activation after resize.

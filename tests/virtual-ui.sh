@@ -469,9 +469,17 @@ fi
 if [[ $walk == navigation ]]; then
     root=$(xdotool search --maxdepth 0 --name '.*' | head -1)
     startbox() { pixels 212x52+27+489; }
+    key ctrl+KP_Enter; check Ready
+    key m; check Muted; key KP_Enter; check Muted
+    key m; check Stopped; key s; check Ready
+    # A keypad press must not opt in to an unseen script.
+    kill -STOP "$app"; xdotool key --delay 1 g KP_Enter; kill -CONT "$app"
+    sleep .2; check Ready
+    key KP_Enter; check Listening; key x; check Stopped
+    key s; check Ready
     key Right Right Right Right; check Ready
-    key Return; check 'Example | Draft'
-    key Return; check 'Example | Recovering'
+    key KP_Enter; check 'Example | Draft'
+    key KP_Enter; check 'Example | Recovering'
     key Down; check 'Example | Recovering'
     key Return; check Ready
     # Back restores the Recovery outline, not Start.
@@ -488,13 +496,13 @@ if [[ $walk == navigation ]]; then
     key Right; check Ready; [[ $(startbox) != "$idle" ]]
     xdotool windowfocus "$root"; sleep .15
     xdotool windowfocus "$w"; sleep .18
-    key Return; check Ready
+    key KP_Enter; check Ready
     [[ $(startbox) == "$idle" ]]
     key Left Left Left Left; check Ready
     [[ $(startbox) != "$idle" ]]
     key Return; check Listening
     key Return; check Listening
-    key Down; sleep .1; key Return; check 'Stopped | Offline'
+    key Down; sleep .1; key KP_Enter; check 'Stopped | Offline'
     key Return; check Stopped
     # After an invalidated focus, Enter never defaults to Start.
     key Left Left Left Left; sleep .12
