@@ -165,6 +165,20 @@ simulated hardware. On an 800×480 virtual desktop it occupies 704×448.
 The host draws the complete panel before scaling, so neighboring letter
 strokes stay connected. SDL maps pointer events to the original controls.
 
+The window is resizable. Resize or change the display index and Vox
+interrupts an active turn, clears unfinished clicks and requires a fresh
+Start. Pending text may still finish. Below 550×350, enlarge the window
+to restore the controls. Blank margins around the panel are not buttons.
+Private X11 tests used actual window resizes; the display-switch check
+used injected display indexes and usable bounds, not physical monitors.
+
+On X11 the face and its status must fit inside the reported display
+bounds. Moving them off screen stops the simulation even when keyboard
+focus stays on the window. Move the panel back and start again. This
+cannot detect another window covering it. The bounds check is X11-only:
+other compositors may not expose global window coordinates. Neither a
+visible window nor keyboard focus proves physical display scanout.
+
 The simulator requests a software window framebuffer, waits up to 40 ms
 between idle frames and wakes for input. Active turns retain 20 ms audio
 steps. Hidden windows skip rendering entirely; pending text can still
@@ -192,6 +206,7 @@ Replace `guided` with `silence` to exercise all six silent examples.
 Use `once` instead for the pointer-only temporary routing walkthrough.
 Use `navigation` for keyboard focus, activation and cancellation checks.
 Use `context` for the ambiguous phrase and weather comparison.
+Use `resize` for window size, pending gestures and letterbox margins.
 Each creates a separate display and compares
 synthetic pixel regions in memory. It does not inspect your desktop.
 The separate display test uses a fixed fictional T1 projection with a

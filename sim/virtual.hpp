@@ -64,7 +64,7 @@ struct DesktopRoutes final : AudioRoutes {
 class VirtualVox {
 public:
     enum class Quiet { Off, Unrelated, Thanks, Ambiguous };
-    enum class Halt { None, Stop, Focus, Display, Queue, Expired, Route, Reconnect, Mute };
+    enum class Halt { None, Stop, Focus, Display, Geometry, Queue, Expired, Route, Reconnect, Mute };
     static constexpr uint32_t presentationMs=120;
 private:
     using Result=VoiceDraft::Result;

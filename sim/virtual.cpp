@@ -16,21 +16,48 @@ int main() {
     if(SDL_Init(SDL_INIT_VIDEO)!=0) return 1;
     // Keep the 11:7 panel inside small usable desktops. SDL applies the
     // same logical transform to the pointer and the software renderer.
-    SDL_Rect desktop{};
-    int unit=80;
-    if(SDL_GetDisplayUsableBounds(0,&desktop)==0)
-        unit=std::max(1,std::min({unit,(desktop.w-16)/11,(desktop.h-32)/7}));
-    auto window=SDL_CreateWindow("Virtual Vox",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,11*unit,7*unit,0);
+    auto fit=[](int display) {
+        SDL_Rect desktop{};
+        if(SDL_GetDisplayUsableBounds(display,&desktop)!=0) return 80;
+        return std::max(1,std::min({80,(desktop.w-16)/11,(desktop.h-32)/7}));
+    };
+    int unit=fit(0);
+    auto window=SDL_CreateWindow("Virtual Vox",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,
+                                 11*unit,7*unit,SDL_WINDOW_RESIZABLE);
     auto renderer=window ? SDL_CreateRenderer(window,-1,SDL_RENDERER_SOFTWARE) : nullptr;
     auto texture=renderer ? SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGB565,SDL_TEXTUREACCESS_STREAMING,240,240) : nullptr;
     if(!texture || SDL_RenderSetLogicalSize(renderer,880,560)!=0) { SDL_Quit(); return 1; }
     // At fractional scales, scaling each 2-pixel glyph cell independently
     // leaves gaps. Compose at native size, then filter the finished panel.
     SDL_Texture* canvas=nullptr;
-    if(unit<80) {
-        canvas=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_TARGET,880,560);
-        if(!canvas || SDL_SetTextureScaleMode(canvas,SDL_ScaleModeLinear)!=0) { SDL_Quit(); return 1; }
-    }
+    struct Layout { int width,height,display; bool faceVisible; };
+    // X11 reports global window coordinates. Do not invent coordinates
+    // on compositors that keep placement private. This is not occlusion
+    // detection; focus and presentation checks still apply separately.
+    bool positioned=SDL_strcmp(SDL_GetCurrentVideoDriver(),"x11")==0;
+    auto layout=[&] {
+        Layout result{0,0,SDL_GetWindowDisplayIndex(window),!positioned};
+        SDL_GetWindowSize(window,&result.width,&result.height);
+        SDL_Rect bounds{};
+        if(positioned && result.display>=0 && !SDL_GetDisplayBounds(result.display,&bounds)) {
+            int x=0,y=0;
+            SDL_GetWindowPosition(window,&x,&y);
+            // Same centered logical viewport as SDL. Include the status
+            // under the face, plus a small margin for pixel rounding.
+            double scale=std::min(result.width/880.,result.height/560.);
+            double left=double(x)-bounds.x+(result.width-880*scale)/2;
+            double top=double(y)-bounds.y+(result.height-560*scale)/2;
+            result.faceVisible=left+25*scale>=2 && top+74*scale>=2 &&
+                left+395*scale<=bounds.w-2 && top+481*scale<=bounds.h-2;
+        }
+        return result;
+    };
+    auto surface=layout();
+    auto changed=[&] {
+        auto current=layout();
+        return surface.width!=current.width || surface.height!=current.height ||
+               surface.display!=current.display || surface.faceVisible!=current.faceVisible;
+    };
     synthetic::init();
     Panel panel{renderer,texture};
     FixturePeer peer;
@@ -48,7 +75,8 @@ int main() {
     using Clock=std::chrono::steady_clock;
     std::optional<Clock::time_point> presented;
     auto fresh=[&] {
-        return presented && Clock::now()-*presented<std::chrono::milliseconds(VirtualVox::presentationMs);
+        return presented && !changed() &&
+               Clock::now()-*presented<std::chrono::milliseconds(VirtualVox::presentationMs);
     };
     auto pressed=Panel::None;
     Panel::Control shown=Panel::None;
@@ -115,7 +143,8 @@ int main() {
     };
     uint32_t last=SDL_GetTicks();
     while(running) {
-        if(presented && !fresh()) suspend(VirtualVox::Halt::Display);
+        if(changed()) suspend(VirtualVox::Halt::Geometry);
+        else if(presented && !fresh()) suspend(VirtualVox::Halt::Display);
         SDL_Event e;
         while(SDL_PollEvent(&e)) {
             if(e.type==SDL_QUIT) running=false;
@@ -125,6 +154,8 @@ int main() {
                     focused=false;
                     suspend();
                 } else if(e.window.event==SDL_WINDOWEVENT_FOCUS_GAINED) focused=true;
+                else if(e.window.event==SDL_WINDOWEVENT_SIZE_CHANGED ||
+                        e.window.event==SDL_WINDOWEVENT_RESIZED) suspend(VirtualVox::Halt::Geometry);
                 else if(e.window.event==SDL_WINDOWEVENT_LEAVE) pressed=panel.hover=Panel::None;
             }
             if(!focused) continue;
@@ -201,11 +232,43 @@ int main() {
             SDL_WaitEventTimeout(nullptr,app.waiting() ? 20 : 500);
             continue;
         }
+        if(changed()) {
+            suspend(VirtualVox::Halt::Geometry);
+            auto prior=surface;
+            surface=layout();
+            if(surface.display>=0 && prior.display!=surface.display) {
+                int limit=fit(surface.display);
+                if(surface.width>11*limit || surface.height>7*limit)
+                    SDL_SetWindowSize(window,11*limit,7*limit);
+            }
+        }
+        if(surface.width<550 || surface.height<350 || !surface.faceVisible) {
+            suspend(VirtualVox::Halt::Geometry);
+            if(app.waiting()) app.tick(SDL_GetTicks());
+            panel.lastTitle.clear();
+            SDL_SetWindowTitle(window,surface.faceVisible ? "Virtual Vox | Enlarge window" :
+                               "Virtual Vox | Move face on screen");
+            SDL_SetRenderDrawColor(renderer,10,14,31,255);
+            SDL_RenderClear(renderer);
+            panel.label(188,260,surface.faceVisible ? "ENLARGE WINDOW" : "MOVE ON SCREEN",Panel::white,6);
+            SDL_RenderPresent(renderer);
+            SDL_WaitEventTimeout(nullptr,100);
+            continue;
+        }
         // A newly enabled epoch must be presented before its first sample.
         auto epoch=app.epoch();
-        if((canvas && SDL_SetRenderTarget(renderer,canvas)!=0) ||
+        bool scale=surface.width!=880 || surface.height!=560;
+        if(scale && !canvas) {
+            canvas=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_TARGET,880,560);
+            if(!canvas || SDL_SetTextureScaleMode(canvas,SDL_ScaleModeLinear)!=0) {
+                app.stop();
+                return 1;
+            }
+        }
+        SDL_SetRenderDrawColor(renderer,10,14,31,255);
+        if((scale && (SDL_RenderClear(renderer)!=0 || SDL_SetRenderTarget(renderer,canvas)!=0)) ||
            !panel.draw(window,app,peer,SDL_GetTicks()) ||
-           (canvas && (SDL_SetRenderTarget(renderer,nullptr)!=0 ||
+           (scale && (SDL_SetRenderTarget(renderer,nullptr)!=0 ||
                        SDL_RenderCopy(renderer,canvas,nullptr,nullptr)!=0))) {
             app.stop();
             return 1;
@@ -215,7 +278,8 @@ int main() {
         auto now=SDL_GetTicks();
         // Never credit a late presentation to the preceding activation.
         // Drain buffered presses against an invalid frame first.
-        if(!focused || !foreground()) suspend();
+        if(changed()) suspend(VirtualVox::Halt::Geometry);
+        else if(!focused || !foreground()) suspend();
         else if(presented && !fresh()) suspend(VirtualVox::Halt::Display);
         else {
             presented=Clock::now();

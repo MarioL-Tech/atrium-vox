@@ -12,6 +12,7 @@ struct Panel {
         switch(halt) {
         case Halt::Focus: return "FOCUS LOST";
         case Halt::Display: return "DISPLAY STALLED";
+        case Halt::Geometry: return "WINDOW CHANGED";
         case Halt::Queue: return "LOCAL QUEUE STOPPED";
         case Halt::Expired: return "GRANT EXPIRED";
         case Halt::Route: return "OUTPUT CHANGED";

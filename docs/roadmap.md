@@ -32,8 +32,16 @@ is selected by a test result.
 - [x] Contrast the same generated ambiguous phrase with and without a
   prepared weather topic. Identical source and gated capture payloads,
   distinct opt-ins and IDs. Scripted decisions only.
-- [ ] Check the desktop layout when moving a running window between
-  usable display sizes without transferring activation.
+- [x] Resize and simulated display changes interrupt activation. Tested
+  private X11 resizing, blank margins, undersized refusal and recovery.
+  Display-index transitions used synthetic bounds, not real monitors.
+- [x] Reproduced listening with only 56 pixels of the focused window
+  still on screen. X11 now checks face and status bounds independently
+  of focus. Occlusion and other compositors remain unverified.
+- [ ] Check motion and readability of the new controls at the smallest
+  supported desktop size and the exact size refusal boundary.
+- [ ] Keep the test walkthroughs easy to discover and run without
+  opening a real desktop, including clear missing-tool diagnostics.
 
 ## Verified host checkpoints
 

@@ -54,10 +54,10 @@ check() {
     # Only report a known synthetic status, never arbitrary window text.
     state=unknown
     title=$(xdotool getwindowname "$w")
-    for candidate in Ready Stopped Muted Listening Processing Speaking Headphones Complete Wait Silent; do
+    for candidate in Ready Stopped Muted Listening Processing Speaking Headphones Complete Wait Silent Enlarge Move; do
         if [[ $title == "Virtual Vox | $candidate | "* ]]; then state=$candidate; break; fi
     done
-    for reason in 'DISPLAY STALLED' 'FOCUS LOST' 'LOCAL QUEUE STOPPED' 'OUTPUT CHANGED' 'GRANT EXPIRED'; do
+    for reason in 'DISPLAY STALLED' 'FOCUS LOST' 'LOCAL QUEUE STOPPED' 'OUTPUT CHANGED' 'GRANT EXPIRED' 'WINDOW CHANGED'; do
         if [[ $title == *" | $reason" ]]; then state="$state / $reason"; break; fi
     done
     echo "Missing simulated state: $1 at line ${BASH_LINENO[0]} (last: $state)" >&2
@@ -80,6 +80,36 @@ xdotool getwindowgeometry --shell "$w" | awk -F= -v s="$scale" -v display="$scre
         g["X"]>=0 && g["Y"]>=0 && g["X"]+11*s<=d[1] && g["Y"]+7*s<=d[2])}'
 xdotool windowfocus "$w"
 click() { move "$1" "$2"; xdotool click 1; sleep .08; }
+if [[ ${2:-} == resize ]]; then
+    resize() { xdotool windowsize --sync "$w" "$1" "$2"; sleep .18; }
+    key Return; check Listening
+    xdotool windowmove "$w" "$(("${screen%x*}"-56))" 16
+    check 'Move face on screen'
+    key Return; check 'Move face on screen'
+    xdotool windowmove "$w" 14 12
+    check 'Stopped | Offline | WINDOW CHANGED'
+    sleep .16; check 'Stopped | Offline'
+    key Return; check Listening
+    resize 660 420; scale=60; check 'Stopped | Offline | WINDOW CHANGED'
+    move 115 514; xdotool mousedown 1; sleep .1
+    resize 704 448; scale=64; move 115 514; xdotool mouseup 1
+    sleep .15; check 'Stopped | Offline'
+    click 114 516; check Listening; check 'Processing | Draft'
+    resize 440 280; check 'Enlarge window'
+    key Return; check 'Enlarge window'
+    resize 704 448; check 'Stopped | Final | WINDOW CHANGED'
+    # The 660x420 panel inside this wide window has 55px side margins.
+    resize 770 420
+    xdotool mousemove --window "$w" 32 386 click 1
+    sleep .18; check 'Stopped | Final'
+    xdotool mousemove --window "$w" 145 386 click 1
+    check Listening; check 'Speaking | Final'
+    resize 660 420; scale=60; check 'Stopped | Final | WINDOW CHANGED'
+    click 114 516; check Listening; click 284 516; check 'Stopped | Offline'
+    key Escape; wait "$app"; unset app
+    echo 'PASS: dynamic size, pending click, undersized, letterbox, silent settlement and fresh opt-in'
+    exit
+fi
 if [[ ${2:-} == context ]]; then
     phrase() { pixels 370x19+452+136; }
     for language in 734 802; do
