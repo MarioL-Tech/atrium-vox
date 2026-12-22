@@ -30,11 +30,18 @@ For a normal build with permission to obtain dependencies:
 ```bash
 nix build "$ref#simulator"
 ./result/bin/vox
+nix run "$ref#virtual"
 nix flake check "$ref"
 nix develop "$ref" --command bash build.sh test
 ```
 
-The default package is the simulator. The shell provides pkg-config,
+The default package is still the original simulator. The separate
+`virtual` target builds [Virtual Vox](virtual.md), runs the synthetic
+controller and dummy-display checks, and installs only `bin/virtual-vox`.
+It starts idle. The interactive desktop still needs a working display;
+neither the build nor the app needs a microphone or speaker.
+
+The shell provides pkg-config,
 SDL2, JSON, Mbed TLS, eSpeak NG and libsamplerate for development in the
 original checkout. Check targets: simulator compilation, core, and voice
 (including text recovery, voice contract and HF1). No speech weights or
@@ -45,7 +52,8 @@ nixpkgs source already present, evaluate without building:
 
 ```bash
 nix --offline flake check --no-build --all-systems --no-update-lock-file \
-  --option allow-import-from-derivation false "$ref"
+  --option allow-import-from-derivation false --option substitute false \
+  --option builders "" --option max-jobs 0 "$ref"
 ```
 
 `--offline` alone does not prevent fixed-output downloads. Never test
@@ -62,3 +70,10 @@ tools from the exported tree, **not** as Nix builds. The developer shell
 and aarch64-linux are evaluation-only. Synthetic extra files were excluded,
 a symlink in place of a listed input was refused, and restoring a regular
 file allowed a fresh export.
+
+The Virtual Vox package and check also evaluated on both architectures.
+With cached x86_64 host tools, the allowlisted export built and passed
+controller and dummy-display checks. A copy of the binary launched from
+an empty working directory on a private 800×480 desktop and completed
+a guided pair and a silence example. That is not a pinned Nix build or
+a claim that the executable runs without its shared libraries.

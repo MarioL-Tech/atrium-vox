@@ -16,7 +16,7 @@
               let file = ./. + "/${name}";
               in assert builtins.readFileType file == "regular"; file) files);
           };
-          host = name: inputs: commands: pkgs.stdenv.mkDerivation {
+          host = name: program: inputs: commands: pkgs.stdenv.mkDerivation {
             pname = "atrium-vox-${name}";
             version = "0.1-dev";
             src = source;
@@ -25,25 +25,31 @@
             buildInputs = inputs;
             dontConfigure = true;
             buildPhase = commands;
-            installPhase = if name == "simulator" then ''
-              install -Dm755 build/vox "$out/bin/vox"
+            meta = lib.optionalAttrs (program != null) { mainProgram = program; };
+            installPhase = if program != null then ''
+              install -Dm755 build/${program} "$out/bin/${program}"
             '' else "touch $out";
           };
           contracts = [ pkgs.nlohmann_json pkgs.mbedtls ];
-          simulator = host "simulator" [ pkgs.SDL2 ] "bash build.sh sim";
+          desktop = contracts ++ [ pkgs.SDL2 pkgs.espeak-ng pkgs.libsamplerate ];
+          simulator = host "simulator" "vox" [ pkgs.SDL2 ] "bash build.sh sim";
+          virtual = host "virtual" "virtual-vox" desktop ''
+            bash build.sh virtual
+            SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy build/virtual-display
+          '';
         in {
-          packages = { inherit simulator; default = simulator; };
+          packages = { inherit simulator virtual; default = simulator; };
           checks = {
-            inherit simulator;
-            core = host "core" [] "bash build.sh test";
-            voice = host "voice" contracts ''
+            inherit simulator virtual;
+            core = host "core" null [] "bash build.sh test";
+            voice = host "voice" null contracts ''
               bash build.sh relay
               bash build.sh voice-contract
             '';
           };
           shell = pkgs.mkShell {
             nativeBuildInputs = [ pkgs.pkg-config ];
-            buildInputs = contracts ++ [ pkgs.SDL2 pkgs.espeak-ng pkgs.libsamplerate ];
+            buildInputs = desktop;
           };
         });
     in {

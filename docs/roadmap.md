@@ -23,9 +23,9 @@ is selected by a test result.
 - [x] Arrow navigation visits enabled actions only. Enter requires a
   presented outline. Focus loss and stalls disarm the selection.
   Selected buttons use an underline independent of the focus border.
-- [ ] Check a dedicated Virtual Vox Linux package on the same host
-  allowlist. Keep the original simulator as the default. Distinguish
-  flake evaluation from tested host builds.
+- [x] [Virtual Vox Linux target](nix.md) evaluated on both systems;
+  original simulator still default. Tested the exported host build and
+  standalone launch on a private display, not a pinned package build.
 - [ ] Show the next scripted question before opting into a guided
   follow-up without discarding the first settled answer.
 

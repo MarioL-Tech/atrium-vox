@@ -10,6 +10,9 @@ bash build.sh virtual
 ./build/virtual-vox
 ```
 
+For Nix, follow the [allowlisted export and virtual target](nix.md).
+Do not pass the full checkout to Nix.
+
 The build first runs a deterministic controller test. The desktop opens
 idle. It does not open a sound device. All audio is synthetic, stays in
 memory and goes to dummy sinks. The questions and answers are prepared;
