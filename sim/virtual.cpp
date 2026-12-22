@@ -1,19 +1,38 @@
 #define SDL_MAIN_HANDLED
 #include "virtual_panel.hpp"
 #include <chrono>
+#include <cstdio>
 
 using namespace vox;
 using namespace vox::sim;
 using Out=VirtualVox::Out;
 using Quiet=VirtualVox::Quiet;
 
-int main() {
+int main(int argc,char** argv) {
+    if(argc!=1) {
+        if(argc==2 && (std::string_view(argv[1])=="--help" || std::string_view(argv[1])=="-h")) {
+            std::puts("Virtual Vox: offline simulation. No microphone, speakers or account.\n"
+                      "Run virtual-vox without arguments in a graphical desktop session.\n"
+                      "Choose DE or EN and an output, then click Start one turn or press Enter.\n"
+                      "X stops, M toggles simulated mute, B shows recovery examples, Esc exits.\n"
+                      "Arrow keys browse controls; Enter selects. F6 leaves keyboard navigation.");
+            return 0;
+        }
+        std::fputs("Usage: virtual-vox [--help]\n",stderr);
+        return 2;
+    }
     SDL_SetMainReady();
     SDL_setenv("SDL_AUDIODRIVER","dummy",1);
     // The panel already uses a software renderer. Avoid a second graphics
     // context just for uploading the window framebuffer.
     SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION,"0");
-    if(SDL_Init(SDL_INIT_VIDEO)!=0) return 1;
+    auto failure=[](const char* reason) {
+        std::fprintf(stderr,"Virtual Vox: %s\n",reason);
+        SDL_Quit();
+        return 1;
+    };
+    if(SDL_Init(SDL_INIT_VIDEO)!=0)
+        return failure("no SDL video display. Run in a graphical desktop session or use --help.");
     // Keep the 11:7 panel inside small usable desktops. SDL applies the
     // same logical transform to the pointer and the software renderer.
     auto fit=[](int display) {
@@ -26,7 +45,9 @@ int main() {
                                  11*unit,7*unit,SDL_WINDOW_RESIZABLE);
     auto renderer=window ? SDL_CreateRenderer(window,-1,SDL_RENDERER_SOFTWARE) : nullptr;
     auto texture=renderer ? SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGB565,SDL_TEXTUREACCESS_STREAMING,240,240) : nullptr;
-    if(!texture || SDL_RenderSetLogicalSize(renderer,880,560)!=0) { SDL_Quit(); return 1; }
+    if(!window) return failure("could not open a window. Check the graphical session.");
+    if(!renderer || !texture || SDL_RenderSetLogicalSize(renderer,880,560)!=0)
+        return failure("could not prepare the SDL software display. Check SDL2 support.");
     // At fractional scales, scaling each 2-pixel glyph cell independently
     // leaves gaps. Compose at native size, then filter the finished panel.
     SDL_Texture* canvas=nullptr;
@@ -283,7 +304,7 @@ int main() {
             canvas=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_TARGET,880,560);
             if(!canvas || SDL_SetTextureScaleMode(canvas,SDL_ScaleModeLinear)!=0) {
                 app.stop();
-                return 1;
+                return failure("could not scale the desktop panel. Check SDL2 support.");
             }
         }
         SDL_SetRenderDrawColor(renderer,10,14,31,255);
@@ -292,7 +313,7 @@ int main() {
            (scale && (SDL_SetRenderTarget(renderer,nullptr)!=0 ||
                        SDL_RenderCopy(renderer,canvas,nullptr,nullptr)!=0))) {
             app.stop();
-            return 1;
+            return failure("desktop rendering failed. The simulated turn has stopped.");
         }
         SDL_RenderPresent(renderer);
         SDL_PumpEvents();

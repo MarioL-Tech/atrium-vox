@@ -8,11 +8,26 @@ case "${1:-all}" in
   *) echo 'Usage: bash build.sh [all|test|sim|voice|studio|relay|voice-contract|onboarding|wake-probe|conversation|pipeline|virtual]' >&2; exit 2 ;;
 esac
 if [[ ${1:-all} == virtual ]]; then
+  command -v "${compile[0]}" >/dev/null 2>&1 ||
+    { echo 'Virtual Vox needs a C++17 compiler. Check CXX or c++ on PATH.' >&2; exit 2; }
+  command -v pkg-config >/dev/null 2>&1 ||
+    { echo 'Virtual Vox needs pkg-config on PATH.' >&2; exit 2; }
+  missing=()
+  for module in 'sdl2 >= 2.0.12' espeak-ng samplerate nlohmann_json mbedcrypto; do
+    pkg-config --exists "$module" 2>/dev/null || missing+=("$module")
+  done
+  if (( ${#missing[@]} )); then
+    printf 'Missing or incompatible development module: %s\n' "${missing[@]}" >&2
+    echo 'Check the Linux dependencies and pkg-config search path in docs/virtual.md.' >&2
+    exit 2
+  fi
   flags=$(pkg-config --cflags --libs espeak-ng samplerate nlohmann_json mbedcrypto)
+  video=$(pkg-config --cflags --libs sdl2)
   "${compile[@]}" tests/virtual.cpp $flags -o build/virtual-test
   ./build/virtual-test
-  "${compile[@]}" tests/virtual-display.cpp $flags $(pkg-config --cflags --libs sdl2) -o build/virtual-display
-  "${compile[@]}" sim/virtual.cpp $flags $(pkg-config --cflags --libs sdl2) -o build/virtual-vox
+  "${compile[@]}" tests/virtual-display.cpp $flags $video -o build/virtual-display
+  "${compile[@]}" sim/virtual.cpp $flags $video -o build/virtual-vox
+  echo 'Ready: ./build/virtual-vox (offline demo) or ./build/virtual-vox --help'
   exit
 fi
 if [[ ${1:-all} == pipeline ]]; then

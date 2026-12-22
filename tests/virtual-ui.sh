@@ -36,6 +36,12 @@ cleanup() {
   rmdir "$tmp"
 }
 trap cleanup EXIT
+export SDL_VIDEODRIVER=vox-unavailable SDL_AUDIODRIVER=dummy
+[[ $(build/virtual-vox --help) == "Virtual Vox: offline simulation."* ]]
+if diagnostic=$(build/virtual-vox fictional-argument 2>&1); then exit 1; else [[ $? == 2 ]]; fi
+[[ $diagnostic == 'Usage: virtual-vox [--help]' ]]
+if diagnostic=$(build/virtual-vox 2>&1); then exit 1; else [[ $? == 1 ]]; fi
+[[ $diagnostic == 'Virtual Vox: no SDL video display.'* && $diagnostic != *vox-unavailable* ]]
 export SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy
 export XAUTHORITY="$PWD/$tmp/isolated"
 Xvfb -screen 0 "${screen}x24" -nolisten tcp -displayfd 3 3>"$tmp/display" >"$tmp/log" 2>&1 & server=$!
@@ -72,6 +78,9 @@ check() {
     title=$(xdotool getwindowname "$w")
     for candidate in Example Ready Stopped Muted Listening Processing Speaking Headphones Complete Wait Silent Enlarge Move; do
         if [[ $title == "Virtual Vox | $candidate | "* ]]; then state=$candidate; break; fi
+    done
+    for stage in Draft Recovering Saved; do
+        if [[ $title == "Virtual Vox | Example | $stage | "* ]]; then state="Example / $stage"; break; fi
     done
     for reason in 'DISPLAY STALLED' 'FOCUS LOST' 'LOCAL QUEUE STOPPED' 'OUTPUT CHANGED' 'GRANT EXPIRED' 'WINDOW CHANGED'; do
         if [[ $title == *" | $reason" ]]; then state="$state / $reason"; break; fi
@@ -125,6 +134,14 @@ if [[ $walk == recovery ]]; then
     kill -STOP "$app"; xdotool key --delay 1 b Return; kill -CONT "$app"
     sleep .23; check 'Complete | Final'; [[ $(answer) == "$saved" ]]
     key Return; check Listening; key x; check Stopped
+    key 2; key 9; key 9; key m; check Muted
+    move 418 335; sleep .1
+    held=$(pixels 414x154+434+320)
+    key b; check 'Example | Draft'
+    key 1 9 m; check 'Example | Draft'
+    key b; check Muted
+    [[ $(pixels 414x154+434+320) == "$held" ]]
+    key Return; check Muted
     key Escape; wait "$app"; unset app
     echo 'PASS: four illustrated endings, draft removal, input isolation and return'
     exit

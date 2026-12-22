@@ -52,11 +52,15 @@ is selected by a test result.
 - [x] Recovery illustration: all four endings, exact draft/empty/result
   pixels and zero playback. Private normal/small pointer and keyboard
   walkthroughs checked active refusal, queued Enter and return.
-- [ ] Fix silent startup failure with an unavailable SDL display and
-  check missing development dependencies before compiling.
-- [ ] Review first-run controls and legibility at smaller sizes.
-- [ ] Check shortcuts and output selection when changing between the
-  recovery illustration and a muted or held desktop.
+- [x] Reproduced silent exit with no SDL display. Added a display-free
+  help command and checked compiler, pkg-config and module refusals.
+  The idle reply area explains Start instead of looking busy.
+- [ ] Missing German or English eSpeak voice data triggered an assertion
+  in an injected host test. Refuse clearly instead, before starting.
+- [ ] Check intermittent missed Recovery inputs under host load. Keep
+  the presentation watchdog and activation rules intact.
+- [ ] Check keyboard focus visibility on bright selected controls and
+  verify the minimum-size guidance when enlarging the window.
 
 ## Verified host checkpoints
 

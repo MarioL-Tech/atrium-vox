@@ -13,6 +13,14 @@ bash build.sh virtual
 For Nix, follow the [allowlisted export and virtual target](nix.md).
 Do not pass the full checkout to Nix.
 
+The build checks for a compiler, pkg-config and the development modules
+before compiling. If a module is reported missing, check the development
+environment and its pkg-config search path. The eSpeak NG runtime also
+needs its German and English voice data. No model download is needed.
+Use `./build/virtual-vox --help` for controls without opening a window.
+If the SDL display is unavailable, run the demo in a graphical desktop
+session. For a terminal-only controller check, use `./build/virtual-test`.
+
 The build first runs a deterministic controller test. The desktop opens
 idle. It does not open a sound device. All audio is synthetic, stays in
 memory and goes to dummy sinks. The questions and answers are prepared;
@@ -99,6 +107,8 @@ language here returns to Ambiguous for a fresh comparison.
 | Enter | Normally opt into **one** simulated turn. With keyboard navigation on, activate only the outlined control. |
 | Right / Down, Left / Up | Browse enabled buttons forward or backward in reading order. Moving never starts a turn. |
 | F6 | Toggle keyboard navigation. Leave it to restore direct Enter. |
+| B | Open or close Recovery while idle. Direct Enter advances the illustration, not a turn. |
+| Delete | Clear the settled view outside Recovery. |
 | S / G | Select Single or reset Guided while idle. |
 | Q, then U / T / A | Select Silence, then unrelated speech, thanks or an ambiguous question. |
 | W | After Ambiguous finishes silently, prepare the weather comparison without starting it. |
@@ -115,7 +125,8 @@ An underline marks selected buttons; the white outline is keyboard
 focus. The first arrow during a turn focuses Stop. The outline must be
 shown before Enter can select it. If the control disappears, the display
 stalls or focus is lost, move again to choose a control. Enter cannot
-silently revert to starting a turn. The other shortcuts still work.
+silently revert to starting a turn. Recovery ignores underlying demo
+shortcuts until you return.
 
 Try **P**, **2**, **Enter**. While the headphone level moves, press **9**
 to interrupt. Press **9** again, then **Enter**. The next reply remains
