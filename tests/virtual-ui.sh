@@ -68,6 +68,8 @@ if diagnostic=$(build/virtual-vox fictional-argument 2>&1); then exit 1; else [[
 [[ $diagnostic == 'Usage: virtual-vox [--help]' ]]
 if diagnostic=$(build/virtual-vox 2>&1); then exit 1; else [[ $? == 1 ]]; fi
 [[ $diagnostic == 'Virtual Vox: no SDL video display.'* && $diagnostic != *vox-unavailable* ]]
+if diagnostic=$(build/virtual-display 2>&1); then exit 1; else [[ $? == 1 ]]; fi
+[[ $diagnostic == 'Virtual Vox pixel check: video unavailable. Check SDL2 dummy video support.' ]]
 export SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy
 export XAUTHORITY="$PWD/$tmp/isolated"
 Xvfb -screen 0 "${screen}x24" -nolisten tcp -displayfd 3 3>"$tmp/display" >"$tmp/log" 2>&1 & server=$!

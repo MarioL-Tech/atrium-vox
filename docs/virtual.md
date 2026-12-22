@@ -333,6 +333,20 @@ and input after a deliberate stall are checked separately.
 
 ## Independent tests
 
+For a terminal-only run after building, use the same dummy video path
+as the Linux package check:
+
+```sh
+./build/virtual-test
+SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ./build/virtual-display
+```
+
+The second command checks rendered pixels without X11, a window manager
+or a monitor. It defaults to dummy video when no video driver is set.
+If video initialization fails, check whether SDL2 includes dummy video
+and software rendering. A passing pixel check does not exercise real
+window focus, keyboard or pointer input.
+
 Run `bash tests/virtual-ui.sh` and `bash tests/virtual-ui.sh --small`
 after building with Xvfb, xdotool and ImageMagick 7 installed.
 Run one walkthrough at a time. A busy host can trigger the presentation

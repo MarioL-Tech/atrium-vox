@@ -265,14 +265,22 @@ static void navigation(Panel& panel) {
 
 int main() try {
     SDL_SetMainReady();
-    SDL_setenv("SDL_AUDIODRIVER","dummy",1);
-    assert(SDL_Init(SDL_INIT_VIDEO)==0);
+    auto failure=[](const char* reason) {
+        std::fprintf(stderr,"Virtual Vox pixel check: %s\n",reason);
+        SDL_Quit();
+        return 1;
+    };
+    // The walkthrough explicitly requests its private X11 display.
+    // A standalone pixel check needs no desktop or sound device.
+    if(SDL_setenv("SDL_AUDIODRIVER","dummy",1) ||
+       SDL_setenv("SDL_VIDEODRIVER","dummy",0) || SDL_Init(SDL_INIT_VIDEO)!=0)
+        return failure("video unavailable. Check SDL2 dummy video support.");
     auto window=SDL_CreateWindow("Synthetic text check",0,0,880,560,0);
-    assert(window);
+    if(!window) return failure("could not create the test window.");
     auto renderer=SDL_CreateRenderer(window,-1,SDL_RENDERER_SOFTWARE);
-    assert(renderer);
+    if(!renderer) return failure("software rendering unavailable.");
     auto texture=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGB565,SDL_TEXTUREACCESS_STREAMING,240,240);
-    assert(texture);
+    if(!texture) return failure("could not create the test texture.");
     if(!prepareVoices()) { SDL_Quit(); return 1; }
     Panel panel{renderer,texture};
     navigation(panel);

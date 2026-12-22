@@ -148,9 +148,11 @@ is selected by a test result.
   recovery. Early Enter does not transfer across settlement.
 - [x] Private walkthrough diagnostics distinguish pending draft,
   recovery and final mock receipts. Report only known labels.
-- [ ] Check the terminal-only dummy display path used in the Linux
-  package and explain how to run it without X11. A missing video
-  driver should not produce an assertion dump.
+- [x] Terminal-only pixel checks default to dummy video. Missing
+  video, window, software renderer and texture fail with short messages
+  instead of assertion dumps. Private X11 checks remain separate.
+- [ ] Check missing or invalid local test fixtures for the optional
+  V1 pipe. No partial stream or untrusted parser output on failure.
 - [x] On 560×364 the old launch margins left only 517×329. Prefer a
   550×350 client when it fits. Check exact fit, first Start, refusal
   one pixel short on either axis and fresh activation after resize.
