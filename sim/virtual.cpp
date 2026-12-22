@@ -100,9 +100,24 @@ int main() {
         // clear a held route, or grant a fresh listening epoch.
         if((!fresh() || !foreground()) && control!=Panel::Stop &&
            !(control==Panel::Mute && app.view().state()!=State::Muted)) return;
+        if(panel.examples && !panel.enabled(control,app)) return;
         switch(control) {
+        case Panel::Examples: case Panel::Back:
+            if(panel.enabled(control,app)) {
+                panel.examples=control==Panel::Examples;
+                panel.step=panel.ending=0;
+                pressed=panel.hover=panel.cursor=Panel::None;
+                if(panel.navigating) panel.cursor=panel.examples ? Panel::Advance : Panel::Examples;
+                presented.reset(); // do not transfer buffered input between pages
+            }
+            break;
+        case Panel::Advance: panel.step=(panel.step+1)%3; break;
+        case Panel::Cycle:
+            panel.ending=(panel.ending+1)%std::size(Panel::endings);
+            panel.step=0;
+            break;
         case Panel::Start:
-            if(permitStart && Panel::enabled(control,app)) app.begin(SDL_GetTicks());
+            if(permitStart && panel.enabled(control,app)) app.begin(SDL_GetTicks());
             break;
         case Panel::DE: case Panel::EN:
             if((control==Panel::DE)!=de) {
@@ -165,10 +180,10 @@ int main() {
             // Read modifiers in event order, even if a key release is
             // already queued by the time we handle a pointer press.
             if(e.type==SDL_KEYDOWN || e.type==SDL_KEYUP) shift=e.key.keysym.mod&KMOD_SHIFT;
-            if(e.type==SDL_MOUSEMOTION) panel.hover=Panel::hit(e.motion.x,e.motion.y,app);
+            if(e.type==SDL_MOUSEMOTION) panel.hover=panel.hit(e.motion.x,e.motion.y,app);
             if((e.type==SDL_MOUSEBUTTONDOWN || e.type==SDL_MOUSEBUTTONUP) &&
                e.button.button==SDL_BUTTON_LEFT) {
-                auto control=Panel::hit(e.button.x,e.button.y,app);
+                auto control=panel.hit(e.button.x,e.button.y,app);
                 if(e.type==SDL_MOUSEBUTTONDOWN) {
                     if((control==Panel::Start && !startShown) ||
                        (control==Panel::Clear && !clearShown)) control=Panel::None;
@@ -202,11 +217,12 @@ int main() {
                 }
                 break;
             case SDLK_RETURN:
-                if(!panel.navigating) action(Panel::Start,false);
-                else if(shown==panel.cursor && Panel::enabled(shown,app)) {
+                if(!panel.navigating) action(panel.examples ? Panel::Advance : Panel::Start,false);
+                else if(shown==panel.cursor && panel.enabled(shown,app)) {
                     action(shown,shift);
                 }
                 break;
+            case SDLK_b: action(panel.examples ? Panel::Back : Panel::Examples,false); break;
             case SDLK_s: action(Panel::Single,false); break;
             case SDLK_g: action(Panel::Guided,false); break;
             case SDLK_q: action(Panel::Silence,false); break;
@@ -291,8 +307,8 @@ int main() {
             shown=panel.cursor;
             // Before tick: it can settle the reply and enable a follow-up
             // that was not actually shown on this frame.
-            startShown=Panel::enabled(Panel::Start,app);
-            clearShown=app.canClear();
+            startShown=panel.enabled(Panel::Start,app);
+            clearShown=panel.enabled(Panel::Clear,app);
             if(epoch && !app.visible(epoch,now)) suspend(VirtualVox::Halt::Display);
         }
         if(now-last>=20) {

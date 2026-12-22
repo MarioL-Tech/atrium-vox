@@ -1,6 +1,7 @@
 #pragma once
 #include <SDL.h>
 #include "virtual.hpp"
+#include "../tests/projected.hpp"
 #include "../firmware/display/face.hpp"
 #include <cctype>
 
@@ -29,7 +30,11 @@ struct Panel {
     static constexpr unsigned mint=0x5de4d1,white=0xe6edf9,dim=0x9cadc6,pink=0xff87a2;
     enum Control { DE, EN, Local, Phones, Text, Link, Start, Stop, Mute, Privacy, Reconnect,
                    Single, Guided, Silence, Unrelated, Thanks, Ambiguous,
-                   OnceLocal, OncePhones, OnceText, Weather, Clear, None };
+                   OnceLocal, OncePhones, OnceText, Weather, Clear, Examples,
+                   Advance, Cycle, Back, None };
+    bool examples=false;
+    unsigned step=0,ending=0;
+    static constexpr const char* endings[]={"Recovered","Interrupted","Cancelled","Failed"};
     static constexpr SDL_Rect buttons[]={
         {702,91,62,34},{772,91,62,34},
         {434,359,78,38},{520,359,170,38},{698,359,150,38},
@@ -38,9 +43,10 @@ struct Panel {
         {30,19,108,38},{146,19,120,38},{274,19,130,38},
         {442,210,136,36},{586,210,108,36},{702,210,138,36},
         {434,320,104,33},{544,320,184,33},{734,320,114,33},
-        {642,250,198,30},{700,210,140,32}
+        {642,250,198,30},{700,210,140,32},{412,19,144,38},
+        {434,402,414,48},{434,335,414,48},{434,490,414,48}
     };
-    static Control hit(int x,int y,const VirtualVox& app) {
+    Control hit(int x,int y,const VirtualVox& app) const {
         SDL_Point p{x,y};
         // Clear shares space with the Ambiguous fixture in a different mode.
         for(unsigned i=0;i<None;++i)
@@ -50,10 +56,12 @@ struct Panel {
     Control hover=None;
     bool navigating=false;
     Control cursor=None;
-    static bool enabled(Control control,const VirtualVox& app) {
+    bool enabled(Control control,const VirtualVox& app) const {
+        if(examples) return control==Advance || control==Cycle || control==Back;
         bool ready=!app.active() && !app.waiting();
         switch(control) {
-        case Single: case Guided: case Silence: case DE: case EN: return ready;
+        case Single: case Guided: case Silence: case DE: case EN: case Examples: return ready;
+        case Advance: case Cycle: case Back: return false;
         case Unrelated: case Thanks: case Ambiguous:
             return ready && app.silenceCase()!=Quiet::Off;
         case Weather: return app.canCompare();
@@ -67,7 +75,8 @@ struct Panel {
     }
     void navigate(const VirtualVox& app,bool forward) {
         static constexpr Control order[]={Single,Guided,Silence,DE,EN,Unrelated,Thanks,Ambiguous,Weather,Clear,
-            OnceLocal,OncePhones,OnceText,Local,Phones,Text,Link,Start,Stop,Mute,Privacy,Reconnect};
+            Examples,OnceLocal,OncePhones,OnceText,Local,Phones,Text,Link,Start,Stop,Mute,Privacy,Reconnect,
+            Advance,Cycle,Back};
         static_assert(std::size(order)==None);
         navigating=true;
         if(cursor==None && app.active()) { cursor=Stop; return; }
@@ -140,8 +149,40 @@ struct Panel {
         if(selected) box(b.x+4,b.y+b.h-5,b.w-8,3,0x091525);
         label(b.x+b.w/2-int(name.size())*6,b.y+b.h/2-7,name,selected ? 0x091525 : enabled ? white : 0x798aa5);
     }
+    // A paged illustration only. No turn, route, synthesis or timed callbacks.
+    void examplePage(SDL_Window* window) {
+        const char* stage=step==0 ? "Draft" : step==1 ? "Recovering" : "Saved";
+        std::string title=std::string("Virtual Vox | Example | ")+stage+" | "+endings[ending];
+        if(title!=lastTitle) {
+            SDL_SetWindowTitle(window,title.c_str());
+            lastTitle=title;
+        }
+        box(0,0,880,560,0x0a0e1f);
+        label(30,34,"RECOVERY EXAMPLES",mint,3);
+        label(434,36,"SIMULATION   NO MIC OR SPEAKERS",dim);
+        label(30,108,"1   PROVISIONAL DRAFT",step==0 ? mint : dim);
+        label(30,154,"2   CONNECTION LOST",step==1 ? mint : dim);
+        label(30,200,"3   SAVED RESULT",step==2 ? mint : dim);
+        label(30,292,"NO NEW REQUEST OR AUDIO");
+        label(30,326,"YOUR DEMO STAYS PAUSED");
+        label(30,450,"ARROWS MOVE   ENTER SELECTS",dim);
+        label(30,492,"B RETURNS TO YOUR DEMO",dim);
+        box(434,82,414,106,0x151f36);
+        label(454,106,step==0 ? "DRAFT MAY CHANGE" :
+              step==1 ? "DRAFT REMOVED" : "SAME REQUEST   NO REPLAY",mint);
+        label(454,144,step==0 ? "NOT SAVED YET" :
+              step==1 ? "READ ORIGINAL REQUEST" : ending ? "NO REPLY TEXT" : "FINAL TEXT RECOVERED");
+        box(434,202,414,112,0x151f36);
+        label(454,222,stage,step==2 ? mint : pink);
+        answer(step==0 ? synthetic::Projection::draftLine : step==1 ? "..." :
+               ending ? endings[ending] : synthetic::Projection::finalLine);
+        button(Cycle,std::string("CHANGE ENDING: ")+endings[ending]);
+        button(Advance,step==0 ? "NEXT: LOSE CONNECTION" : step==1 ? "NEXT: READ RESULT" : "SHOW DRAFT AGAIN",true);
+        button(Back,"B BACK TO DEMO");
+    }
     bool draw(SDL_Window* window,VirtualVox& app,const FixturePeer& peer,uint32_t now) {
         if(!enabled(cursor,app)) cursor=None;
+        if(examples) { examplePage(window); return true; }
         auto epoch=app.epoch();
         auto& routes=app.audio();
         auto state=app.view().state();
@@ -173,7 +214,8 @@ struct Panel {
         button(Single,"S SINGLE",!app.guided() && !demo,ready);
         button(Guided,"G GUIDED",app.guided(),ready);
         button(Silence,"Q SILENCE",demo,ready);
-        label(434,32,"SIMULATION   NO MIC OR SPEAKERS",dim);
+        button(Examples,"B RECOVERY",false,ready);
+        label(568,32,"DEMO NO MIC OR SPEAKERS",dim);
         render(*this,app.view(),now,app.sink().peak);
         SDL_Rect face{25,74,370,370};
         if(SDL_UpdateTexture(texture,nullptr,pixels,sizeof pixels[0]) ||

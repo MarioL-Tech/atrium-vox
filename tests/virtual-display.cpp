@@ -126,11 +126,11 @@ static void guided(SDL_Window* window,Panel& panel,bool de,bool weather=false) {
     if(weather) {
         assert(app.silence(VirtualVox::Quiet::Ambiguous,de) && app.begin(now));
         while(app.active() && now<6000) advance();
-        assert(app.canCompare() && Panel::enabled(Panel::Weather,app));
+        assert(app.canCompare() && panel.enabled(Panel::Weather,app));
         panel.cursor=Panel::Ambiguous;
         panel.navigate(app,true);
         assert(panel.cursor==Panel::Weather);
-        assert(app.compareWeather() && !app.active() && !Panel::enabled(Panel::Weather,app));
+        assert(app.compareWeather() && !app.active() && !panel.enabled(Panel::Weather,app));
         panel.navigating=false;
         panel.cursor=Panel::None;
     } else assert(app.scenario(true,de));
@@ -162,15 +162,15 @@ static void guided(SDL_Window* window,Panel& panel,bool de,bool weather=false) {
     assert(app.finishedGuide() && mask(538,164,Panel::mint,300)==prior);
     if(weather) verify(panel.renderer,de ? "MORGEN WERDEN ES ACHT GRAD." : "TOMORROW WILL BE CLOUDY.");
     else verify(panel.renderer,de ? "EIN FUCHS BRACHTE IHN ZUM SEE." : "A FOX LEFT IT BY THE LAKE.");
-    assert(Panel::hit(760,225,app)==Panel::Clear && app.clearView());
+    assert(panel.hit(760,225,app)==Panel::Clear && app.clearView());
     draw();
     assert(!app.text() && app.priorAnswer().empty() && !app.active());
     if(weather) {
-        assert(app.silenceCase()==VirtualVox::Quiet::Ambiguous && Panel::hit(760,225,app)==Panel::Ambiguous);
+        assert(app.silenceCase()==VirtualVox::Quiet::Ambiguous && panel.hit(760,225,app)==Panel::Ambiguous);
     } else {
         verify(panel.renderer,"...");
         auto empty=mask(454,164,Panel::mint,380);
-        assert(!std::count(empty.begin(),empty.end(),1) && Panel::hit(760,225,app)==Panel::None);
+        assert(!std::count(empty.begin(),empty.end(),1) && panel.hit(760,225,app)==Panel::None);
     }
 }
 
@@ -182,10 +182,10 @@ static void navigation(Panel& panel) {
         panel.cursor=Panel::None;
         panel.navigate(app,true);
         auto first=panel.cursor;
-        assert(first==(app.active() ? Panel::Stop : Panel::Single));
+        assert(first==(panel.examples ? Panel::Advance : app.active() ? Panel::Stop : Panel::Single));
         do {
             auto item=panel.cursor;
-            assert(Panel::enabled(item,app) && !visited.at(item));
+            assert(panel.enabled(item,app) && !visited.at(item));
             visited.at(item)=true;
             panel.navigate(app,true);
             auto next=panel.cursor;
@@ -195,11 +195,15 @@ static void navigation(Panel& panel) {
             assert(panel.cursor==next);
         } while(panel.cursor!=first);
         for(unsigned n=0;n<Panel::None;++n)
-            assert(visited[n]==Panel::enabled(Panel::Control(n),app));
+            assert(visited[n]==panel.enabled(Panel::Control(n),app));
         return visited;
     };
     assert(app.scenario(false,true));
     auto single=visit();
+    panel.examples=true;
+    auto modal=visit();
+    assert(modal[Panel::Back] && modal[Panel::Cycle] && !modal[Panel::Start]);
+    panel.examples=false;
     assert(single[Panel::Start] && !single[Panel::Stop] && !single[Panel::Link] && !single[Panel::Thanks]);
     app.mute();
     assert(!visit()[Panel::Start]);
@@ -230,6 +234,24 @@ int main() {
     synthetic::init();
     Panel panel{renderer,texture};
     navigation(panel);
+    {
+        FixturePeer peer;
+        VirtualVox app(peer);
+        const char* results[]={"PRuFE DIE ANZEIGE & <OK>","INTERRUPTED","CANCELLED","FAILED"};
+        panel.examples=true;
+        for(unsigned n=0;n<std::size(results);++n) {
+            panel.ending=n;
+            for(panel.step=0;panel.step<3;++panel.step) {
+                assert(panel.draw(window,app,peer,0));
+                if(panel.step==0) verify(renderer,"ANZEIGE WIRD GEPRUEFT.");
+                else if(panel.step==1) verify(renderer,"...");
+                else verify(renderer,results[n],n ? "" : "ZUERST. LICHT BLEIBT AUS.");
+                assert(!app.active() && !app.epoch() && !app.audio().submissions && !app.text());
+                assert(peer.answer.empty() && !app.sink().blocks && !app.sink(true).blocks);
+            }
+        }
+        panel.examples=false;
+    }
     guided(window,panel,true);
     guided(window,panel,false);
     guided(window,panel,true,true);

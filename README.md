@@ -78,6 +78,8 @@ question. Click **DE** or **EN** to choose the language. **Single** is
 the default. In **Guided**, start a follow-up separately while the first
 answer stays visible. **Silence** shows prepared examples where no chat
 is submitted. These are scripted decisions, not speaker recognition.
+**Recovery** shows what happens to a draft after a lost connection.
+Choose an ending, step through it, then use **Back to demo**.
 
 Try **Text once** to keep just the next reply silent, then check the
 displayed return destination. **Stop** or **X** stops

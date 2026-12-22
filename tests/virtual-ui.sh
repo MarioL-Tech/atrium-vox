@@ -3,7 +3,7 @@
 set -euo pipefail
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET app server
 usage() {
-    echo 'Usage: bash tests/virtual-ui.sh [--small] [default|guided|silence|context|once|navigation|resize|minimum|activation|clear]'
+    echo 'Usage: bash tests/virtual-ui.sh [--small] [default|guided|silence|context|once|navigation|resize|minimum|activation|clear|recovery]'
 }
 screen=960x620
 scale=80
@@ -15,7 +15,7 @@ esac
 walk=${1:-default}
 (( $# <= 1 )) || { usage >&2; exit 2; }
 case $walk in
-    default|guided|silence|context|once|navigation|resize|minimum|activation|clear) ;;
+    default|guided|silence|context|once|navigation|resize|minimum|activation|clear|recovery) ;;
     *) usage >&2; exit 2 ;;
 esac
 for tool in Xvfb xdotool magick; do
@@ -70,7 +70,7 @@ check() {
     # Only report a known synthetic status, never arbitrary window text.
     state=unknown
     title=$(xdotool getwindowname "$w")
-    for candidate in Ready Stopped Muted Listening Processing Speaking Headphones Complete Wait Silent Enlarge Move; do
+    for candidate in Example Ready Stopped Muted Listening Processing Speaking Headphones Complete Wait Silent Enlarge Move; do
         if [[ $title == "Virtual Vox | $candidate | "* ]]; then state=$candidate; break; fi
     done
     for reason in 'DISPLAY STALLED' 'FOCUS LOST' 'LOCAL QUEUE STOPPED' 'OUTPUT CHANGED' 'GRANT EXPIRED' 'WINDOW CHANGED'; do
@@ -96,6 +96,39 @@ xdotool getwindowgeometry --shell "$w" | awk -F= -v s="$scale" -v display="$scre
         g["X"]>=0 && g["Y"]>=0 && g["X"]+11*s<=d[1] && g["Y"]+7*s<=d[2])}'
 xdotool windowfocus "$w"
 click() { move "$1" "$2"; xdotool click 1; sleep .08; }
+if [[ $walk == recovery ]]; then
+    click 790 335; move 418 335; sleep .12
+    route=$(pixels 414x112+434+320)
+    click 489 38
+    for outcome in Recovered Interrupted Cancelled Failed; do
+        check "Example | Draft | $outcome"
+        preview=$(answer)
+        click 654 428; check "Example | Recovering | $outcome"
+        blank=$(answer); [[ $preview != "$blank" ]]
+        click 654 428; check "Example | Saved | $outcome"
+        result=$(answer); [[ $result != "$blank" && $result != "$preview" ]]
+        click 644 360
+    done
+    click 651 510; check Ready
+    [[ $(pixels 414x112+434+320) == "$route" ]]
+    key Return; check Listening; key b; check Listening
+    check 'Processing | Draft'; key b; check 'Complete | Final'
+    saved=$(answer)
+    key b; check 'Example | Draft'
+    key 2 r Delete m; check 'Example | Draft'
+    key Right Return; check 'Example | Recovering'
+    key Return; check 'Example | Saved'
+    key Right Return; check 'Example | Draft | Interrupted'
+    key Left Return; check 'Example | Recovering'
+    key Return; check 'Example | Saved | Interrupted'
+    key F6; sleep .15
+    kill -STOP "$app"; xdotool key --delay 1 b Return; kill -CONT "$app"
+    sleep .23; check 'Complete | Final'; [[ $(answer) == "$saved" ]]
+    key Return; check Listening; key x; check Stopped
+    key Escape; wait "$app"; unset app
+    echo 'PASS: four illustrated endings, draft removal, input isolation and return'
+    exit
+fi
 if [[ $walk == clear ]]; then
     click 198 38; click 779 377
     original=$(pixels 414x232+434+82)
@@ -235,9 +268,9 @@ if [[ $walk == navigation ]]; then
     key Right Right; check Ready
     key Return; check Ready
     idle=$(startbox)
-    # Guided -> Silence -> DE -> EN -> three once choices -> three
+    # Guided -> Silence -> DE -> EN -> Recovery -> three once choices -> three
     # permanent choices -> Start. Hidden samples and Link are skipped.
-    key Right Right Right Right Right Right Right Right Right
+    key Right Right Right Right Right Right Right Right Right Right
     check Ready; [[ $(startbox) == "$idle" ]]
     key Right; check Ready; [[ $(startbox) != "$idle" ]]
     xdotool windowfocus "$root"; sleep .15

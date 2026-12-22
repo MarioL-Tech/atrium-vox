@@ -49,9 +49,14 @@ is selected by a test result.
   persistent and temporary outputs, loss/restoration, privacy and mute.
   Clear View removes settled results without reconnecting or changing
   output. Pending refusal, late events and a new explicit turn checked.
-- [ ] Make fixed interrupted, failed, cancelled and recovered text
-  examples selectable without submission or playback.
-- [ ] Review first-run controls, legibility and offline startup errors.
+- [x] Recovery illustration: all four endings, exact draft/empty/result
+  pixels and zero playback. Private normal/small pointer and keyboard
+  walkthroughs checked active refusal, queued Enter and return.
+- [ ] Fix silent startup failure with an unavailable SDL display and
+  check missing development dependencies before compiling.
+- [ ] Review first-run controls and legibility at smaller sizes.
+- [ ] Check shortcuts and output selection when changing between the
+  recovery illustration and a muted or held desktop.
 
 ## Verified host checkpoints
 

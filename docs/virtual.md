@@ -23,6 +23,16 @@ Wait for the new selection to appear first. Enter or a Start press in
 the same input batch as a mode, language, route or mute change cannot
 opt in using the previous frame.
 
+**Recovery** (B) opens a separate, silent illustration when no turn
+is active or pending. Choose **Change ending** to cycle through Recovered,
+Interrupted, Cancelled and Failed. Use **Next** twice to see a provisional
+German draft disappear on connection loss, then the saved result for the
+same fictional request. Only Recovered has reply text. “Saved” describes
+the example, not a local save. Nothing is sent, written or played.
+The arrow keys move between the three controls; Enter selects. **Back to
+demo** (B) restores your earlier view and output choices without starting
+a turn. This is a fixed illustration, not a connection test.
+
 After settlement, **Clear View** (Delete) removes the displayed result,
 not any chat history. Guided returns to its first question; the weather
 comparison returns to Ambiguous. It keeps mute, privacy, the selected
@@ -220,6 +230,7 @@ Use `minimum` to check refusal one pixel below either minimum and
 exercise the 550×350 controls, animated eyes and draft/final text.
 Use `activation` for combined input batches and a separate fresh Start.
 Use `clear` for pending refusal, recovered text and clearing while muted.
+Use `recovery` for the four illustrated endings and return to the demo.
 Each creates a separate display and compares
 synthetic pixel regions in memory. It does not inspect your desktop.
 The separate display test uses a fixed fictional T1 projection with a
