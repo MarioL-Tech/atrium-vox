@@ -29,6 +29,12 @@ and wait for it to appear before starting. **Reply audio failed** means
 the final text is still available but no reply reached either dummy sink.
 There is no automatic retry.
 
+The fixed speech fixtures require finite resampler output and at least
+one nonzero PCM16 sample. The output count must match the input duration
+at the target rate to within one sample before padding the last block.
+These checks can catch empty or truncated conversions, not missing words,
+inaudible speech or a wrong transcript. They do not classify ambient audio.
+
 If the SDL display is unavailable, run the demo in a graphical desktop
 session. For a terminal-only controller check, use `./build/virtual-test`.
 

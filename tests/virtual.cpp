@@ -1,6 +1,7 @@
 #include "../sim/virtual.hpp"
 #include "projected.hpp"
 #include <iostream>
+#include <limits>
 #include <fstream>
 #include <sys/stat.h>
 
@@ -176,7 +177,28 @@ static void brokenPreview() {
     }
 }
 
+template<unsigned Hz>
+static void checkSpeechPacking() {
+    constexpr long n=Hz/50;
+    std::vector<float> samples(n+2,0.f);
+    auto pack=[&](long count,double expected) { return synthetic::packSpeech<Hz>(samples,count,expected); };
+    assert(pack(n,n).empty());
+    samples[0]=1.f/65536; // rounds toward zero in signed PCM16
+    assert(pack(n,n).empty());
+    samples[0]=-0.5f;
+    samples[n]=0.5f;
+    assert(pack(n/2,n).empty() && pack(n+2,n).empty());
+    assert(pack(-1,n).empty() && pack(n+3,n+3).empty());
+    auto clip=pack(n+1,n+0.25);
+    assert(clip.size()==2 && clip[0][0]==-16384 && clip[1][0]==16384 && !clip[1][1]);
+    assert(pack(n,n+1).size()==1 && pack(n+1,n).size()==2);
+    samples[n]=std::numeric_limits<float>::quiet_NaN();
+    assert(pack(n+1,n+1).empty() && pack(n,n).size()==1);
+}
+
 static void generationFailure() {
+    checkSpeechPacking<16000>();
+    checkSpeechPacking<24000>();
     // Drop the synthetic source rate after preflight. No provider or
     // external audio input is involved. Restore before testing recovery.
     auto fail=[](auto operation) {

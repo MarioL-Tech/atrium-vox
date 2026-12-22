@@ -117,8 +117,12 @@ is selected by a test result.
   programs. Initial generation failure now exits with a short message.
   A failed second Guided clip preserves the previous view but disables
   Start; reply failure preserves final text without playback or retry.
-- [ ] Check whether a successful resampler result with effectively
-  silent or truncated output can be mistaken for a usable sample.
+- [x] A successful converter could return all-zero PCM or half the
+  expected frames. Require nonzero PCM and duration within one sample
+  before padding. Across 600 generated clips the largest observed
+  deviation was under one sample. This does not verify intelligibility.
+- [ ] After a failed sample selection, replace conflicting Ready and
+  Start guidance with a clear recovery action even on small displays.
 - [x] On 560×364 the old launch margins left only 517×329. Prefer a
   550×350 client when it fits. Check exact fit, first Start, refusal
   one pixel short on either axis and fresh activation after resize.
