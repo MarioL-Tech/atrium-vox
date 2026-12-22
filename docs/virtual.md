@@ -287,6 +287,11 @@ Run one walkthrough at a time. A busy host can trigger the presentation
 watchdog even on a private display. A failed pixel or title check reports
 the test line and a known state, not the contents of arbitrary titles.
 List walkthroughs without opening a display: `bash tests/virtual-ui.sh --help`.
+To run every walkthrough at one size, use `bash tests/virtual-ui.sh all`
+or `bash tests/virtual-ui.sh --small all`. Allow several minutes. Each
+case gets a fresh private display, and a failure stops the sequence.
+Do not run the two commands concurrently. To investigate a failure,
+use the named walkthrough at the same size; no retries are automatic.
 For the guided walkthrough use `bash tests/virtual-ui.sh guided`
 or `bash tests/virtual-ui.sh --small guided`.
 Replace `guided` with `silence` to exercise all six silent examples.

@@ -2,18 +2,34 @@
 # Synthetic pixels only. Never use the caller's display or capture to disk.
 set -euo pipefail
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET app server
+walks=(default guided silence context once navigation resize minimum compact tiny activation clear recovery reconnect)
 usage() {
-    echo 'Usage: bash tests/virtual-ui.sh [--small] [default|guided|silence|context|once|navigation|resize|minimum|compact|tiny|activation|clear|recovery|reconnect]'
+    echo 'Usage: bash tests/virtual-ui.sh [--small] [walkthrough|all]'
+    echo "Walkthroughs: ${walks[*]}"
+    echo 'all runs each walkthrough in order, stopping on failure.'
 }
 screen=960x620
 scale=80
+size=()
 case ${1:-} in
     --help|-h) usage; exit 0 ;;
-    --small) screen=800x480; scale=64; shift ;;
+    --small) screen=800x480; scale=64; size=(--small); shift ;;
     "") if (( $# )); then shift; fi ;; # older empty size argument
 esac
 walk=${1:-default}
 (( $# <= 1 )) || { usage >&2; exit 2; }
+if [[ $walk == all ]]; then
+    for entry in "${walks[@]}"; do
+        echo "Private walkthrough: ${size[*]} $entry"
+        bash "$0" "${size[@]}" "$entry"
+    done
+    exit 0
+fi
+valid=false
+for entry in "${walks[@]}"; do
+    if [[ $entry == "$walk" ]]; then valid=true; break; fi
+done
+[[ $valid == true ]] || { usage >&2; exit 2; }
 initial=Ready
 case $walk in
     compact)
@@ -22,8 +38,6 @@ case $walk in
     tiny)
         if (( scale == 80 )); then screen=549x350; else screen=550x349; fi
         initial='Enlarge window to 550 x 350' ;;
-    default|guided|silence|context|once|navigation|resize|minimum|activation|clear|recovery|reconnect) ;;
-    *) usage >&2; exit 2 ;;
 esac
 for tool in Xvfb xdotool magick; do
     command -v "$tool" >/dev/null || { echo "Missing desktop test tool: $tool" >&2; exit 2; }
@@ -38,7 +52,10 @@ cleanup() {
     kill -CONT "$app" 2>/dev/null || true
     kill "$app" 2>/dev/null || true
   fi
-  if [[ -n ${server:-} ]]; then kill "$server" 2>/dev/null || true; fi
+  if [[ -n ${server:-} ]]; then
+    kill "$server" 2>/dev/null || true
+    wait "$server" 2>/dev/null || true
+  fi
   rm -f "$tmp/display" "$tmp/log"
   rmdir "$tmp"
 }
@@ -62,7 +79,7 @@ build/virtual-vox 2>/dev/null & app=$!
 # or initial synthesis takes longer than expected.
 w=
 for i in {1..120}; do
-    kill -0 "$app" 2>/dev/null || { echo 'Desktop exited before Ready' >&2; exit 1; }
+    kill -0 "$app" 2>/dev/null || { echo "Desktop exited before $initial" >&2; exit 1; }
     for candidate in $(xdotool search --onlyvisible --pid "$app" 2>/dev/null || :); do
         if [[ $(xdotool getwindowname "$candidate" 2>/dev/null) == "Virtual Vox | $initial"* ]]; then
             w=$candidate
@@ -76,14 +93,22 @@ report() {
     # Only report a known synthetic status, never arbitrary window text.
     local state=unknown title candidate stage reason
     title=$(xdotool getwindowname "$w" 2>/dev/null || :)
-    for candidate in Example Ready Stopped Muted Listening Processing Speaking Headphones Complete Wait Silent Enlarge Move; do
+    for candidate in Example Ready Stopped Muted Listening Processing Speaking Headphones Complete Wait Silent; do
         if [[ $title == "Virtual Vox | $candidate | "* ]]; then state=$candidate; break; fi
     done
+    case $title in
+        'Virtual Vox | Enlarge window to 550 x 350') state=Enlarge ;;
+        'Virtual Vox | Move face on screen') state=Move ;;
+    esac
     for stage in Draft Recovering Saved; do
         if [[ $title == "Virtual Vox | Example | $stage | "* ]]; then state="Example / $stage"; break; fi
     done
     for reason in 'DISPLAY STALLED' 'FOCUS LOST' 'LOCAL QUEUE STOPPED' 'OUTPUT CHANGED' 'GRANT EXPIRED' 'WINDOW CHANGED'; do
-        if [[ $title == *" | $reason" ]]; then state="$state / $reason"; break; fi
+        # A settled reply appends the mock sink after the stop reason.
+        if [[ $state != unknown && "$title | " == *" | $reason | "* ]]; then
+            state="$state / $reason"
+            break
+        fi
     done
     echo "$walk: $1 at line $2 (last: $state)" >&2
     if [[ $state == *'DISPLAY STALLED'* ]]; then

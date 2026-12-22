@@ -92,8 +92,13 @@ is selected by a test result.
 - [x] Recovery opens on Next in keyboard mode. Up and Down from there
   follow the actual rows. Checked disjoint control bounds on the main
   panel, Silence, guided replies and the illustration.
-- [ ] Offer a sequential private walkthrough suite for the documented
-  desktop checks. Stop at the first failure without retrying.
+- [x] All 14 walkthroughs passed sequentially at both private Xvfb sizes.
+  Both size selectors dispatched 14 unique cases in a mock; injected
+  failure on the third stopped the sequence with its exit code.
+- [x] Recognize the stop reason even before a mock sink receipt. Check
+  geometry, stall guidance and suppression of unknown title contents.
+- [ ] Check that exiting the window ends input processing immediately,
+  even when a Start or output change is queued behind the exit.
 - [x] On 560×364 the old launch margins left only 517×329. Prefer a
   550×350 client when it fits. Check exact fit, first Start, refusal
   one pixel short on either axis and fresh activation after resize.
