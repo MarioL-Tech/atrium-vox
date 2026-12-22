@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Atrium Vox · USB pairing</title>
+<style>
+body{background:#09111e;color:#eef6ff;font:16px/1.55 system-ui;max-width:540px;margin:6vh auto;padding:22px}
+strong,code{color:#51ebdc}p{color:#bdcee3}button{background:#51ebdc;border:0;border-radius:12px;font:inherit;font-weight:bold;padding:12px 20px}
+code{display:block;font-size:18px;overflow-wrap:anywhere}pre{white-space:pre-wrap}
+</style>
+<strong>Atrium Vox / USB pairing</strong>
+<h1>Set up your companion</h1>
+<p>Connect by USB, close other serial monitors and use desktop Chromium. Check the saved connection without restarting Wi-Fi or opening a setup network.</p>
+<button id="check">Check Wi-Fi</button>
+<p>Studio and network setup temporarily interrupt Wi-Fi. Studio and status require the new firmware.</p>
+<button id="edit">Open Studio</button>
+<button id="pair">Set up Wi-Fi</button>
+<pre id="status" role="status"></pre>
+<section hidden id="steps">
+<p>Join <strong>Atrium-Vox-Setup</strong> on your phone or computer using this temporary password:</p>
+<code id="key"></code>
+<p>Stay connected even without internet. Open <strong>http://192.168.4.1/</strong> on that device within five minutes. Keep this tab open to see the result.</p>
+</section>
+<script src="pair.js"></script></html>

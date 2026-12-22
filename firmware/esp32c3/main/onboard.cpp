@@ -1,0 +1,271 @@
+#include "studio.hpp"
+#include "esp_heap_caps.h"
+#include "driver/usb_serial_jtag.h"
+#include "esp_event.h"
+#include "esp_http_server.h"
+#include "esp_log.h"
+#include "esp_netif.h"
+#include "esp_wifi.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/event_groups.h"
+#include "nvs_flash.h"
+#include <atomic>
+
+#if !CONFIG_IDF_TARGET_ESP32C3 || !CONFIG_ESP_CONSOLE_NONE || !CONFIG_LOG_DEFAULT_LEVEL_NONE
+#error "Wi-Fi setup needs its separate C3 configuration with console and logging disabled"
+#endif
+#if CONFIG_ESP_COREDUMP_ENABLE || CONFIG_ESP_WIFI_NVS_ENABLED
+#error "Wi-Fi setup requires core dumps and automatic Wi-Fi storage disabled"
+#endif
+
+namespace {
+using namespace vox::setup;
+constexpr auto usbWait=pdMS_TO_TICKS(250);
+constexpr EventBits_t online=1, stopped=2;
+EventGroupHandle_t events;
+nvs_handle_t store;
+Stored saved;
+Settings trial;
+bool editing=false;
+esp_netif_t* sta=nullptr;
+std::atomic<bool> submitted{false};
+extern const char page[] asm("_binary_setup_html_start");
+extern const char studio[] asm("_binary_studio_html_start");
+extern const char script[] asm("_binary_studio_js_start");
+
+void status(const char* line) {
+    usb_serial_jtag_write_bytes(line,std::strlen(line),usbWait);
+}
+void report(bool configured,const char* nonce) {
+    esp_netif_ip_info_t info{};
+    bool connected=configured && (xEventGroupGetBits(events)&online) &&
+        esp_netif_is_netif_up(sta) && esp_netif_get_ip_info(sta,&info)==ESP_OK && info.ip.addr;
+    char line[112];
+    std::snprintf(line,sizeof line,"VOX:STATUS:%s:%s:%u:%u\n",nonce,
+        !configured ? "EMPTY" : connected ? "ONLINE" : "OFFLINE",
+        unsigned(heap_caps_get_free_size(MALLOC_CAP_8BIT)),
+        unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT)));
+    status(line);
+}
+[[noreturn]] void halt() {
+    status("VOX:ERROR\n");
+    for (;;) vTaskDelay(pdMS_TO_TICKS(1000));
+}
+void check(esp_err_t result) {
+    if (result!=ESP_OK) halt();
+}
+
+void event(void*,esp_event_base_t base,int32_t id,void*) {
+    if (base==IP_EVENT && id==IP_EVENT_STA_GOT_IP) xEventGroupSetBits(events,online);
+    if (base!=WIFI_EVENT) return;
+    if (id==WIFI_EVENT_STA_DISCONNECTED || id==WIFI_EVENT_STA_STOP)
+        xEventGroupClearBits(events,online);
+    if (id==WIFI_EVENT_STA_STOP || id==WIFI_EVENT_AP_STOP)
+        xEventGroupSetBits(events,stopped);
+}
+
+void stopRadio() {
+    xEventGroupClearBits(events,stopped);
+    check(esp_wifi_stop());
+    if (!(xEventGroupWaitBits(events,stopped,pdTRUE,pdFALSE,pdMS_TO_TICKS(3000))&stopped))
+        halt();
+    xEventGroupClearBits(events,online);
+}
+
+void station(const Settings& profile) {
+    wifi_config_t cfg{};
+    std::memcpy(cfg.sta.ssid,profile.ssid,std::strlen(profile.ssid));
+    std::memcpy(cfg.sta.password,profile.password,std::strlen(profile.password));
+    cfg.sta.threshold.authmode=WIFI_AUTH_WPA2_PSK;
+    check(esp_wifi_set_mode(WIFI_MODE_STA));
+    auto result=esp_wifi_set_config(WIFI_IF_STA,&cfg);
+    wipe(&cfg,sizeof cfg);
+    check(result);
+    check(esp_wifi_start());
+    check(esp_wifi_connect());
+}
+
+bool persist(const Stored& s) {
+    return nvs_set_blob(store,"profile",&s,sizeof s)==ESP_OK && nvs_commit(store)==ESP_OK;
+}
+
+esp_err_t reply(httpd_req_t* req,const char* text) {
+    httpd_resp_set_hdr(req,"Cache-Control","no-store");
+    httpd_resp_set_hdr(req,"Content-Security-Policy",
+        "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+    httpd_resp_set_hdr(req,"X-Content-Type-Options","nosniff");
+    return httpd_resp_sendstr(req,text);
+}
+esp_err_t form(httpd_req_t* req) {
+    char host[24]{};
+    if (httpd_req_get_hdr_value_str(req,"Host",host,sizeof host)!=ESP_OK ||
+        View(host)!="192.168.4.1") return ESP_FAIL;
+    if (!editing) return reply(req,page);
+    if (View(req->uri)=="/studio.js") {
+        httpd_resp_set_type(req,"application/javascript");
+        return reply(req,script);
+    }
+    if (View(req->uri)=="/settings") {
+        char json[256];
+        if (!format(preferences(saved),json,sizeof json)) return ESP_FAIL;
+        httpd_resp_set_type(req,"application/json");
+        return reply(req,json);
+    }
+    return reply(req,studio);
+}
+esp_err_t receive(httpd_req_t* req) {
+    char host[24]{},origin[32]{},type[64]{};
+    if (submitted.load() || !req->content_len || req->content_len>maxBody ||
+        httpd_req_get_hdr_value_str(req,"Host",host,sizeof host)!=ESP_OK ||
+        httpd_req_get_hdr_value_str(req,"Origin",origin,sizeof origin)!=ESP_OK ||
+        httpd_req_get_hdr_value_str(req,"Content-Type",type,sizeof type)!=ESP_OK ||
+        !allowed(host,origin,type)) return ESP_FAIL;
+    char body[maxBody]{};
+    size_t read=0;
+    const auto start=xTaskGetTickCount();
+    while (read<req->content_len && xTaskGetTickCount()-start<pdMS_TO_TICKS(5000)) {
+        int n=httpd_req_recv(req,body+read,req->content_len-read);
+        if (n<=0) break;
+        read+=n;
+    }
+    Preferences prefs;
+    const bool ok=read==req->content_len && (editing ?
+        parsePreferences(View(body,read),prefs) : parse(View(body,read),trial));
+    wipe(body,sizeof body);
+    if (!ok) {
+        httpd_resp_set_status(req,"400 Bad Request");
+        return reply(req,"Invalid settings. Return to setup and check lengths and characters.");
+    }
+    if (editing && !savePreferences(saved,prefs,persist)) {
+        httpd_resp_set_status(req,"500 Internal Server Error");
+        return reply(req,"Storage error. Check the device before retrying.");
+    }
+    auto result=reply(req,editing ? "Saved. The device will reconnect to Wi-Fi." :
+        "Testing connection. The setup network will close. Check USB for the result.");
+    submitted.store(true);
+    return result;
+}
+
+bool portal(Pairing& pairing) {
+    editing=pairing.request==Request::Studio;
+    wifi_config_t cfg{};
+    constexpr char ssid[]="Atrium-Vox-Setup";
+    std::memcpy(cfg.ap.ssid,ssid,sizeof ssid);
+    std::memcpy(cfg.ap.password,pairing.key,32);
+    pairing.clear();
+    cfg.ap.max_connection=1;
+    cfg.ap.authmode=WIFI_AUTH_WPA2_PSK;
+    cfg.ap.channel=1;
+    check(esp_wifi_set_mode(WIFI_MODE_AP));
+    auto result=esp_wifi_set_config(WIFI_IF_AP,&cfg);
+    wipe(&cfg,sizeof cfg);
+    check(result);
+    check(esp_wifi_start());
+
+    submitted.store(false);
+    httpd_config_t config=HTTPD_DEFAULT_CONFIG();
+    config.stack_size=6144;
+    config.max_open_sockets=3;
+    config.lru_purge_enable=true;
+    config.recv_wait_timeout=3;
+    config.send_wait_timeout=3;
+    httpd_handle_t server=nullptr;
+    httpd_uri_t root{},join{},js{},settings{};
+    root.uri="/"; root.method=HTTP_GET; root.handler=form;
+    join.uri=editing ? "/settings" : "/join"; join.method=HTTP_POST; join.handler=receive;
+    js.uri="/studio.js"; js.method=HTTP_GET; js.handler=form;
+    settings.uri="/settings"; settings.method=HTTP_GET; settings.handler=form;
+    bool ready=httpd_start(&server,&config)==ESP_OK;
+    if (ready) ready=httpd_register_uri_handler(server,&root)==ESP_OK &&
+                     httpd_register_uri_handler(server,&join)==ESP_OK;
+    if (ready && editing) ready=httpd_register_uri_handler(server,&js)==ESP_OK &&
+                                httpd_register_uri_handler(server,&settings)==ESP_OK;
+    if (ready) {
+        status("VOX:READY\n");
+        const auto start=xTaskGetTickCount();
+        while (!submitted.load() && xTaskGetTickCount()-start<pdMS_TO_TICKS(300000))
+            vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    if (server) check(httpd_stop(server));
+    stopRadio();
+    if (!ready || !submitted.load()) {
+        status(ready ? "VOX:EXPIRED\n" : "VOX:ERROR\n");
+        return false;
+    }
+    return true;
+}
+}
+
+extern "C" void app_main() {
+    esp_log_level_set("*",ESP_LOG_NONE);
+    usb_serial_jtag_driver_config_t usb=USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
+    ESP_ERROR_CHECK(usb_serial_jtag_driver_install(&usb));
+    check(nvs_flash_init()); // never auto-erase an existing partition
+    check(nvs_open("vox",NVS_READWRITE,&store));
+    size_t size=sizeof saved;
+    auto read=nvs_get_blob(store,"profile",&saved,&size);
+    bool configured=read==ESP_OK && loaded(saved,size);
+    if (!configured && read!=ESP_ERR_NVS_NOT_FOUND) halt();
+
+    events=xEventGroupCreate();
+    if (!events) halt();
+    check(esp_netif_init());
+    check(esp_event_loop_create_default());
+    sta=esp_netif_create_default_wifi_sta();
+    if (!esp_netif_create_default_wifi_ap() || !sta) halt();
+    check(esp_event_handler_register(WIFI_EVENT,ESP_EVENT_ANY_ID,event,nullptr));
+    check(esp_event_handler_register(IP_EVENT,IP_EVENT_STA_GOT_IP,event,nullptr));
+    wifi_init_config_t wifi=WIFI_INIT_CONFIG_DEFAULT();
+    wifi.nvs_enable=0;
+    check(esp_wifi_init(&wifi));
+    check(esp_wifi_set_storage(WIFI_STORAGE_RAM));
+    if (configured) station(saved.network);
+    Pairing pairing;
+    auto last=xTaskGetTickCount();
+    for (;;) {
+        char c=0;
+        if (usb_serial_jtag_read_bytes(&c,1,usbWait)==1 && pairing.feed(c)) {
+            if (pairing.request==Request::Status) {
+                report(configured,pairing.key);
+                pairing.clear();
+                continue;
+            }
+            if (pairing.request==Request::Studio && !configured) {
+                pairing.clear();
+                status("VOX:EMPTY\n");
+                continue;
+            }
+            if (configured) stopRadio();
+            bool accepted=false;
+            const bool submittedOk=portal(pairing);
+            if (submittedOk && editing) {
+                status("VOX:UPDATED\n");
+            } else if (submittedOk) {
+                status("VOX:TESTING\n");
+                station(trial);
+                bool joined=xEventGroupWaitBits(events,online,pdFALSE,pdFALSE,pdMS_TO_TICKS(20000))&online;
+                accepted=accept(trial,joined,[](const Settings& network) {
+                    Stored candidate{network,saved.extras};
+                    bool ok=persist(candidate);
+                    wipe(&candidate,sizeof candidate);
+                    return ok;
+                });
+                if (accepted) {
+                    saved.network=trial;
+                    configured=true;
+                    status("VOX:SAVED\n");
+                } else {
+                    stopRadio();
+                    status(joined ? "VOX:ERROR\n" : "VOX:FAILED\n");
+                }
+            }
+            wipe(&trial,sizeof trial);
+            if (!accepted && configured) station(saved.network);
+            last=xTaskGetTickCount();
+        }
+        if (configured && xTaskGetTickCount()-last>=pdMS_TO_TICKS(30000)) {
+            last=xTaskGetTickCount();
+            if (!(xEventGroupGetBits(events)&online)) esp_wifi_connect();
+        }
+    }
+}

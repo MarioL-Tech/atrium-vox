@@ -21,7 +21,8 @@ with (root / "partitions.csv").open() as source:
             sys.exit(f"Misaligned app: {name}")
         slots[name] = (kind, subtype, start, size)
 
-if (slots.get("otadata") != ("data", "ota", 0xd000, 0x2000)
+if (slots.get("nvs") != ("data", "nvs", 0x9000, 0x4000)
+        or slots.get("otadata") != ("data", "ota", 0xd000, 0x2000)
         or slots.get("ota_0") != ("app", "ota_0", 0x10000, 0x1f0000)
         or slots.get("ota_1") != ("app", "ota_1", 0x200000, 0x1f0000)):
     sys.exit("Unexpected A/B layout")
@@ -29,11 +30,12 @@ print(f"Partition plan: two {slots['ota_0'][3]} byte slots, {flash-end} bytes at
 
 if len(sys.argv) > 1:
     out = Path(sys.argv[1])
+    app = "vox_setup.bin" if sys.argv[2:] == ["setup"] else "vox_probe.bin"
     expected = {
         "0x0": "bootloader/bootloader.bin",
         "0x8000": "partition_table/partition-table.bin",
         "0xd000": "ota_data_initial.bin",
-        "0x10000": "vox_probe.bin",
+        "0x10000": app,
     }
     manifest = json.loads((out / "flasher_args.json").read_text())
     if manifest["flash_files"] != expected or manifest["extra_esptool_args"]["chip"] != "esp32c3":
@@ -47,10 +49,15 @@ if len(sys.argv) > 1:
             sys.exit(f"Generated table mismatch: {name}")
         if name.startswith("ota_") and (kind, sub) != (0, 0x10 + int(name[-1])):
             sys.exit("Invalid OTA slot type")
-    for path, limit in [("bootloader/bootloader.bin", 0x8000), ("vox_probe.bin", slots["ota_0"][3])]:
+    for path, limit in [("bootloader/bootloader.bin", 0x8000), (app, slots["ota_0"][3])]:
         image = (out / path).read_bytes()
         if len(image)<24 or image[0]!=0xe9 or int.from_bytes(image[12:14], "little")!=5 or len(image)>limit:
             sys.exit(f"Not a fitting ESP32-C3 image: {path}")
         if image[23]!=1 or hashlib.sha256(image[:-32]).digest()!=image[-32:]:
             sys.exit(f"Missing or incorrect image digest: {path}")
+        if path == "vox_setup.bin":
+            for asset in ("setup.html", "studio.html", "studio.js"):
+                content = (root / "main" / asset).read_bytes()
+                if not content or content + b"\0" not in image:
+                    sys.exit(f"Missing or stale embedded asset: {asset}")
         print(f"{path}: {len(image)} bytes; {limit-len(image)} bytes remaining")

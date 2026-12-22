@@ -1,7 +1,9 @@
 # Can Vox fit on a SuperMini?
 
-**The USB diagnostic probe fits; the full device remains unverified.** The
-[ESP-IDF build](native.md) used 154,704 bytes in one 2,031,616-byte slot
+**The USB probe and Wi-Fi prototype fit separately; the full device remains
+unverified.** The [onboarding image with Studio](onboarding.md#esp32-c3-build-measurements)
+uses 36.43% of one application slot and 33.41% of linker-reported DRAM. The
+smaller [USB diagnostic](native.md) used 154,704 bytes in one 2,031,616-byte slot
 and reported 57,082 bytes of DRAM usage. Read-only ROM diagnostics identified the connected
 ESP32-C3 SuperMini as revision v0.4 with 4 MiB embedded XMC flash, a 40 MHz
 crystal and native USB Serial/JTAG. This does not verify board power routing. The

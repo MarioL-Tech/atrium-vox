@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vox Studio · Device</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:20px;max-width:620px;background:#09111e;color:#edf6ff;font:16px/1.5 system-ui;color-scheme:dark}
+header,label,.line{display:flex;align-items:center;justify-content:space-between;gap:12px}
+strong,output{color:#56edda}small,p{color:#a6bad1}h1{font-size:26px;margin:6px 0}
+fieldset,details,footer{margin:14px 0;background:#111e30;border:1px solid #293d54;border-radius:16px;padding:14px;min-width:0}
+label{margin:10px 0}input,select,button{background:#0b1524;color:inherit;font:inherit;border:1px solid #395068;border-radius:9px;padding:9px;min-width:0;max-width:56%}
+input{accent-color:#56edda}input[type=checkbox]{width:22px;height:22px}summary{cursor:pointer;font-weight:600}
+button{color:#09212b;background:#56edda;font-weight:bold;max-width:none;width:100%;padding:12px}
+button:disabled{opacity:.5}footer{position:sticky;bottom:6px}footer p{margin:0 0 8px}
+#face{width:88px;height:88px;flex-shrink:0;border:2px solid currentColor;border-radius:50%;display:flex;align-items:center;justify-content:center;gap:16px;color:#56edda}
+#face i{width:12px;height:25px;border-radius:50%;background:currentColor}
+</style>
+<header><div><strong>Atrium / Device</strong><h1>Vox Studio</h1><small>Temporary setup network</small></div>
+<div id="face" aria-hidden="true"><i></i><i></i></div></header>
+<p>Preview and store preferences. Display, sound and agent connections are not active on this firmware.</p>
+<p id="loading" role="status">Reading settings…</p>
+<form hidden id="prefs" autocomplete="off" method="post" action="/settings">
+<fieldset><strong>Companion</strong>
+<label>Name<input name="name" required maxlength="24" pattern="[a-zA-Z0-9 _\-]+"></label>
+<label>Brightness <output id="light"></output><input name="brightness" type="range" min="20" max="100"></label>
+<label>Personality<select name="profile"></select></label>
+<label>Color<select name="theme"></select></label>
+<label>Motion<select name="pack"></select></label>
+<label>Home view<select name="view"></select></label>
+<label>Volume <output id="level"></output><input name="volume" type="range" min="0" max="100"></label>
+<label>Power saving<select name="eco"></select></label></fieldset>
+<details><summary>Agent permissions</summary>
+<p>Actuarius is the default companion. Full access excludes microphone capture, physical mute, permissions and firmware changes.</p>
+<label>Actuarius<select name="actuarius"></select></label>
+<label>Inbox<select name="inbox"></select></label>
+<label>Planner<select name="planner"></select></label></details>
+<details><summary>Available apps</summary><p>Eyes stays available. Monitor and Visualizer are demos.</p><div id="apps"></div></details>
+<input type="hidden" name="enabled">
+<footer><p id="result" role="status">Saving closes this setup network.</p><button>Save to device</button></footer>
+</form>
+<script src="/studio.js"></script></html>

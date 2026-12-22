@@ -10,6 +10,13 @@ bare 4 MiB ESP32-C3. The interactive simulator runs on the desktop.
 Conversation, AI choices and cross-device actions are simulated. The probe
 does not drive the display, microphones, amplifier or radios.
 
+An [experimental Wi-Fi onboarding target](docs/onboarding.md) is separate
+from the USB probe. Initial USB pairing, setup AP, browser configuration
+and Wi-Fi join/save passed on a C3 SuperMini. USB status confirmed Wi-Fi
+reconnection after a firmware update and reset, not yet after power loss.
+The tester opened the device-hosted Studio editor over its temporary
+protected setup network, not the home LAN.
+
 ![Vox reactions, listening, focus timer, weather, bedtime and morning](docs/vox.gif)
 
 ## Vox Studio

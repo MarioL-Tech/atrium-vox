@@ -28,7 +28,8 @@ not runtime free heap or a projection for Wi-Fi, display and I²S drivers.
 
 ## Build
 
-From the repository root, with a host C++17 compiler and Python 3:
+From the repository root, with a host C++17 compiler, Python 3 and Node.js
+(for the simulated USB pairing test):
 
 ```sh
 bash build-c3.sh test

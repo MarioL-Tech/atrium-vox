@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Atrium Vox · Setup</title>
+<style>
+*{box-sizing:border-box}body{background:#09111e;color:#eef6ff;font:16px/1.5 system-ui;margin:0 auto;padding:24px;max-width:470px}
+strong{color:#51ebdc}p{color:#b4c6de}label{display:block;margin:18px 0}
+input,button{display:block;width:100%;margin-top:5px;padding:12px;border:1px solid #395069;border-radius:10px;background:#132137;color:inherit;font:inherit}
+button{background:#51ebdc;color:#081526;font-weight:bold}
+</style>
+<strong>Atrium Vox / Setup</strong>
+<h1>Connect to Wi-Fi</h1>
+<p>Enter the exact name of a 2.4 GHz WPA2 Personal network. Use only a trusted setup device. Settings are stored unencrypted on this prototype.</p>
+<form action="/join" method="post" autocomplete="off">
+<label>Network name<input name="ssid" required maxlength="32" autocapitalize="off" spellcheck="false"></label>
+<label>Wi-Fi password<input name="password" type="password" required minlength="8" maxlength="63" autocomplete="off"></label>
+<label>Companion name<input name="name" required value="Vox" maxlength="24" pattern="[a-zA-Z0-9 _\-]+"></label>
+<label>Brightness (%)<input type="number" name="brightness" min="20" max="100" required value="80"></label>
+<p>The setup network will close. Check USB for the result. Your previous profile stays saved until the connection succeeds.</p>
+<button>Test and save</button>
+</form></html>
