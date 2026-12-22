@@ -42,7 +42,8 @@ is selected by a test result.
 - [x] Desktop activation checks: focus, X11 unmap/restore, repeated keys,
   stalled presentation, pending clicks and early Shift release. A stalled
   opt-in previously started after resume; it now needs a fresh action.
-  Stale mute can silence, not unmute. The output override remains scoped.
+  Stale mute can silence, not unmute. Releasing an older pointer press
+  no longer reverses keyboard Stop or mute. The output override remains scoped.
 - [x] Measured idle rendering on a private software display. Keep the
   20 ms audio cadence separate from visible idle and hidden event waits.
   See [Virtual Vox](virtual.md) for scope and measurements.
@@ -60,6 +61,9 @@ is selected by a test result.
   playback or let a late headphone block through. Checked bounded
   counter wrap on both simulated sinks, queued and direct callbacks,
   driver ticks, stale bindings and fresh opt-in. See [limits](virtual.md#clock-boundaries).
+- [x] Desktop synthesis and frame zero now run on separate steps.
+  Compared 75 ms before and after queue insertion. Verified interruption
+  and original grant expiry before the first block on both dummy sinks.
 - [x] Tested delayed stream end and driver completion after mute, expiry,
   disconnect, stop and revocation. Ten queue/driver cases preserve late
   text and the new opt-in. A retired bridge now ignores even playback.end.

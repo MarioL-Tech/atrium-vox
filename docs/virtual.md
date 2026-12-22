@@ -49,7 +49,10 @@ simulator. Only after presenting a listening frame does the host confirm
 the current epoch and feed the synthetic 16 kHz question. A stalled
 indicator, Stop, mute, minimization or focus loss fails closed. After a
 stall of 120 ms or more, wait for a fresh visible frame and start a new
-turn. An old press cannot be completed on restore. Buffered mute can
+turn. An old press cannot be completed on restore. A keyboard shortcut
+also cancels an unfinished click, except for a pending Stop or a click
+that still mutes. Releasing Start after keyboard Stop cannot opt in,
+and releasing Mute after keyboard mute cannot unmute. Buffered mute can
 silence the demo but cannot unmute it. This is a simulator threshold,
 not a hardware timing guarantee. The existing activity
 gate and endpoint feed V1 capture into an in-memory fixture. A scripted
@@ -62,6 +65,15 @@ transfer or replay follows Stop. Changing speaker or privacy during a turn
 interrupts it. This is a desktop simulation, not physical scanout proof.
 
 ## Clock boundaries
+
+The grant starts **before** synchronous reply synthesis. The first
+frame is delivered on the next checked host step, normally 20 ms later.
+Previously an injected 75 ms synthesis delay made a new local block look
+stale even though the presentation was still fresh. With separate steps
+that delay consumes grant time but not queue time. A local block already
+queued for 60 ms or more is still discarded; mock headphones normally
+consume their block within the delivery step. Stop, mute and route loss
+can interrupt before frame zero without losing the saved answer.
 
 The desktop measures a 5 s candidate window from the endpoint and a
 10 s playback window from the grant, not from the latest frame. Both

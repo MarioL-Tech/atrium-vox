@@ -49,7 +49,13 @@ int main() {
     auto fresh=[&] {
         return presented && Clock::now()-*presented<std::chrono::milliseconds(VirtualVox::presentationMs);
     };
+    auto pressed=Panel::None;
     auto action=[&](Panel::Control control,bool once) {
+        // A shortcut supersedes an unfinished click. Preserve a pending
+        // Stop or mute, but never let a release undo a newer mute.
+        if(pressed!=Panel::Stop && !(pressed==Panel::Mute && control!=Panel::Mute &&
+                                    app.view().state()!=State::Muted))
+            pressed=Panel::None;
         // Buffered input may still make things quieter, never unmute,
         // clear a held route, or grant a fresh listening epoch.
         if((!fresh() || !foreground()) && control!=Panel::Stop &&
@@ -71,7 +77,6 @@ int main() {
         case Panel::None: break;
         }
     };
-    auto pressed=Panel::None;
     bool pressOnce=false,shift=false;
     auto suspend=[&] {
         presented.reset();

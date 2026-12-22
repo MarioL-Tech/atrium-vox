@@ -270,7 +270,12 @@ public:
         }
         // Only the prepared synthetic line has matching generated audio.
         if(text()->reply()!=peer.script.answer) { stop(); return; }
-        if(!speaker && !headphones && !open(now)) { stop(); return; }
+        if(!speaker && !headphones) {
+            // Synthesis is synchronous. Keep the grant anchored here, but
+            // let the next checked host step deliver the first new frame.
+            if(!open(now)) stop();
+            return;
+        }
         play(now);
     }
 };

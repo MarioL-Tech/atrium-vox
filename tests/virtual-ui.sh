@@ -43,7 +43,13 @@ check() {
         fi
         sleep .05
     done
-    echo "Missing simulated state: $1" >&2
+    # Only report a known synthetic status, never arbitrary window text.
+    state=unknown
+    title=$(xdotool getwindowname "$w")
+    for candidate in Ready Stopped Muted Listening Processing Speaking Headphones Complete Wait; do
+        if [[ $title == "Virtual Vox | $candidate | "* ]]; then state=$candidate; break; fi
+    done
+    echo "Missing simulated state: $1 at line ${BASH_LINENO[0]} (last: $state)" >&2
     exit 1
 }
 key() { xdotool key --delay 55 "$@"; }
@@ -151,6 +157,16 @@ sleep .15; check 'Stopped | Offline'
 move 112 515; xdotool mousedown 1; sleep .1
 stall
 xdotool mouseup 1; sleep .18; check 'Stopped | Offline'
+# A newer keyboard action takes precedence over an unfinished click.
+move 112 515; xdotool mousedown 1; sleep .1; key x
+xdotool mouseup 1; sleep .15; check 'Stopped | Offline'
+move 418 512; xdotool mousedown 1; sleep .1; key m; check Muted
+xdotool mouseup 1; sleep .15; check Muted
+key m; check Stopped
+# A pending mute remains conservative across a different shortcut.
+move 418 512; xdotool mousedown 1; sleep .1; key Return; check Listening
+xdotool mouseup 1; check Muted
+key m; check Stopped
 # Focus returns with Enter already queued, not a new opt-in.
 xdotool windowfocus "$root"; sleep .12
 kill -STOP "$app"

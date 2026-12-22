@@ -169,6 +169,67 @@ static void brokenPreview() {
     }
 }
 
+// Synthesis can occupy a whole host step. No frame has arrived yet;
+// only delay AFTER insertion counts against the 60 ms queue lifetime.
+static void firstBlock() {
+    enum Cut { Stop, Mute, Route, Disconnect, Expiry };
+    for(bool remote:{false,true}) for(auto cut:{Stop,Mute,Route,Disconnect,Expiry}) {
+        Run run;
+        auto& app=run.app;
+        if(remote) { app.privacy(); assert(app.select(Out::Headphones)); }
+        run.preview();
+        for(unsigned n=0;n<50 && app.waiting();++n) run.step();
+        assert(app.active() && !app.buffered() && !run.peer.answer.empty());
+        assert(trace.back().at("type")=="playback.start");
+        auto late=trace.back();
+        late.erase("format");
+        late["type"]="playback.frame";
+        late["sequence"]=0;
+        late["audio"]=std::string(1280,'A');
+        switch(cut) {
+        case Stop: app.stop(); break; // also used by SDL focus loss
+        case Mute: app.mute(); break;
+        case Route:
+            if(remote) app.availability();
+            else assert(app.select(Out::Text));
+            break;
+        case Disconnect: app.reconnect(); break;
+        case Expiry: run.now+=10000; app.tick(run.now); break;
+        }
+        assert(!app.active() && !app.epoch() && !app.buffered());
+        assert(app.receive(late,run.now)==Result::Ignore);
+        if(cut==Mute) app.mute();
+        if(cut==Route && remote) app.availability();
+        run.step();
+        assert(app.receive(late,run.now)==Result::Ignore);
+        assert(trace.back().at("type")=="playback.start");
+        assert(!app.active() && !app.buffered() && !app.sink().blocks && !app.sink(true).blocks);
+        assert(!app.sink().tails && !app.sink(true).tails);
+        assert(app.text()->reply()==german.answer && app.audio().submissions==1);
+    }
+    for(bool remote:{false,true}) for(unsigned delay:{59u,60u,75u,10000u}) {
+        Run run;
+        auto& app=run.app;
+        if(remote) assert(app.select(Out::Headphones));
+        run.preview();
+        for(unsigned n=0;n<50 && app.waiting();++n) run.step();
+        assert(app.active() && !run.peer.answer.empty() && !app.buffered());
+        assert(trace.back().at("type")=="playback.start" && !app.sink(remote).blocks);
+        const auto opened=run.now;
+        app.tick(opened+delay);
+        if(delay<10000) {
+            assert(app.active() && app.buffered()==unsigned(!remote));
+            assert(app.sink(remote).blocks==unsigned(remote));
+            app.tick(opened+delay+delay);
+            assert(app.active()==(remote || delay<60));
+            assert(app.sink(remote).blocks==(remote ? 2u : unsigned(delay<60)));
+        }
+        app.tick(opened+10000);
+        assert(!app.active() && !app.buffered() && !app.sink(remote).tails);
+        assert(app.text()->reply()==german.answer && app.audio().submissions==1);
+    }
+}
+
 // Compare the same bounded grant at ordinary uptime, crossing the counter
 // after expiry, while still valid, and before the grant even opens.
 static void playbackClock() {
@@ -183,7 +244,7 @@ static void playbackClock() {
         run.preview();
         for(unsigned n=0;n<50 && run.app.waiting();++n) run.step();
         assert(run.app.active() && run.app.remotePlaying()==remote);
-        assert(trace.back().at("type")=="playback.frame");
+        assert(trace.back().at("type")=="playback.start");
         return run.now;
     };
     Run calibration;
@@ -196,6 +257,8 @@ static void playbackClock() {
         Run run;
         auto& app=run.app;
         assert(open(run,opened-delay,remote)==opened);
+        run.step();
+        assert(trace.back().at("type")=="playback.frame");
         auto frame=trace.back();
         frame["sequence"]=1;
         auto stale=frame;
@@ -316,6 +379,7 @@ int main(int argc,char** argv) {
     }
     projectedAnswers();
     brokenPreview();
+    firstBlock();
     playbackClock();
     Run run;
     auto& a=run.app;
