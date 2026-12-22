@@ -61,6 +61,25 @@ Private output moves only the headphone meter. No chat cancellation,
 transfer or replay follows Stop. Changing speaker or privacy during a turn
 interrupts it. This is a desktop simulation, not physical scanout proof.
 
+## Desktop rendering
+
+The simulator requests a software window framebuffer, waits up to 40 ms
+between idle frames and wakes for input. Active turns retain 20 ms audio
+steps. Hidden windows skip rendering entirely; pending text can still
+settle. A window event wakes the hidden wait. Restoring a window still
+requires a new visible presentation and a fresh action to start a turn.
+
+On one private Xvfb desktop at 880×560, four-second intervals measured
+30.0% of one core visible and 30.25% minimized before the change, then
+3.75% and below the sampling resolution. Resident memory in that run
+went from about 119 to 19 MiB. These are host observations, not device
+or battery measurements. In a separate comparison, direct synthetic X11
+keypress to title update took a median 14.1 ms before and 1.1 ms after
+for Stop during playback (four samples each). This does not measure
+sound or scanout latency. Subprocess-driven timings were much noisier.
+The first action after restore, idle animation, Stop during playback
+and input after a deliberate stall are checked separately.
+
 ## Independent tests
 
 Run `bash tests/virtual-ui.sh` after building with Xvfb, xdotool and

@@ -50,6 +50,8 @@ answer() { pixels 400x44+440+250; }
 check Ready
 xdotool windowfocus "$w"
 idle=$(eyes)
+sleep .42
+[[ -n $idle && $(eyes) != "$idle" ]] || { echo 'idle face did not move'; exit 1; }
 key Return; check Listening
 listen=$(eyes)
 check 'Processing | Draft'
@@ -117,6 +119,11 @@ key Return; check Listening
 blur; check 'Stopped | Offline'
 key Return; check Listening
 hide; check 'Stopped | Offline'
+# Wait beyond a hidden idle timeout. First fresh opt-in after restore
+# must be usable without repeating the action.
+xdotool windowunmap "$w"; sleep .7
+xdotool windowmap "$w" windowfocus "$w"; sleep .08
+key Return; check Listening; key x; check 'Stopped | Offline'
 # A press queued against a stalled window cannot opt in on resume.
 stall Return
 check 'Stopped | Offline'

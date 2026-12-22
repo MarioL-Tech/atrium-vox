@@ -43,8 +43,9 @@ is selected by a test result.
   stalled presentation, pending clicks and early Shift release. A stalled
   opt-in previously started after resume; it now needs a fresh action.
   Stale mute can silence, not unmute. The output override remains scoped.
-- [ ] Measure idle rendering before changing the desktop frame budget;
-  preserve motion, input latency and the simulated listening indicator.
+- [x] Measured idle rendering on a private software display. Keep the
+  20 ms audio cadence separate from visible idle and hidden event waits.
+  See [Virtual Vox](virtual.md) for scope and measurements.
 - [ ] Check the desktop controls at lower resolutions and under scaling,
   including pointer targets and keyboard-only use.
 - [x] Tested delayed stream end and driver completion after mute, expiry,

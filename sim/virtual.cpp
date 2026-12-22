@@ -8,6 +8,9 @@ using Out=VirtualVox::Out;
 int main() {
     SDL_SetMainReady();
     SDL_setenv("SDL_AUDIODRIVER","dummy",1);
+    // The panel already uses a software renderer. Avoid a second graphics
+    // context just for uploading the window framebuffer.
+    SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION,"0");
     if(SDL_Init(SDL_INIT_VIDEO)!=0) return 1;
     auto window=SDL_CreateWindow("Virtual Vox",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,880,560,0);
     auto renderer=window ? SDL_CreateRenderer(window,-1,SDL_RENDERER_SOFTWARE) : nullptr;
@@ -113,6 +116,15 @@ int main() {
             }
         }
         if(!running) break;
+        auto flags=SDL_GetWindowFlags(window);
+        if(flags&(SDL_WINDOW_MINIMIZED|SDL_WINDOW_HIDDEN)) {
+            suspend();
+            // Text may settle while hidden. Never render, acknowledge a
+            // scanout, or replay missed input blocks on restore.
+            if(app.waiting()) app.tick(SDL_GetTicks());
+            SDL_WaitEventTimeout(nullptr,app.waiting() ? 20 : 500);
+            continue;
+        }
         // A newly enabled epoch must be presented before its first sample.
         auto epoch=app.epoch();
         if(!panel.draw(window,app,peer,SDL_GetTicks())) { app.stop(); return 1; }
@@ -130,8 +142,11 @@ int main() {
             app.tick(now);
             last=now;
         }
+        // A visible idle frame stays well inside the freshness budget.
+        // Wake on real events even between 20 ms audio deadlines.
         auto elapsed=SDL_GetTicks()-last;
-        if(elapsed<20) SDL_Delay(20-elapsed);
+        if(!app.active() && !app.waiting()) SDL_WaitEventTimeout(nullptr,40);
+        else if(elapsed<20) SDL_WaitEventTimeout(nullptr,int(20-elapsed));
     }
     app.stop();
     espeak_Terminate();
