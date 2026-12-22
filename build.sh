@@ -4,10 +4,10 @@ cd "$(dirname "$0")"
 mkdir -p build
 compile=("${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -pedantic -O2)
 case "${1:-all}" in
-  all|test|sim|voice|studio|relay|voice-contract|onboarding|wake-probe|conversation|pipeline|virtual) ;;
-  *) echo 'Usage: bash build.sh [all|test|sim|voice|studio|relay|voice-contract|onboarding|wake-probe|conversation|pipeline|virtual]' >&2; exit 2 ;;
+  all|test|sim|voice|studio|relay|voice-contract|onboarding|wake-probe|conversation|pipeline|virtual|virtual-trial) ;;
+  *) echo 'Usage: bash build.sh [all|test|sim|voice|studio|relay|voice-contract|onboarding|wake-probe|conversation|pipeline|virtual|virtual-trial]' >&2; exit 2 ;;
 esac
-if [[ ${1:-all} == virtual ]]; then
+if [[ ${1:-all} == virtual || ${1:-all} == virtual-trial ]]; then
   command -v "${compile[0]}" >/dev/null 2>&1 ||
     { echo 'Virtual Vox needs a C++17 compiler. Check CXX or c++ on PATH.' >&2; exit 2; }
   command -v pkg-config >/dev/null 2>&1 ||
@@ -23,6 +23,11 @@ if [[ ${1:-all} == virtual ]]; then
   fi
   flags=$(pkg-config --cflags --libs espeak-ng samplerate nlohmann_json mbedcrypto)
   video=$(pkg-config --cflags --libs sdl2)
+  if [[ $1 == virtual-trial ]]; then
+    "${compile[@]}" -DVOX_RELAY_TRIAL sim/virtual.cpp $flags $video -o build/virtual-trial
+    echo 'Ready: bash tests/relay-trial.sh /absolute/path/to/atrium-relay'
+    exit
+  fi
   "${compile[@]}" tests/virtual.cpp $flags -o build/virtual-test
   ./build/virtual-test
   "${compile[@]}" tests/virtual-display.cpp $flags $video -o build/virtual-display

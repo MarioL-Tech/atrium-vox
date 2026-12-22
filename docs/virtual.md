@@ -333,6 +333,47 @@ and input after a deliberate stall are checked separately.
 
 ## Independent tests
 
+### One German turn through disposable offline Relay
+
+This optional Linux test drives the **actual SDL window on a private
+Xvfb display**. It does not open your desktop. Use the normal development
+dependencies above, Xvfb, xdotool, ImageMagick 7, Python 3, iproute2,
+util-linux with unprivileged user/network namespaces and a trusted local
+Relay checkout with its offline debug binary already built. From Vox:
+
+```sh
+bash build.sh virtual-trial
+bash tests/relay-trial.sh /absolute/path/to/atrium-relay
+```
+
+The runner prints the name of a synthetic PNG in `build/`. Open that
+file to see the saved answer. The trial is a separate executable, not
+an option in the normal desktop. Do not run it directly or redirect
+its pipes to files. If isolation is unavailable, stop rather than
+running Relay in the host network namespace.
+
+The runner presses Enter only after Ready. It checks an early Stop
+leaves the temporary conversation empty. In a fresh window the same
+explicit Start runs a generated German question. After admission, one
+bounded V1 capture goes to Relay's existing offline test harness. It
+checks the PCM and uses the known transcript, **not recognition**.
+Only Relay submits to a fresh fake-worker chat. Its disconnect helper
+obtains the first delta and reads the saved result before returning
+both. This is not live token streaming. No actual account or provider
+is involved. Temporary server authorization stays out of the window.
+
+The same window receives the projected draft and saved snapshot via
+a separate nonblocking T1 pipe. No full history row, scripted reply,
+reply synthesis or output device. The trial compares both displayed
+text regions against the returned text and verifies the final against
+the single saved row. Repeated Start and reconnect cannot submit again.
+Wrong ID, premature EOF or expiry after eight seconds clears the draft
+and closes the trial without retry. A missing reply does not establish
+whether Relay saved a turn. These pipes are a single-use test adapter,
+not a product transport or a change to either draft.
+
+### Standalone display checks
+
 For a terminal-only run after building, use the same dummy video path
 as the Linux package check:
 

@@ -109,7 +109,10 @@ tests/public_source.py
 tests/projected.hpp
 tests/raw_frames.cpp
 tests/relay-draft1.json
+tests/relay-trial.py
+tests/relay-trial.sh
 tests/relay.cpp
+tests/relay_trial.hpp
 tests/release.py
 tests/setup.cpp
 tests/studio.cjs

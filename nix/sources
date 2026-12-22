@@ -39,6 +39,7 @@ tests/playback16.cpp
 tests/projected.hpp
 tests/raw_frames.cpp
 tests/relay.cpp
+tests/relay_trial.hpp
 tests/relay-draft1.json
 tests/synthetic_speech.hpp
 tests/virtual-display.cpp

@@ -87,6 +87,12 @@ the simulated audio without cancelling the text. No microphone, speaker,
 account, model or server is used. See [Virtual Vox](docs/virtual.md)
 for private headphone and interruption checks.
 
+The separate [offline Relay trial](docs/virtual.md#one-german-turn-through-disposable-offline-relay)
+starts a temporary test chat on isolated loopback. A private SDL window
+sends one generated German question and displays the actual draft and
+saved reply. The test uses a known transcript and a fake worker, not a
+microphone or live model. It leaves a synthetic screenshot in `build/`.
+
 ## Quick start
 
 From the repository root with a C++17 compiler, Bash, pkg-config and SDL2 development files:

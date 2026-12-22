@@ -117,6 +117,7 @@ private:
     unsigned serial=0;
     bool muted=false,previewed=false,synthesized=false;
     bool sampleFailed=false;
+    bool external=false,failed=false;
     synthetic::Clip prepareQuestion(Script line) {
         try { return FixturePeer::questionFor(line); }
         catch(const SampleFailure&) {
@@ -182,6 +183,20 @@ public:
         input.observe=trace;
         mode.link(true);
         mode.mute(false);
+    }
+    bool startTrial() {
+        if(serial || external || !select(Out::Text)) return false;
+        external=true;
+        return true;
+    }
+    bool trial() const { return external; }
+    bool used() const { return serial!=0; }
+    bool trialFailed() const { return failed; }
+    void failTrial() {
+        if(!external) return;
+        stop();
+        routes.text.reset();
+        failed=true;
     }
     const Vox& view() const { return mode.view(); }
     const DesktopRoutes& audio() const { return routes; }
@@ -292,6 +307,7 @@ private:
     }
 public:
     bool begin(uint32_t now) {
+        if(external && (used() || failed || routes.resolve()!=Out::Text)) return false;
         if(active() || waiting() || muted || finishedGuide() || needsSample()) return false;
         bool follow=followReady();
         if(!mode.ownerEnable(now,true)) return false;
@@ -400,7 +416,7 @@ public:
     }
     // Single serialized 20 ms host step. Never catch up by replaying input.
     void tick(uint32_t now) {
-        if(waiting() && now-endpoint>=1400) {
+        if(!external && waiting() && now-endpoint>=1400) {
             if(!receiveText(peer.text(input.grant.request,true))) { stop(); return; }
         }
         if(!active()) return;
@@ -453,13 +469,13 @@ public:
             }
         }
         if(!text()) return;
-        if(!previewed && elapsed>=800 && waiting()) {
+        if(!external && !previewed && elapsed>=800 && waiting()) {
             previewed=receiveText(peer.text(input.grant.request,false));
             if(!previewed) { stop(); return; }
         }
         if(waiting()) return;
         if(text()->reply().empty() || !text()->playbackTicket()) { stop(); return; }
-        if(routes.current==Out::Text) {
+        if(external || routes.current==Out::Text) {
             mode.completed(ticket,now);
             return;
         }

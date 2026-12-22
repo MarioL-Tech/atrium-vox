@@ -153,9 +153,15 @@ is selected by a test result.
   instead of assertion dumps. Private X11 checks remain separate.
 - [x] Missing or damaged local comparison data aborted the German V1
   pipe. Refuse before output with a fixed diagnostic instead.
-- [ ] Decision needed: show one explicitly started, generated question
-  and its actual disposable offline Relay draft and saved text in the
-  desktop. The existing headless comparison is not an interactive turn.
+- [x] [One German Relay turn](virtual.md#one-german-turn-through-disposable-offline-relay):
+  private SDL Start, generated capture, known transcript and one
+  disposable offline row. The original window shows the actual delta
+  and saved reply, checked against pixels. No submission on early Stop;
+  no fallback on mismatched ID, timeout or EOF. No live token stream.
+- [ ] Show the visible listening, draft and settled stages together in
+  a synthetic walkthrough preview, not just the final frame.
+- [ ] Check stopping after the trial has submitted: preserve the saved
+  text without offering a second Start or suggesting a cancelled chat.
 - [x] On 560×364 the old launch margins left only 517×329. Prefer a
   550×350 client when it fits. Check exact fit, first Start, refusal
   one pixel short on either axis and fresh activation after resize.

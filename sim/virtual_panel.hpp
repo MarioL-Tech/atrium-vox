@@ -58,6 +58,10 @@ struct Panel {
     bool navigating=false;
     Control cursor=None;
     bool enabled(Control control,const VirtualVox& app) const {
+        if(app.trial()) {
+            if(control==Start) return !app.used() && !app.trialFailed() && app.view().state()!=State::Muted;
+            return control==Mute || (control==Stop && app.active());
+        }
         if(examples) return control==Advance || control==Cycle || control==Back;
         bool ready=!app.active() && !app.waiting();
         switch(control) {
@@ -108,6 +112,11 @@ struct Panel {
         for(size_t i=0;i<s.size() && x+5*scale<880;++i,x+=6*scale) {
             unsigned c=std::toupper(static_cast<unsigned char>(s[i]));
             auto pair=s.substr(i,2);
+            if(pair=="·") {
+                box(x+2*scale,y+3*scale,scale,scale,color);
+                ++i;
+                continue;
+            }
             if(pair=="ä" || pair=="ü" || pair=="ö") {
                 c=pair=="ä" ? 'A' : pair=="ö" ? 'O' : 'U';
                 ++i;
@@ -126,16 +135,16 @@ struct Panel {
                 if(glyph[col]&(1<<row)) box(x+col*scale,y+row*scale,scale,scale,color);
         }
     }
-    void answer(std::string_view s) {
+    void answer(std::string_view s,int rows=3) {
         // 31 glyphs at 12 pixels per cell. Never split a UTF-8 character.
-        for(int row=0;row<3 && !s.empty();++row) {
+        for(int row=0;row<rows && !s.empty();++row) {
             size_t end=0,space=0,last=0;
             for(int col=0;col<31 && end<s.size();++col) {
                 if(s[end]==' ') space=end;
                 if(col==28) last=end;
                 do { ++end; } while(end<s.size() && (s[end]&0xc0)==0x80);
             }
-            if(end<s.size() && row==2) {
+            if(end<s.size() && row==rows-1) {
                 label(454,254+22*row,std::string(s.substr(0,last))+"...");
                 return;
             }
@@ -208,7 +217,8 @@ struct Panel {
             outcome=terminal=="cancelled" ? "Cancelled" : terminal=="interrupted" ? "Interrupted" : "Failed";
         }
         bool missing=app.needsSample();
-        const char* status=state==State::Muted ? "Muted" : missing ? "Unavailable" : epoch ? "Listening" :
+        const char* status=app.trialFailed() ? "Unavailable" :
+            state==State::Muted ? "Muted" : missing ? "Unavailable" : epoch ? "Listening" :
             state==State::Settling ? "Wait" : app.remotePlaying() ? "Headphones" :
             state==State::Speaking ? "Speaking" : app.active() ? "Processing" :
             outcome ? outcome : app.stopped() ? "Stopped" : app.stayedSilent() ? "Silent" :
@@ -236,11 +246,16 @@ struct Panel {
         bool ready=!app.active() && !app.waiting();
         auto quiet=app.silenceCase();
         bool demo=quiet!=Quiet::Off;
-        button(Single,"S SINGLE",!app.guided() && !demo,ready);
-        button(Guided,"G GUIDED",app.guided(),ready);
-        button(Silence,"Q SILENCE",demo,ready);
-        button(Examples,"B RECOVERY",false,ready);
-        label(568,32,"DEMO NO MIC OR SPEAKERS",dim);
+        if(app.trial()) {
+            label(30,26,"OFFLINE RELAY",mint,3);
+            label(434,32,"ONE TURN   NO MIC OR SPEAKERS",dim);
+        } else {
+            button(Single,"S SINGLE",!app.guided() && !demo,ready);
+            button(Guided,"G GUIDED",app.guided(),ready);
+            button(Silence,"Q SILENCE",demo,ready);
+            button(Examples,"B RECOVERY",false,ready);
+            label(568,32,"DEMO NO MIC OR SPEAKERS",dim);
+        }
         render(*this,app.view(),now,app.sink().peak);
         SDL_Rect face{25,74,370,370};
         if(SDL_UpdateTexture(texture,nullptr,pixels,sizeof pixels[0]) ||
@@ -248,6 +263,28 @@ struct Panel {
         box(434,82,414,106,0x151f36);
         bool de=peer.script.language==std::string_view("de");
         bool muted=state==State::Muted;
+        if(app.trial()) {
+            label(454,102,"GENERATED QUESTION   DE",mint);
+            label(454,139,peer.script.question);
+            label(454,164,"KNOWN TRANSCRIPT",dim);
+            box(434,202,414,224,0x151f36);
+            bool done=text && !app.waiting();
+            label(454,222,app.trialFailed() ? "RELAY UNAVAILABLE" : done ? "SAVED REPLY" :
+                  draft ? "DRAFT   MAY CHANGE" : text ? "WAITING FOR RELAY" : "ACTUARIUS   OFFLINE",
+                  app.trialFailed() || draft ? pink : mint);
+            answer(done ? text->reply() : draft ? text->provisional() :
+                   app.trialFailed() ? "NO VERIFIED REPLY. NO RETRY." :
+                   text ? "..." : app.active() ? "PREPARING SAMPLE." :
+                   app.used() ? "STOPPED BEFORE SUBMISSION." : "START SENDS ONE SAMPLE TO A TEMPORARY TEST CHAT.",6);
+            label(454,396,"TEXT ONLY   NO REPLAY",dim);
+            label(210-int(std::strlen(status))*9,450,status,epoch ? pink : mint,3);
+            bool start=enabled(Start,app);
+            button(Start,start ? "START ONE TURN" : app.used() ? "ONE TURN ONLY" : "START OFF",start,start);
+            button(Stop,"X STOP",app.active(),app.active(),pink);
+            button(Mute,muted ? "M UNMUTE" : "M MUTE",muted,true,pink);
+            label(528,508,"ESC   CLOSE TEST CHAT",dim);
+            return true;
+        }
         label(454,102,demo ? "SCRIPTED IGNORE" : app.weatherGuide() ?
               (app.priorAnswer().empty() ? "MOCK WEATHER 1 OF 2" : "MOCK WEATHER 2 OF 2") :
               !app.guided() ? "SAMPLE LANGUAGE" :

@@ -2,6 +2,9 @@
 #include "virtual_panel.hpp"
 #include <chrono>
 #include <cstdio>
+#ifdef VOX_RELAY_TRIAL
+#include "../tests/relay_trial.hpp"
+#endif
 
 using namespace vox;
 using namespace vox::sim;
@@ -103,7 +106,13 @@ int main(int argc,char** argv) {
         SDL_Quit();
         return SampleFailure::report();
     }
+#ifdef VOX_RELAY_TRIAL
+    VirtualVox app(peer,trial::record);
+    trial::Exchange exchange;
+    if(!trial::setup() || !app.startTrial()) return failure("use the isolated offline trial runner.");
+#else
     VirtualVox app(peer);
+#endif
     bool running=true,de=true,focused=false;
     auto foreground=[&] {
         auto flags=SDL_GetWindowFlags(window);
@@ -142,7 +151,7 @@ int main(int argc,char** argv) {
         // clear a held route, or grant a fresh listening epoch.
         if((!fresh() || !foreground()) && control!=Panel::Stop &&
            !(control==Panel::Mute && app.view().state()!=State::Muted)) return;
-        if(panel.examples && !panel.enabled(control,app)) return;
+        if((panel.examples || app.trial()) && !panel.enabled(control,app)) return;
         if(panel.enabled(control,app)) panel.pausedInput=false;
         switch(control) {
         case Panel::Examples: case Panel::Back:
@@ -328,6 +337,9 @@ int main(int argc,char** argv) {
             }
         }
         if(!running) break;
+#ifdef VOX_RELAY_TRIAL
+        exchange.step(app,SDL_GetTicks());
+#endif
         auto flags=SDL_GetWindowFlags(window);
         if(flags&(SDL_WINDOW_MINIMIZED|SDL_WINDOW_HIDDEN)) {
             suspend();
