@@ -60,7 +60,9 @@ as a successful ignore.
 
 | Keyboard alternative | Action |
 | --- | --- |
-| Enter | Opt into **one** simulated turn. No automatic follow-up. |
+| Enter | Normally opt into **one** simulated turn. With keyboard navigation on, activate only the outlined control. |
+| Right / Down, Left / Up | Browse enabled buttons forward or backward in reading order. Moving never starts a turn. |
+| F6 | Toggle keyboard navigation. Leave it to restore direct Enter. |
 | S / G | Select Single or reset Guided while idle. |
 | Q, then U / T / A | Select Silence, then unrelated speech, thanks or an ambiguous question. |
 | Tab | Switch between the German and English scenarios while idle. |
@@ -71,6 +73,12 @@ as a successful ignore.
 | P | Toggle private mode: mock headphones or text only. |
 | 9 | Toggle selected headphones offline or online. Reconnection alone does not restore speech. |
 | Esc | Exit. Losing focus interrupts the simulation. |
+
+An underline marks selected buttons; the white outline is keyboard
+focus. The first arrow during a turn focuses Stop. The outline must be
+shown before Enter can select it. If the control disappears, the display
+stalls or focus is lost, move again to choose a control. Enter cannot
+silently revert to starting a turn. The other shortcuts still work.
 
 Try **P**, **2**, **Enter**. While the headphone level moves, press **9**
 to interrupt. Press **9** again, then **Enter**. The next reply remains
@@ -163,6 +171,7 @@ For the guided walkthrough use `bash tests/virtual-ui.sh "" guided`
 or `bash tests/virtual-ui.sh --small guided`.
 Replace `guided` with `silence` to exercise all six silent examples.
 Use `once` instead for the pointer-only temporary routing walkthrough.
+Use `navigation` for keyboard focus, activation and cancellation checks.
 Each creates a separate display and compares
 synthetic pixel regions in memory. It does not inspect your desktop.
 The separate display test uses a fixed fictional T1 projection with a

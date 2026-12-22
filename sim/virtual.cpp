@@ -51,12 +51,18 @@ int main() {
         return presented && Clock::now()-*presented<std::chrono::milliseconds(VirtualVox::presentationMs);
     };
     auto pressed=Panel::None;
-    auto action=[&](Panel::Control control,bool once) {
+    Panel::Control shown=Panel::None;
+    bool directReady=true;
+    auto supersede=[&](Panel::Control control) {
+        shown=Panel::None;
         // A shortcut supersedes an unfinished click. Preserve a pending
         // Stop or mute, but never let a release undo a newer mute.
         if(pressed!=Panel::Stop && !(pressed==Panel::Mute && control!=Panel::Mute &&
                                     app.view().state()!=State::Muted))
             pressed=Panel::None;
+    };
+    auto action=[&](Panel::Control control,bool once) {
+        supersede(control);
         // Buffered input may still make things quieter, never unmute,
         // clear a held route, or grant a fresh listening epoch.
         if((!fresh() || !foreground()) && control!=Panel::Stop &&
@@ -93,6 +99,7 @@ int main() {
     bool pressOnce=false,shift=false;
     auto suspend=[&](VirtualVox::Halt reason=VirtualVox::Halt::Focus) {
         presented.reset();
+        shown=panel.cursor=Panel::None;
         pressed=panel.hover=Panel::None;
         shift=false;
         if(app.active()) app.stop(reason);
@@ -120,13 +127,8 @@ int main() {
                e.button.button==SDL_BUTTON_LEFT) {
                 auto control=Panel::hit(e.button.x,e.button.y);
                 if(e.type==SDL_MOUSEBUTTONDOWN) {
-                    bool ready=fresh() && !app.active() && !app.waiting();
-                    if(control==Panel::Start && (!ready || app.view().state()==State::Muted))
-                        control=Panel::None;
-                    if((control==Panel::DE || control==Panel::EN || control==Panel::Single ||
-                        control==Panel::Guided || control==Panel::Silence ||
-                        control==Panel::Unrelated || control==Panel::Thanks ||
-                        control==Panel::Ambiguous) && !ready) control=Panel::None;
+                    if(!Panel::enabled(control,app)) control=Panel::None;
+                    shown=panel.cursor=Panel::None;
                     if(!fresh() && control!=Panel::Stop &&
                        !(control==Panel::Mute && app.view().state()!=State::Muted)) control=Panel::None;
                     pressed=control;
@@ -140,7 +142,27 @@ int main() {
             auto key=e.key.keysym.sym;
             switch(key) {
             case SDLK_ESCAPE: running=false; break;
-            case SDLK_RETURN: action(Panel::Start,false); break;
+            case SDLK_LEFT: case SDLK_UP: case SDLK_RIGHT: case SDLK_DOWN:
+                if(fresh() && foreground()) {
+                    supersede(Panel::None);
+                    panel.navigate(app,key==SDLK_RIGHT || key==SDLK_DOWN);
+                }
+                break;
+            case SDLK_F6:
+                if(fresh() && foreground()) {
+                    supersede(Panel::None);
+                    panel.cursor=Panel::None;
+                    panel.navigating=!panel.navigating;
+                    if(panel.navigating) panel.navigate(app,true);
+                    else directReady=false; // no queued Enter fallback to Start
+                }
+                break;
+            case SDLK_RETURN:
+                if(!panel.navigating && directReady) action(Panel::Start,false);
+                else if(shown==panel.cursor && Panel::enabled(shown,app)) {
+                    action(shown,shift);
+                }
+                break;
             case SDLK_s: action(Panel::Single,false); break;
             case SDLK_g: action(Panel::Guided,false); break;
             case SDLK_q: action(Panel::Silence,false); break;
@@ -187,6 +209,8 @@ int main() {
         else if(presented && !fresh()) suspend(VirtualVox::Halt::Display);
         else {
             presented=Clock::now();
+            shown=panel.cursor;
+            directReady=true;
             if(epoch && !app.visible(epoch,now)) suspend(VirtualVox::Halt::Display);
         }
         if(now-last>=20) {

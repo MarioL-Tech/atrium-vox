@@ -44,6 +44,35 @@ struct Panel {
         return None;
     }
     Control hover=None;
+    bool navigating=false;
+    Control cursor=None;
+    static bool enabled(Control control,const VirtualVox& app) {
+        bool ready=!app.active() && !app.waiting();
+        switch(control) {
+        case Single: case Guided: case Silence: case DE: case EN: return ready;
+        case Unrelated: case Thanks: case Ambiguous:
+            return ready && app.silenceCase()!=Quiet::Off;
+        case Start: return ready && app.view().state()!=State::Muted && !app.finishedGuide();
+        case Stop: return app.active();
+        case Link: return app.audio().selected()==Out::Headphones;
+        case None: return false;
+        default: return true;
+        }
+    }
+    void navigate(const VirtualVox& app,bool forward) {
+        static constexpr Control order[]={Single,Guided,Silence,DE,EN,Unrelated,Thanks,Ambiguous,
+            OnceLocal,OncePhones,OnceText,Local,Phones,Text,Link,Start,Stop,Mute,Privacy,Reconnect};
+        static_assert(std::size(order)==None);
+        navigating=true;
+        if(cursor==None && app.active()) { cursor=Stop; return; }
+        auto index=std::find(std::begin(order),std::end(order),cursor)-std::begin(order);
+        if(index==None && forward) index=None-1;
+        for(unsigned n=0;n<None;++n) {
+            index=forward ? (index+1)%None : (index+None-1)%None;
+            if(enabled(order[index],app)) { cursor=order[index]; return; }
+        }
+        cursor=None;
+    }
     void span(int x,int y,int width,Color color) {
         std::fill_n(&pixels[y][x],width,color);
     }
@@ -100,10 +129,13 @@ struct Panel {
         auto b=buttons[id];
         unsigned bg=selected ? accent : 0x20324c;
         if(enabled && hover==id) bg=selected ? white : 0x365374;
+        if(navigating && cursor==id && enabled) box(b.x-2,b.y-2,b.w+4,b.h+4,white);
         box(b.x,b.y,b.w,b.h,enabled || selected ? bg : 0x141e31);
+        if(selected) box(b.x+4,b.y+b.h-5,b.w-8,3,0x091525);
         label(b.x+b.w/2-int(name.size())*6,b.y+b.h/2-7,name,selected ? 0x091525 : enabled ? white : 0x798aa5);
     }
     bool draw(SDL_Window* window,VirtualVox& app,const FixturePeer& peer,uint32_t now) {
+        if(!enabled(cursor,app)) cursor=None;
         auto epoch=app.epoch();
         auto& routes=app.audio();
         auto state=app.view().state();
@@ -205,13 +237,17 @@ struct Panel {
             label(210-int(std::strlen(detail))*6,447,detail,pink);
             label(210-6*7,467,"STOPPED",dim);
         } else label(210-int(std::strlen(status))*9,450,status,epoch ? pink : mint,3);
-        bool start=ready && !muted && !app.finishedGuide();
+        bool start=enabled(Start,app);
         button(Start,app.finishedGuide() ? "RESET VIA GUIDED" :
                app.followReady() ? "START FOLLOW UP" : "START ONE TURN",start,start);
         button(Stop,"X STOP",app.active(),app.active(),pink);
         button(Mute,muted ? "M UNMUTE" : "M MUTE",muted,true,pink);
         button(Privacy,routes.privacy ? "P PRIVATE ON" : "P PRIVATE OFF",routes.privacy);
         button(Reconnect,"R RECONNECT");
+        label(30,544,navigating ? (cursor==None ?
+              "ARROWS FIND A CONTROL   F6 LEAVES KEYBOARD NAVIGATION" :
+              "ARROWS MOVE   ENTER SELECTS   F6 LEAVES KEYBOARD NAVIGATION") :
+              "ARROWS BROWSE CONTROLS   ENTER STARTS WHEN READY   ESC EXITS",dim);
         return true;
     }
 };

@@ -20,10 +20,14 @@ is selected by a test result.
   including a held or private text-only preference.
 - [x] Interruption feedback distinguishes Stop, focus loss, a missed
   presentation and a stopped local queue without changing the cutoffs.
-- [ ] Keyboard control navigation: show focus on enabled actions, skip
-  hidden controls and ensure navigating alone never starts a turn.
-- [ ] Check that each mode remains understandable without relying on
-  color alone, including current language, output and temporary scope.
+- [x] Arrow navigation visits enabled actions only. Enter requires a
+  presented outline. Focus loss and stalls disarm the selection.
+  Selected buttons use an underline independent of the focus border.
+- [ ] Check a dedicated Virtual Vox Linux package on the same host
+  allowlist. Keep the original simulator as the default. Distinguish
+  flake evaluation from tested host builds.
+- [ ] Show the next scripted question before opting into a guided
+  follow-up without discarding the first settled answer.
 
 ## Verified host checkpoints
 

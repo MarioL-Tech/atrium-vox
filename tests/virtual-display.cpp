@@ -141,6 +141,49 @@ static void guided(SDL_Window* window,Panel& panel,bool de) {
     verify(panel.renderer,de ? "EIN FUCHS BRACHTE IHN ZUM SEE." : "A FOX LEFT IT BY THE LAKE.");
 }
 
+static void navigation(Panel& panel) {
+    FixturePeer peer;
+    VirtualVox app(peer);
+    auto visit=[&] {
+        std::array<bool,Panel::None> visited{};
+        panel.cursor=Panel::None;
+        panel.navigate(app,true);
+        auto first=panel.cursor;
+        assert(first==(app.active() ? Panel::Stop : Panel::Single));
+        do {
+            auto item=panel.cursor;
+            assert(Panel::enabled(item,app) && !visited.at(item));
+            visited.at(item)=true;
+            panel.navigate(app,true);
+            auto next=panel.cursor;
+            panel.navigate(app,false);
+            assert(panel.cursor==item);
+            panel.navigate(app,true);
+            assert(panel.cursor==next);
+        } while(panel.cursor!=first);
+        for(unsigned n=0;n<Panel::None;++n)
+            assert(visited[n]==Panel::enabled(Panel::Control(n),app));
+        return visited;
+    };
+    assert(app.scenario(false,true));
+    auto single=visit();
+    assert(single[Panel::Start] && !single[Panel::Stop] && !single[Panel::Link] && !single[Panel::Thanks]);
+    app.mute();
+    assert(!visit()[Panel::Start]);
+    app.mute();
+    assert(app.select(VirtualVox::Out::Headphones));
+    assert(app.silence(VirtualVox::Quiet::Thanks,false));
+    auto quiet=visit();
+    assert(quiet[Panel::Link] && quiet[Panel::Thanks] && quiet[Panel::Ambiguous]);
+    assert(!app.active() && !app.epoch() && !app.audio().submissions);
+    assert(app.begin(0));
+    auto live=visit();
+    assert(live[Panel::Stop] && !live[Panel::Start] && !live[Panel::Thanks] && !live[Panel::Guided]);
+    app.stop();
+    panel.navigating=false;
+    panel.cursor=Panel::None;
+}
+
 int main() {
     SDL_SetMainReady();
     SDL_setenv("SDL_AUDIODRIVER","dummy",1);
@@ -153,6 +196,7 @@ int main() {
     assert(texture);
     synthetic::init();
     Panel panel{renderer,texture};
+    navigation(panel);
     guided(window,panel,true);
     guided(window,panel,false);
     for(auto recover:{Recovery::None,Recovery::Disconnect,Recovery::Gap,Recovery::Overflow}) {

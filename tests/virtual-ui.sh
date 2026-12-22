@@ -69,6 +69,42 @@ xdotool getwindowgeometry --shell "$w" | awk -F= -v s="$scale" -v display="$scre
         g["X"]>=0 && g["Y"]>=0 && g["X"]+11*s<=d[1] && g["Y"]+7*s<=d[2])}'
 xdotool windowfocus "$w"
 click() { move "$1" "$2"; xdotool click 1; sleep .08; }
+if [[ ${2:-} == navigation ]]; then
+    root=$(xdotool search --maxdepth 0 --name '.*' | head -1)
+    startbox() { pixels 212x52+27+489; }
+    key Right Right; check Ready
+    key Return; check Ready
+    idle=$(startbox)
+    # Guided -> Silence -> DE -> EN -> three once choices -> three
+    # permanent choices -> Start. Hidden samples and Link are skipped.
+    key Right Right Right Right Right Right Right Right Right
+    check Ready; [[ $(startbox) == "$idle" ]]
+    key Right; check Ready; [[ $(startbox) != "$idle" ]]
+    xdotool windowfocus "$root"; sleep .15
+    xdotool windowfocus "$w"; sleep .18
+    key Return; check Ready
+    [[ $(startbox) == "$idle" ]]
+    key Left Left Left Left; check Ready
+    [[ $(startbox) != "$idle" ]]
+    key Return; check Listening
+    key Return; check Listening
+    key Down; sleep .1; key Return; check 'Stopped | Offline'
+    key Return; check Stopped
+    # After an invalidated focus, Enter never defaults to Start.
+    key Left Left Left Left; sleep .12
+    kill -STOP "$app"; key Return; sleep .24; kill -CONT "$app"
+    sleep .2; key Return; check Stopped
+    key F6; sleep .1; key Return; check Listening
+    key x; check Stopped
+    move 115 514; xdotool mousedown 1; key F6; xdotool mouseup 1; sleep .15
+    check Stopped
+    key m; check Muted
+    move 418 512; xdotool mousedown 1; key Right; xdotool mouseup 1; sleep .15
+    check Muted
+    key Escape; wait "$app"; unset app
+    echo 'PASS: arrow traversal, visible focus, explicit start/stop, blur and stall invalidation'
+    exit
+fi
 if [[ ${2:-} == once ]]; then
     hint() { pixels 340x20+434+407; }
     click 603 378; click 620 455; click 620 455
