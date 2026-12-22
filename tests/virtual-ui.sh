@@ -1,9 +1,30 @@
 #!/usr/bin/env bash
 # Synthetic pixels only. Never use the caller's display or capture to disk.
 set -euo pipefail
+unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET app server
+usage() {
+    echo 'Usage: bash tests/virtual-ui.sh [--small] [default|guided|silence|context|once|navigation|resize|minimum]'
+}
+screen=960x620
+scale=80
+case ${1:-} in
+    --help|-h) usage; exit 0 ;;
+    --small) screen=800x480; scale=64; shift ;;
+    "") if (( $# )); then shift; fi ;; # older empty size argument
+esac
+walk=${1:-default}
+(( $# <= 1 )) || { usage >&2; exit 2; }
+case $walk in
+    default|guided|silence|context|once|navigation|resize|minimum) ;;
+    *) usage >&2; exit 2 ;;
+esac
+for tool in Xvfb xdotool magick; do
+    command -v "$tool" >/dev/null || { echo "Missing desktop test tool: $tool" >&2; exit 2; }
+done
 cd "$(dirname "$0")/.."
 umask 077
-[[ -x build/virtual-vox && ! -L build ]]
+[[ ! -L build && -x build/virtual-vox && -x build/virtual-display ]] ||
+    { echo 'Build the demo first: bash build.sh virtual' >&2; exit 2; }
 tmp=$(mktemp -d build/virtual-ui.XXXXXXXX)
 cleanup() {
   if [[ -n ${app:-} ]]; then
@@ -15,17 +36,12 @@ cleanup() {
   rmdir "$tmp"
 }
 trap cleanup EXIT
-unset DISPLAY WAYLAND_DISPLAY
 export SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy
-case ${1:-} in
-    "") screen=960x620; scale=80 ;;
-    --small) screen=800x480; scale=64 ;;
-    *) exit 2 ;;
-esac
+export XAUTHORITY="$PWD/$tmp/isolated"
 Xvfb -screen 0 "${screen}x24" -nolisten tcp -displayfd 3 3>"$tmp/display" >"$tmp/log" 2>&1 & server=$!
 for i in {1..80}; do [[ -s $tmp/display ]] && break; sleep .05; done
 display=$(cat "$tmp/display")
-[[ $display =~ ^[0-9]+$ ]]
+[[ $display =~ ^[0-9]+$ ]] || { echo 'Private Xvfb display did not start' >&2; exit 1; }
 export DISPLAY=:$display
 build/virtual-display
 build/virtual-vox & app=$!
@@ -80,7 +96,28 @@ xdotool getwindowgeometry --shell "$w" | awk -F= -v s="$scale" -v display="$scre
         g["X"]>=0 && g["Y"]>=0 && g["X"]+11*s<=d[1] && g["Y"]+7*s<=d[2])}'
 xdotool windowfocus "$w"
 click() { move "$1" "$2"; xdotool click 1; sleep .08; }
-if [[ ${2:-} == resize ]]; then
+if [[ $walk == minimum ]]; then
+    xdotool windowsize --sync "$w" 549 350; check 'Enlarge window'
+    key Return; check 'Enlarge window'
+    xdotool windowsize --sync "$w" 550 349; sleep .2
+    key Return; check 'Enlarge window'
+    xdotool windowsize --sync "$w" 550 350; scale=50; check Ready
+    idle=$(eyes)
+    sleep .42
+    [[ -n $idle && $(eyes) != "$idle" ]]
+    click 338 38; click 760 228; click 115 514; check Listening
+    [[ $(eyes) != "$idle" ]]
+    check 'Silent | Offline'
+    click 725 264; check Ready
+    click 781 335; click 115 514; check Listening
+    check 'Processing | Draft'; draft=$(answer)
+    check 'Complete | Final'; [[ $(answer) != "$draft" ]]
+    click 115 514; check Listening; click 289 514; check Stopped
+    key Escape; wait "$app"; unset app
+    echo 'PASS: minimum size, undersize refusal, eyes, pointer and guided text'
+    exit
+fi
+if [[ $walk == resize ]]; then
     resize() { xdotool windowsize --sync "$w" "$1" "$2"; sleep .18; }
     key Return; check Listening
     xdotool windowmove "$w" "$(("${screen%x*}"-56))" 16
@@ -110,7 +147,7 @@ if [[ ${2:-} == resize ]]; then
     echo 'PASS: dynamic size, pending click, undersized, letterbox, silent settlement and fresh opt-in'
     exit
 fi
-if [[ ${2:-} == context ]]; then
+if [[ $walk == context ]]; then
     phrase() { pixels 370x19+452+136; }
     for language in 734 802; do
         click 338 38; click "$language" 108; click 770 225
@@ -129,7 +166,7 @@ if [[ ${2:-} == context ]]; then
     echo 'PASS: ambiguous sample compared with weather context, both languages'
     exit
 fi
-if [[ ${2:-} == navigation ]]; then
+if [[ $walk == navigation ]]; then
     root=$(xdotool search --maxdepth 0 --name '.*' | head -1)
     startbox() { pixels 212x52+27+489; }
     key Right Right; check Ready
@@ -165,7 +202,7 @@ if [[ ${2:-} == navigation ]]; then
     echo 'PASS: arrow traversal, visible focus, explicit start/stop, blur and stall invalidation'
     exit
 fi
-if [[ ${2:-} == once ]]; then
+if [[ $walk == once ]]; then
     hint() { pixels 340x20+434+407; }
     click 603 378; click 620 455; click 620 455
     held=$(hint)
@@ -193,7 +230,7 @@ if [[ ${2:-} == once ]]; then
     echo 'PASS: pointer-only overrides, held and private text, loss and persistent return'
     exit
 fi
-if [[ ${2:-} == silence ]]; then
+if [[ $walk == silence ]]; then
     click 338 38
     result() { pixels 370x22+452+280; }
     initial=$(result)
@@ -213,7 +250,7 @@ if [[ ${2:-} == silence ]]; then
     echo 'PASS: silence samples, mute, private route, explicit return to Single'
     exit
 fi
-if [[ ${2:-} == guided ]]; then
+if [[ $walk == guided ]]; then
     prior() { pixels 370x20+454+162; }
     click 198 38
     click 112 516; check Listening; check 'Processing | Draft'

@@ -200,13 +200,16 @@ and input after a deliberate stall are checked separately.
 
 Run `bash tests/virtual-ui.sh` and `bash tests/virtual-ui.sh --small`
 after building with Xvfb, xdotool and ImageMagick 7 installed.
-For the guided walkthrough use `bash tests/virtual-ui.sh "" guided`
+List walkthroughs without opening a display: `bash tests/virtual-ui.sh --help`.
+For the guided walkthrough use `bash tests/virtual-ui.sh guided`
 or `bash tests/virtual-ui.sh --small guided`.
 Replace `guided` with `silence` to exercise all six silent examples.
 Use `once` instead for the pointer-only temporary routing walkthrough.
 Use `navigation` for keyboard focus, activation and cancellation checks.
 Use `context` for the ambiguous phrase and weather comparison.
 Use `resize` for window size, pending gestures and letterbox margins.
+Use `minimum` to check refusal one pixel below either minimum and
+exercise the 550×350 controls, animated eyes and draft/final text.
 Each creates a separate display and compares
 synthetic pixel regions in memory. It does not inspect your desktop.
 The separate display test uses a fixed fictional T1 projection with a

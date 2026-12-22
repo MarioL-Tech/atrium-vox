@@ -38,10 +38,14 @@ is selected by a test result.
 - [x] Reproduced listening with only 56 pixels of the focused window
   still on screen. X11 now checks face and status bounds independently
   of focus. Occlusion and other compositors remain unverified.
-- [ ] Check motion and readability of the new controls at the smallest
-  supported desktop size and the exact size refusal boundary.
-- [ ] Keep the test walkthroughs easy to discover and run without
-  opening a real desktop, including clear missing-tool diagnostics.
+- [x] Tested 550×350 motion, controls and text plus activation refusal
+  one pixel below either minimum. This is not a low-vision usability study.
+- [x] Private walkthroughs have help and missing-tool diagnostics.
+  Cleanup no longer inherits process targets from the calling shell.
+- [ ] Check that an idle mode change cannot reuse a buffered Start
+  intended for a different question. Preserve immediate Stop and mute.
+- [ ] Give the desktop a clear way to clear settled synthetic text
+  without reconnecting or altering the selected output.
 
 ## Verified host checkpoints
 
