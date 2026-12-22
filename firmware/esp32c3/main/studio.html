@@ -43,4 +43,12 @@ button:disabled{opacity:.5}footer{position:sticky;bottom:6px}footer p{margin:0 0
 <input type="hidden" name="enabled">
 <footer><p id="result" role="status">Saving closes this setup network.</p><button>Save to device</button></footer>
 </form>
+<details hidden id="firmware">
+<summary id="release">Firmware</summary>
+<p>Save preferences first. Choose a newer, signed .vox release. Keep USB power connected through restart.</p>
+<input id="package" type="file" accept=".vox" aria-label="Signed firmware package">
+<p id="updateStatus" role="status"></p>
+<progress hidden id="progress" max="100" value="0" aria-label="Upload progress"></progress>
+<button id="install" disabled type="button">Install and restart</button>
+</details>
 <script src="/studio.js"></script></html>

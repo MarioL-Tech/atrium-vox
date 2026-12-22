@@ -111,6 +111,9 @@ public:
             return httpd_register_uri_handler(server,&uri)==ESP_OK;
         };
         if (add("/",false) && add("/studio.js",false) &&
+#ifdef VOX_OTA
+            add("/firmware",false) && add("/firmware",true) &&
+#endif
             add("/settings",false) && add("/settings",true) && mdns_init()==ESP_OK) {
             announced=true;
             if (mdns_hostname_set("vox")==ESP_OK) return true;

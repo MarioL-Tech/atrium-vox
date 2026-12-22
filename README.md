@@ -22,6 +22,12 @@ An optional [local HTTPS Studio prototype](docs/lan.md) targets
 Wi-Fi after the update and the tester confirmed browser access at that address.
 The regular setup build has no LAN server.
 
+The separate [signed OTA prototype](docs/ota.md) adds an authenticated
+firmware upload to HTTPS Studio. Release 1 booted on a C3 after USB
+installation with the rollback-enabled bootloader. The tester confirmed
+the wireless update to release 2. Rollback remains untested on hardware.
+The regular LAN build cannot install this feature wirelessly.
+
 ![Vox reactions, listening, focus timer, weather, bedtime and morning](docs/vox.gif)
 
 ## Vox Studio

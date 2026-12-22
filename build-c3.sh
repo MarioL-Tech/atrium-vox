@@ -4,13 +4,13 @@ set -euo pipefail
 cd "$(dirname "$0")"
 src="$PWD/firmware/esp32c3"
 out="$PWD/build/esp32c3"
-export VOX_ONBOARD=0 VOX_LAN=0
+export VOX_ONBOARD=0 VOX_LAN=0 VOX_OTA=0
 defaults="$src/sdkconfig.defaults"
-if [[ ${1:-build} == setup || ${1:-build} == lan ]]; then
+if [[ ${1:-build} == setup || ${1:-build} == lan || ${1:-build} == ota ]]; then
   export VOX_ONBOARD=1
   defaults="$src/sdkconfig.setup"
   out="$PWD/build/esp32c3-setup"
-  if [[ $1 == lan ]]; then
+  if [[ $1 == lan || $1 == ota ]]; then
     export VOX_LAN=1
     if [[ ! -f "${VOX_MDNS_DIR:-}/CMakeLists.txt" || ${VOX_MDNS_DIR:-} != /*/mdns ]]; then
       echo 'Set VOX_MDNS_DIR to the absolute path of the Espressif mdns component (directory named mdns).' >&2
@@ -18,11 +18,26 @@ if [[ ${1:-build} == setup || ${1:-build} == lan ]]; then
     fi
     out="$PWD/build/esp32c3-lan"
     defaults="$src/sdkconfig.setup;$src/sdkconfig.lan"
+    if [[ $1 == ota ]]; then
+      export VOX_OTA=1
+      if [[ ! ${VOX_RELEASE:-} =~ ^[1-9][0-9]{0,8}$ || ! -f ${VOX_PUBLIC_KEY:-} ]]; then
+        echo 'Set VOX_RELEASE (positive integer) and VOX_PUBLIC_KEY (P-256 public PEM).' >&2
+        exit 1
+      fi
+      out="$PWD/build/esp32c3-ota-$VOX_RELEASE"
+      defaults="$defaults;$src/sdkconfig.ota"
+      python3 "$src/release.py" configure "$VOX_PUBLIC_KEY" "$VOX_RELEASE" "$out"
+    fi
   fi
 fi
 mkdir -p "$out"
 python3 "$src/check.py"
 case "${1:-build}" in
+  ota-test)
+    "${CXX:-c++}" -std=c++17 -Os -Wall -Wextra -Werror tests/update.cpp \
+      $(pkg-config --cflags --libs mbedx509 mbedcrypto) -o "$out/host-update"
+    python3 tests/release.py "$out/host-update"
+    exit ;;
   lan-test)
     "${CXX:-c++}" -std=c++17 -Os -Wall -Wextra -Werror tests/lan.cpp \
       $(pkg-config --cflags --libs mbedx509 mbedcrypto) -o "$out/host-lan"
@@ -38,8 +53,8 @@ case "${1:-build}" in
     node --check "$src/main/studio.js"
     node tests/pair.cjs
     exit ;;
-  build|setup|lan) ;;
-  *) echo 'Usage: bash build-c3.sh [test|lan-test|build|setup|lan]' >&2; exit 2 ;;
+  build|setup|lan|ota) ;;
+  *) echo 'Usage: bash build-c3.sh [test|lan-test|ota-test|build|setup|lan|ota]' >&2; exit 2 ;;
 esac
 if ! command -v idf.py >/dev/null || ! command -v riscv32-esp-elf-g++ >/dev/null; then
   echo 'Activate ESP-IDF with the ESP32-C3 toolchain first. No native image built.' >&2

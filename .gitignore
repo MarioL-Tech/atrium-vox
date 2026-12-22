@@ -6,3 +6,8 @@ vox.txt
 .env
 .env.*
 !.env.example
+*.pem
+*.key
+*.cred
+*.vox
+__pycache__/

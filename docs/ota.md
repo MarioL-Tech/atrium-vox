@@ -1,0 +1,160 @@
+# Signed firmware updates (experimental)
+
+**The tester confirmed a wireless update from release 1 to release 2 on
+an ESP32-C3 SuperMini. Rollback remains unverified on hardware.**
+The existing `lan` image and bootloader cannot install this feature over Wi-Fi.
+Do not install an application-only image over the old bootloader. The initial
+USB installation must include the matching rollback-enabled bootloader,
+partition table, initial OTA metadata and baseline application. Preserve NVS.
+Back up any important settings first and have a USB recovery plan. Do not
+change a bootloader over an unreliable power connection.
+
+## What changes
+
+Only the `ota` target exposes GET and POST `/firmware` through the authenticated
+[HTTPS editor](lan.md), not the temporary setup AP. USB enrollment, certificate
+verification and the LAN owner key still apply. The owner key is **not** a
+release signing key. Keep them separate. Replace any shared owner key.
+
+The editor shows the running release. Select a newer signed `.vox` file and
+confirm **Install and restart**. The progress bar shows browser upload progress,
+not validation. A staged response means the boot partition was selected, not
+that the new app has proved healthy. Keep power connected. After reboot, reload
+Studio, unlock again and check the release and trial indication. Do not repeat
+a transfer blindly after a disconnect.
+
+The device verifies a signed manifest before erasing the inactive application
+slot. It checks project, C3 chip ID, signed release number and size, streams
+the image with a 2 KiB buffer, compares SHA-256, then calls ESP-IDF image
+validation and selects the new partition. No OTA code writes the profile or
+LAN identity. The editor prevents settings writes during trial. Future firmware
+must keep NVS backward compatible until confirmation. A failed transfer can
+erase the inactive slot, not the running app.
+
+On a pending-verification boot a 90-second timer requests a reset unless the
+station and LAN server stay up for 15 seconds and the application is marked
+valid. An unconfirmed reset is intended to trigger ESP-IDF rollback. This
+tests local readiness, not a successful browser login. A prolonged Wi-Fi
+outage may cause rollback. The timer cannot recover all hardware hangs.
+A reset after confirmation is not an automatic rollback.
+
+## Managed local signing (optional Linux workflow)
+
+For a trusted single-user workstation with OpenSSL 3 and user-scoped
+`systemd-creds`, the local helper generates a P-256 signer and pipes the
+private key between processes without writing a plaintext key file.
+Use only a trusted checkout. Processes running as the same user can also
+request decryption. Keep the private directory hidden from build sandboxes.
+
+```sh
+python3 firmware/esp32c3/local_sign.py init   # only for a new signer
+python3 firmware/esp32c3/local_sign.py check
+export VOX_PUBLIC_KEY="$PWD/private/ota/verify.pem"
+export VOX_RELEASE=2
+bash build-c3.sh ota
+# Review the build before signing.
+python3 firmware/esp32c3/local_sign.py sign "$VOX_RELEASE"
+```
+
+The package is written alongside the binary in the release build directory.
+The helper reserves the release number for that image and rejects reuse for
+different bytes. Initialization refuses to replace an existing signer.
+The encrypted credentials in `private/ota/` and `private/recovery/` are
+ignored by Git. Check and sign repair one missing credential file from its
+verified counterpart, not a corrupted credential or missing directory.
+These are **same-machine copies**, not a disaster recovery backup. Never
+delete the checkout or run `git clean -fdx` without safeguarding this data.
+Losing the machine, OS credential secrets or both copies may require a new
+signer and a trusted USB reinstall. No remote backup is performed.
+
+## Separate offline signing host (alternative)
+
+Use dedicated **P-256** release keys. Keep the private key offline, backed up,
+outside the checkout and never on the ESP32. No private key is shipped.
+The build needs only a public SPKI PEM. The signing host needs OpenSSL 3.
+For example, on a trusted signing host, choose two new file paths:
+
+```sh
+umask 077
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -aes-256-cbc -out release-private.pem
+openssl pkey -in release-private.pem -pubout -out release-public.pem
+```
+
+With the [LAN build prerequisites](lan.md#validation) including
+`VOX_MDNS_DIR`, set a positive decimal release number (up to nine digits).
+Use a fresh build directory per release and never sign two different images
+with the same number.
+
+```sh
+export VOX_PUBLIC_KEY=/path/to/release-public.pem
+export VOX_RELEASE=2
+bash build-c3.sh ota
+```
+
+Use a lower baseline release for initial USB installation (e.g. 1). Review
+the release build and transfer its application to the signing host. Sign **only**
+a trusted build; metadata and public key checks alone do not authenticate the
+origin of a binary.
+
+```sh
+python3 firmware/esp32c3/release.py sign release-public.pem release-private.pem \
+  build/esp32c3-ota-2/vox_ota.bin release-2.vox
+```
+
+The wrapper is 128 bytes: ASCII VOXOTA01, little-endian uint32 image length
+and release, SHA-256 of the entire image, one DER signature length byte,
+ECDSA/SHA-256 signature over the first 48 bytes and zero padding. The normal
+ESP-IDF application follows. The maximum image is 2,031,616 bytes. The browser
+never signs anything. A matching public key and newer release are required;
+rotation of the pinned signer requires a trusted USB installation.
+
+These are application-level update checks, **not** hardware Secure Boot, flash
+encryption or eFuse anti-rollback. They do not prevent physical reflashing or
+protect unencrypted NVS. A release must not be trusted solely because it is
+downloadable from a public repository.
+
+## Verification
+
+Run `bash build-c3.sh test`, `bash build-c3.sh lan-test` and
+`bash build-c3.sh ota-test`. The latter uses disposable test keys, a synthetic
+application, OpenSSL, Python 3 and host Mbed TLS 3.6. It tests signing,
+validation, stream interruption, failed storage operations and the health
+gate. No device or network access. The browser flow was exercised with
+simulated HTTPS responses, not a real firmware transfer.
+
+### ESP32-C3 test builds
+
+Releases 1 and 2 built with ESP-IDF 5.5.7, RISC-V GCC 14.4.0 and Espressif
+mDNS 1.16.1. Both had the following sizes:
+
+| Resource | Used (bytes) | Remaining (bytes) |
+| --- | ---: | ---: |
+| Rollback bootloader | 13,152 | 19,616 |
+| Application in one OTA slot | 857,936 | 1,173,680 |
+| Linker-reported DRAM (not runtime heap) | 110,858 | 210,438 |
+
+Both bootloader configurations enabled rollback. Image checksums, digests,
+release descriptors and partition tables passed offline verification. The
+signed release 2 package (858,064 bytes) passed the same host updater tests
+with simulated flash as the synthetic fixture. Chromium selected the actual
+package at phone and desktop widths with mocked server responses.
+Disposable signing keys are for tests only: do not deploy those builds.
+Use a private, backed-up signer for the first real USB baseline.
+
+### USB baseline result
+
+Release 1 built with the managed signing identity was installed over USB.
+The flash tool verified the bootloader, partition table, OTA metadata and
+application. The NVS partition was not erased. Two post-reset USB queries
+confirmed Wi-Fi connectivity without re-entering credentials and reported
+181,912 bytes of free 8-bit heap. This was not an OTA transfer.
+
+### First wireless update
+
+The tester reported success after uploading the signed release 2 package
+through HTTPS Studio and checking the release after restart. This exercised
+the normal update path, not recovery from a failed boot.
+
+Remaining hardware checks: confirm saved settings, check
+heap and stack during TLS and flash writes, interrupt a transfer, and verify
+bootloader recovery from an unconfirmed trial on a recoverable test board.

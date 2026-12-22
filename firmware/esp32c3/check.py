@@ -30,7 +30,7 @@ print(f"Partition plan: two {slots['ota_0'][3]} byte slots, {flash-end} bytes at
 
 if len(sys.argv) > 1:
     out = Path(sys.argv[1])
-    app = {"setup": "vox_setup.bin", "lan": "vox_lan.bin", "build": "vox_probe.bin"}[
+    app = {"setup": "vox_setup.bin", "lan": "vox_lan.bin", "ota": "vox_ota.bin", "build": "vox_probe.bin"}[
         sys.argv[2] if len(sys.argv)>2 else "build"]
     expected = {
         "0x0": "bootloader/bootloader.bin",
@@ -56,7 +56,15 @@ if len(sys.argv) > 1:
             sys.exit(f"Not a fitting ESP32-C3 image: {path}")
         if image[23]!=1 or hashlib.sha256(image[:-32]).digest()!=image[-32:]:
             sys.exit(f"Missing or incorrect image digest: {path}")
-        if path in ("vox_setup.bin", "vox_lan.bin"):
+        if path == "vox_ota.bin":
+            import os
+            from release import manifest as ota_manifest, public_key
+            if "CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y" not in (out/"sdkconfig").read_text().splitlines():
+                sys.exit("Missing rollback configuration")
+            signed = ota_manifest(image, public_key(os.environ["VOX_PUBLIC_KEY"]))
+            if int.from_bytes(signed[12:16], "little") != int(os.environ["VOX_RELEASE"]):
+                sys.exit("Unexpected release number")
+        if path in ("vox_setup.bin", "vox_lan.bin", "vox_ota.bin"):
             for asset in ("setup.html", "studio.html", "studio.js"):
                 content = (root / "main" / asset).read_bytes()
                 if not content or content + b"\0" not in image:

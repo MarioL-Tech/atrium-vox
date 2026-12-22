@@ -90,7 +90,7 @@ runs once per boot and repeats its report; it is not a continuous load test.
 The first 0x9000 bytes cover the bootloader and partition table. NVS, OTA
 metadata and PHY reservations bring the first application to 0x10000.
 Two equal 0x1f0000-byte slots start at 0x10000 and 0x200000, with 64 KiB left
-at the end. There is no factory slot. This reserves space for future A/B
-updates; no OTA delivery, rollback or authenticated updater is implemented.
+at the end. There is no factory slot. Only the separate [OTA target](ota.md)
+uses A/B updates. The diagnostic bootloader does not enable rollback.
 A future flash would change existing contents. Obtain explicit permission
 before any erase, flash or reset.

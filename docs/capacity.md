@@ -17,6 +17,10 @@ The optional [HTTPS LAN build](lan.md) uses 846,256 bytes of flash and
 adds 106,112 bytes of flash and 3,266 bytes of DRAM. Runtime TLS buffers
 and task stacks must still be measured on the board.
 
+The [signed OTA prototype](ota.md#esp32-c3-test-builds) uses 42.23% of
+one application slot and 34.50% of linker-reported DRAM. Its update
+package adds 128 bytes that are not written into the application slot.
+
 ## Split by responsibility
 
 | Location | Intended work |

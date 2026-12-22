@@ -13,6 +13,9 @@
 #ifdef VOX_LAN
 #include "lan_server.hpp"
 #endif
+#ifdef VOX_OTA
+#include "ota.hpp"
+#endif
 
 #if !CONFIG_IDF_TARGET_ESP32C3 || !CONFIG_ESP_CONSOLE_NONE || !CONFIG_LOG_DEFAULT_LEVEL_NONE
 #error "Wi-Fi setup needs its separate C3 configuration with console and logging disabled"
@@ -107,10 +110,21 @@ esp_err_t form(httpd_req_t* req) {
 #ifdef VOX_LAN
     if (remote) {
         if (!localServer.permitted(req,false)) return ESP_FAIL;
-        if (View(req->uri)=="/settings" && !localServer.authenticated(req)) {
+        if ((View(req->uri)=="/settings" || View(req->uri)=="/firmware") &&
+            !localServer.authenticated(req)) {
             httpd_resp_set_status(req,"401 Unauthorized");
             return reply(req,"Owner key required.");
         }
+#ifdef VOX_OTA
+        if (View(req->uri)=="/firmware") {
+            char info[112];
+            std::snprintf(info,sizeof info,"{\"release\":%u,\"trial\":%s,\"max\":%u}",
+                releaseNumber,vox::update::trial ? "true" : "false",
+                unsigned(vox::update::slot+vox::update::headerSize));
+            httpd_resp_set_type(req,"application/json");
+            return reply(req,info);
+        }
+#endif
     }
 #endif
     char host[24]{};
@@ -124,6 +138,9 @@ esp_err_t form(httpd_req_t* req) {
     if (View(req->uri)=="/settings") {
         char json[256];
         if (!format(preferences(saved),json,sizeof json)) return ESP_FAIL;
+#ifdef VOX_OTA
+        if (remote) httpd_resp_set_hdr(req,"X-Vox-OTA","1");
+#endif
         httpd_resp_set_type(req,"application/json");
         return reply(req,json);
     }
@@ -132,16 +149,37 @@ esp_err_t form(httpd_req_t* req) {
 esp_err_t receive(httpd_req_t* req) {
     const bool remote=req->user_ctx!=nullptr;
     char host[24]{},origin[32]{},type[64]{};
-    if (!req->content_len || req->content_len>maxBody ||
+    if (!req->content_len ||
         httpd_req_get_hdr_value_str(req,"Content-Type",type,sizeof type)!=ESP_OK) return ESP_FAIL;
     if (remote) {
 #ifdef VOX_LAN
-        if (!localServer.permitted(req,true) ||
-            View(type)!="application/x-www-form-urlencoded") return ESP_FAIL;
+        if (!localServer.permitted(req,true)) return ESP_FAIL;
         if (!localServer.authenticated(req)) {
             httpd_resp_set_status(req,"401 Unauthorized");
-            return reply(req,"Owner key required.");
+            reply(req,"Owner key required.");
+            return ESP_FAIL;
         }
+#ifdef VOX_OTA
+        if (vox::update::trial || vox::update::staged) {
+            httpd_resp_set_status(req,"409 Conflict");
+            reply(req,"Firmware transition in progress.");
+            return ESP_FAIL;
+        }
+        if (View(req->uri)=="/firmware") {
+            if (View(type)!="application/octet-stream") return ESP_FAIL;
+            auto result=vox::update::upload(req);
+            if (result!=vox::update::Result::Staged) {
+                httpd_resp_set_status(req,result==vox::update::Result::Storage ?
+                    "500 Internal Server Error" : "400 Bad Request");
+                reply(req,"Update rejected.");
+                return ESP_FAIL; // unread request body must not enter the next request
+            }
+            auto sent=reply(req,"Staged");
+            vox::update::staged=true;
+            return sent;
+        }
+#endif
+        if (View(type)!="application/x-www-form-urlencoded") return ESP_FAIL;
 #else
         return ESP_FAIL;
 #endif
@@ -149,6 +187,7 @@ esp_err_t receive(httpd_req_t* req) {
                httpd_req_get_hdr_value_str(req,"Host",host,sizeof host)!=ESP_OK ||
                httpd_req_get_hdr_value_str(req,"Origin",origin,sizeof origin)!=ESP_OK ||
                !allowed(host,origin,type)) return ESP_FAIL;
+    if (req->content_len>maxBody) return ESP_FAIL;
     char body[maxBody]{};
     size_t read=0;
     const auto start=xTaskGetTickCount();
@@ -227,6 +266,9 @@ bool portal(Pairing& pairing) {
 }
 
 extern "C" void app_main() {
+#ifdef VOX_OTA
+    vox::update::boot();
+#endif
     esp_log_level_set("*",ESP_LOG_NONE);
     usb_serial_jtag_driver_config_t usb=USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(usb_serial_jtag_driver_install(&usb));
@@ -266,6 +308,13 @@ extern "C" void app_main() {
             attempted=true;
             localServer.start(sta,form,receive);
         }
+#ifdef VOX_OTA
+        if (vox::update::staged) {
+            vTaskDelay(pdMS_TO_TICKS(1000));
+            esp_restart();
+        }
+        vox::update::checkHealth(connected,localServer.running());
+#endif
 #endif
         char c=0;
         if (usb_serial_jtag_read_bytes(&c,1,usbWait)==1 && pairing.feed(c)) {
@@ -274,6 +323,13 @@ extern "C" void app_main() {
                 pairing.clear();
                 continue;
             }
+#ifdef VOX_OTA
+            if (vox::update::trial || vox::update::staged) {
+                pairing.clear();
+                status("VOX:ERROR\n");
+                continue;
+            }
+#endif
             if (pairing.request==Request::EnableLan || pairing.request==Request::DisableLan) {
 #ifdef VOX_LAN
                 if (pairing.request==Request::DisableLan) {

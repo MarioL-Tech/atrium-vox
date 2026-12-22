@@ -41,7 +41,9 @@ forward ports or use it on an untrusted network.
   header, not a URL, cookie or browser storage. Settings writes require the
   same HTTPS origin. LAN routes check the hostname and local private IPv4
   subnet. These checks do not replace TLS identity verification.
-- No LAN pairing, firmware flashing, microphone, agents or remote shell.
+- No LAN pairing, microphone, agents or remote shell. The regular LAN
+  build has no firmware flashing endpoint. Only the separate
+  [signed OTA prototype](ota.md) adds one.
   Do not publish flash dumps, owner keys, pairing screenshots or private profiles.
 
 ## Validation
