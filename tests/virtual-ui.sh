@@ -261,13 +261,25 @@ if [[ $walk == recovery ]]; then
     exit
 fi
 if [[ $walk == clear ]]; then
+    statusHint() { pixels 414x20+434+407; }
+    readyHint=$(statusHint)
+    key Return; check 'Processing | Draft'
+    key x; check 'Stopped | Draft'
+    pendingHint=$(statusHint)
+    [[ $pendingHint != "$readyHint" ]]
+    key Return; check 'Stopped | Final | NO AUDIO'
+    [[ $(statusHint) != "$pendingHint" ]]
+    key Delete; check Ready
     click 198 38; click 779 377
     original=$(pixels 414x232+434+82)
     click 115 514; check Listening; check 'Processing | Draft'
     key Delete; check 'Complete | Final'
     [[ $(pixels 414x232+434+82) != "$original" ]]
     click 115 514; check Listening; check 'Processing | Draft'
-    key r; check 'Stopped | Final'
+    key r; check 'Stopped | Recovering'
+    recoveringHint=$(statusHint)
+    [[ $recoveringHint != "$pendingHint" && $recoveringHint != "$readyHint" ]]
+    key Return; check 'Stopped | Final | RECONNECTED | NO AUDIO'
     click 765 226; check Ready
     [[ $(pixels 414x232+434+82) == "$original" ]]
     key Return; check Listening; check 'Complete | Final'

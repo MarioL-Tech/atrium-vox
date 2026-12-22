@@ -80,6 +80,11 @@ warning distinguishes stopping before submission, letting pending text
 finish and keeping an already-final reply visible. The question is not
 resubmitted and the reply does not move to the new speaker.
 
+If you stop during a draft, **Wait for text** replaces Start until the
+answer settles. **Text still pending** keeps the draft visible. **Reading
+saved text** after reconnect removes the draft and reads the same request.
+Neither restarts audio. An early Enter is discarded, not saved for later.
+
 After a reply settles, its heading describes **that reply**, not the
 highlighted choice for the next turn. **Final: Mock Vox** or **Final:
 Mock headset** means at least one audio block reached that dummy sink,

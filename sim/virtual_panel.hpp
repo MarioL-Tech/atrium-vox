@@ -214,6 +214,7 @@ struct Panel {
             outcome ? outcome : app.stopped() ? "Stopped" : app.stayedSilent() ? "Silent" :
             text ? "Complete" : "Ready";
         bool recovering=text && text->state()==RelayTurn::Phase::Waiting;
+        bool pendingOnly=!app.active() && app.waiting();
         bool draft=text && !text->provisional().empty();
         const char* receipt=nullptr;
         if(text && !outcome && !app.waiting() && !app.active()) {
@@ -320,6 +321,8 @@ struct Panel {
         else if(routes.privacy && target==Out::Text)
             label(434,410,"PRIVATE   HEADPHONES OR TEXT",pink);
         else if(missing) label(434,410,"CHOOSE A SAMPLE AGAIN",pink);
+        else if(pendingOnly) label(434,410,recovering ? "READING SAVED TEXT   NO AUDIO" :
+                                   "TEXT STILL PENDING   NO AUDIO",dim);
         else if(muted) label(434,410,"UNMUTE THEN START ONE TURN",pink);
         else if(app.active() && demo) label(434,410,"NO CHAT   NO REPLY AUDIO",dim);
         else if(app.active() && target==Out::Text) label(434,410,"TEXT ONLY   NO REPLY AUDIO",dim);
@@ -338,7 +341,8 @@ struct Panel {
         } else label(210-int(std::strlen(status))*9,450,status,epoch || missing ? pink : mint,3);
         bool start=enabled(Start,app);
         bool retryFollow=!app.active() && !text && !app.priorAnswer().empty();
-        button(Start,missing ? "START OFF" : app.finishedGuide() ? "USE CLEAR VIEW" : retryFollow ? "RETRY FOLLOW UP" :
+        button(Start,missing ? "START OFF" : pendingOnly ? "WAIT FOR TEXT" :
+               app.finishedGuide() ? "USE CLEAR VIEW" : retryFollow ? "RETRY FOLLOW UP" :
                app.followReady() ? "START FOLLOW UP" : "START ONE TURN",start,start);
         button(Stop,"X STOP",app.active(),app.active(),pink);
         button(Mute,muted ? "M UNMUTE" : "M MUTE",muted,true,pink);
