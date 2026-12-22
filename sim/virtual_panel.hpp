@@ -260,8 +260,11 @@ struct Panel {
             label(454,258,quiet==Quiet::Unrelated ? "OFF TOPIC" : quiet==Quiet::Thanks ?
                   "NO ANSWER NEEDED" : "NO PRIOR TOPIC",dim);
             if(app.canCompare()) button(Weather,"W TRY WEATHER");
-            label(454,284,app.stayedSilent() ? "0 SUBMITS   0 REPLIES PLAYED" :
-                  app.active() ? "RUNNING SCRIPT" : muted ? "MUTED. START IS OFF." :
+            bool retryComparison=quiet==Quiet::Ambiguous && app.stayedSilent() && !app.canCompare();
+            label(454,284,muted ? "MUTED. START IS OFF." :
+                  retryComparison ? "START AGAIN TO TRY WEATHER" :
+                  app.stayedSilent() ? "0 SUBMITS   0 REPLIES PLAYED" :
+                  app.active() ? "RUNNING SCRIPT" : app.stopped() ? "NO DECISION. START TO RETRY." :
                   "START TO TRY THIS EXAMPLE",mint);
         } else {
             if(receipt) label(454,224,std::string("FINAL: ")+receipt,mint);
@@ -302,9 +305,6 @@ struct Panel {
         else if(routes.privacy && target==Out::Text)
             label(434,410,"PRIVATE   HEADPHONES OR TEXT",pink);
         else if(muted) label(434,410,"UNMUTE THEN START ONE TURN",pink);
-        else if(app.active() && (hover==Local || hover==Phones || hover==Text || hover==Privacy ||
-                hover==OnceLocal || hover==OncePhones || hover==OnceText))
-            label(434,410,"CHANGING OUTPUT STOPS THIS TURN",pink);
         else if(app.active()) {
             auto peak=app.sink(app.remotePlaying()).peak;
             box(434,414,414,6,0x273753);
@@ -326,7 +326,14 @@ struct Panel {
         button(Mute,muted ? "M UNMUTE" : "M MUTE",muted,true,pink);
         button(Privacy,routes.privacy ? "P PRIVATE ON" : "P PRIVATE OFF",routes.privacy);
         button(Reconnect,"R RECONNECT");
-        label(30,544,navigating ? (cursor==None ?
+        auto outputControl=[](Control c) {
+            return c==Local || c==Phones || c==Text || c==Privacy ||
+                   c==OnceLocal || c==OncePhones || c==OnceText;
+        };
+        if(app.active() && (outputControl(hover) || (navigating && outputControl(cursor))))
+            label(30,544,text ? "CHANGING OUTPUT STOPS AUDIO   SUBMITTED TEXT STILL SETTLES" :
+                  "CHANGING OUTPUT NOW STOPS THE SAMPLE BEFORE SUBMISSION",pink);
+        else label(30,544,navigating ? (cursor==None ?
               "ARROWS FIND A CONTROL   F6 LEAVES KEYBOARD NAVIGATION" :
               "ARROWS MOVE   ENTER SELECTS   F6 LEAVES KEYBOARD NAVIGATION") :
               "ARROWS BROWSE CONTROLS   ENTER STARTS WHEN READY   ESC EXITS",dim);

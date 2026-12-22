@@ -53,6 +53,11 @@ The bright output button shows the effective destination. **Stop** and
 or text. A pink **Text held** message means that reconnecting alone will
 not restore speech. Select an available output again to clear the hold.
 
+Moving the pointer or keyboard outline onto a route or privacy control
+during a turn shows a warning at the bottom. Changing the route interrupts
+the current sample. If a submission has already been made, its text can
+still finish; it is not resubmitted or moved to the new speaker.
+
 After a reply settles, its heading describes **that reply**, not the
 highlighted choice for the next turn. **Final: Mock Vox** or **Final:
 Mock headset** means at least one audio block reached that dummy sink,
@@ -119,6 +124,8 @@ unchanged H1 examples `other-topic`, `closing` and `no-topic`. “And
 tomorrow?” here has no previous topic. No classifier, transcript or
 active chat is needed. Stop or mute before the decision does not count
 as a successful ignore.
+If you mute or reconnect after an Ambiguous result, the previous
+comparison is no longer available. Start the sample again to compare it.
 
 **Compare the same words with a topic:** finish **Silence → Ambiguous**,
 then select **Try weather**. Start the mock weather question, wait for

@@ -118,21 +118,32 @@ xdotool getwindowgeometry --shell "$w" | awk -F= -v s="$scale" -v display="$scre
 xdotool windowfocus "$w"
 click() { move "$1" "$2"; xdotool click 1; sleep .08; }
 if [[ $walk == reconnect ]]; then
+    footer() { pixels 766x16+30+543; }
     activeHint=$(answer)
+    initialFooter=$(footer)
     click 786 335; check Ready
     silentHint=$(answer)
     [[ $activeHint != "$silentHint" ]]
     click 782 455; check Ready
     [[ $(answer) == "$activeHint" ]]
     click 610 335; click 116 515; check Listening
+    move 475 374; sleep .1
+    beforeSubmit=$(footer)
+    [[ $beforeSubmit != "$initialFooter" ]]
     click 750 514; check 'Stopped | Offline | RECONNECTED'
     [[ $(answer) == "$silentHint" ]]
     click 116 515; check Listening; check 'Complete | Final | NO AUDIO'
     saved=$(answer)
     key shift+2; check Complete
-    key Return; check Listening; check 'Processing | Draft'
+    key Return; check Listening
+    key Right Left Left; sleep .12
+    [[ $(footer) == "$beforeSubmit" ]]
+    check 'Processing | Draft'
+    afterSubmit=$(footer)
+    [[ $afterSubmit != "$beforeSubmit" && $afterSubmit != "$initialFooter" ]]
     key r; check 'Stopped | Final | RECONNECTED | NO AUDIO'
     [[ $(answer) == "$saved" ]]
+    key F6; check Stopped
     key Return; check Listening; check 'Speaking | Final'; key x; check Stopped
     key Escape; wait "$app"; unset app
     echo 'PASS: reconnect before submission vs draft, one silent reply and explicit new turn'
@@ -488,12 +499,25 @@ if [[ $walk == silence ]]; then
     result() { pixels 370x22+452+280; }
     initial=$(result)
     click 114 516; check Listening; key m; check Muted
+    muted=$(result)
+    [[ $muted != "$initial" ]]
     key Return; check Muted; key m; check Stopped
+    interrupted=$(result)
+    [[ $interrupted != "$muted" && $interrupted != "$initial" ]]
     for x in 500 630 766; do
         click "$x" 228; check Ready
         click 114 516; check Listening; check 'Silent | Offline'
-        [[ $(result) != "$initial" ]]
+        [[ $(result) != "$initial" && $(result) != "$interrupted" ]]
     done
+    completed=$(result)
+    key m; check Muted; key w; check Muted
+    [[ $(result) == "$muted" ]]
+    key m; check Stopped; key w; check Stopped
+    [[ $(result) != "$completed" && $(result) != "$interrupted" ]]
+    key Return; check Listening; check Silent
+    [[ $(result) == "$completed" ]]
+    key r; check Stopped; key w; check Stopped
+    [[ $(result) != "$completed" ]]
     key Tab p 2
     for sample in u t a; do
         key "$sample" Return; check Listening; check 'Silent | Offline'

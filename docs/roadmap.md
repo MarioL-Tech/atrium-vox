@@ -81,10 +81,14 @@ is selected by a test result.
   navigation and refusal of a stale Start release.
 - [x] The private display's symbolic F6 injected Alt as well. Verified
   unmodified F6 separately from the rejected desktop shortcut.
-- [ ] Distinguish an interrupted Silence example from a completed
-  ignore after mute or reconnect. Explain when to retry.
-- [ ] Warn before an active output change on pointer hover and keyboard
-  focus, including one-shot and held destinations.
+- [x] Interrupted Silence and a completed ignore now have distinct
+  guidance, including mute and reconnect before a weather comparison.
+- [x] Pointer and keyboard focus warn before route changes while active,
+  even with temporary outputs. Submitted text is not cancelled.
+- [ ] Keep arrow traversal in visual order across the top row and check
+  the Recovery illustration from keyboard navigation, not just its hotkey.
+- [ ] Make idle display stalls visible when they invalidate an input,
+  without extending the presentation deadline or retrying any action.
 
 ## Verified host checkpoints
 
