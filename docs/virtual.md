@@ -358,6 +358,13 @@ Reconnect clears the draft before showing recovered text. Late events
 cannot replace that answer. No reply audio is generated for this case;
 the interactive window does not import callback traces.
 
+The controller also injects the first Guided turn's old final text and
+playback start, frame, end and stop during the second turn. It checks
+listening, draft, playback grant and active playback in both languages
+with every local/headphone pairing. The second fixture trace must contain
+only that request, with one capture and one playback stream. This is a
+local stale-message check, not a test of coordination between devices.
+
 For an optional trusted offline V1 reader with matching test grants,
 run from the project root. Do not send the stream to a terminal or log:
 

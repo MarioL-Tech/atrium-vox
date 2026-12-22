@@ -380,7 +380,9 @@ public:
     Result receive(const Json& e,uint32_t now) {
         if(!active() || (!speaker && !headphones)) return Result::Ignore;
         // A callback can run before the next simulated driver tick.
-        // Reject old bindings before considering their callback clock.
+        // Reject old bindings before considering their callback clock
+        // or recording earlier PCM in the current turn's fixture trace.
+        if(speaker && !speaker->matches(e)) return Result::Ignore;
         if(headphones) {
             if(!headphones->matches(e)) return Result::Ignore;
             if(!playbackWindow.remaining(now)) { stop(Halt::Expired); return Result::Ignore; }

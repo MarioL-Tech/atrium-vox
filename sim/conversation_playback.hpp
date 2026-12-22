@@ -44,6 +44,8 @@ public:
     }
     ConversationPlayback(const ConversationPlayback&)=delete;
     ~ConversationPlayback() { cancel(); }
+    // For fixture trace isolation only. receive() still checks authority.
+    bool matches(const VoiceDraft::Json& event) const { return output.matches(event); }
     Result receive(const VoiceDraft::Json& event,uint32_t now) {
         if(!output.matches(event) || !current(now)) return Result::Ignore;
         auto result=output.receivePlayback(event,[&](uint32_t seq,const Block& block) {

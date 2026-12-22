@@ -136,9 +136,12 @@ is selected by a test result.
 - [x] One-shot hints distinguish explicit Text from Private Text on
   either side. Suppressed output does not draw an empty meter over
   the longer label.
-- [ ] Check delayed first-turn playback messages during an explicit
-  Guided follow-up across both dummy sinks. Keep submission counts,
-  active grant, text and bus writes independent of old messages.
+- [x] In 16 Guided combinations the local sink rejected old playback
+  but its test observer retained 64 stale messages. Filter the binding
+  before observation on both sinks. The two turns retain distinct text,
+  grants and exactly one submission each. No live handoff tested.
+- [ ] Check active text-only and scripted Silence status. Avoid an empty
+  playback meter appearing to promise sound when none can be produced.
 - [x] On 560×364 the old launch margins left only 517×329. Prefer a
   550×350 client when it fits. Check exact fit, first Start, refusal
   one pixel short on either axis and fresh activation after resize.

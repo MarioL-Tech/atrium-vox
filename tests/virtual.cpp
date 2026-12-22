@@ -683,6 +683,70 @@ static void replySinks() {
     }
 }
 
+// Exercise the desktop dispatcher, not only a retired playback bridge.
+// The old callbacks carry a clock that would expire the live grant.
+static void delayedPair() {
+    for(bool de:{false,true}) for(bool first:{false,true})
+    for(bool second:{false,true}) for(bool stop:{false,true}) {
+        Run run;
+        auto& app=run.app;
+        assert(app.scenario(true,de) && app.select(first ? Out::Headphones : Out::Vox));
+        run.preview();
+        run.signal(first);
+        auto start=std::find_if(trace.begin(),trace.end(),[](const Json& e) {
+            return e.at("type")=="playback.start";
+        });
+        assert(start!=trace.end() && trace.back().at("type")=="playback.frame");
+        auto end=*start;
+        end.erase("format");
+        end["type"]="playback.end";
+        end["frame_count"]=run.peer.answer.size();
+        auto cancel=end;
+        cancel.erase("frame_count");
+        cancel["type"]="playback.stop";
+        cancel["reason"]="user";
+        const std::array<Json,4> old{*start,trace.back(),end,cancel};
+        auto saved=app.text()->finalSnapshot();
+        if(stop) app.stop();
+        run.finish();
+        assert(app.followReady() && app.audio().submissions==1);
+        if(second) app.privacy();
+        assert(app.select(second ? Out::Headphones : Out::Vox));
+        auto inject=[&] {
+            auto entries=trace.size();
+            auto epoch=app.epoch();
+            auto queued=app.buffered();
+            auto local=app.sink().blocks,remote=app.sink(true).blocks;
+            assert(!app.receiveText(saved));
+            for(const auto& e:old) assert(app.receive(e,UINT32_MAX)==Result::Ignore);
+            assert(trace.size()==entries);
+            assert(app.active() && app.epoch()==epoch && app.buffered()==queued);
+            assert(app.sink().blocks==local && app.sink(true).blocks==remote);
+        };
+        run.begin();
+        for(unsigned n=0;n<20 && !app.epoch();++n) run.step();
+        assert(app.epoch());
+        inject();
+        for(unsigned n=0;n<400 && (!app.text() || app.text()->provisional().empty());++n) run.step();
+        assert(app.waiting());
+        inject();
+        assert(app.text()->provisional()==run.peer.script.preview);
+        for(unsigned n=0;n<50 && app.waiting();++n) run.step();
+        assert(app.synthesizedReply() && !app.buffered());
+        inject();
+        run.signal(second);
+        inject();
+        run.finish();
+        assert(app.finishedGuide() && app.audio().submissions==2 && !app.text()->stops());
+        assert(app.replyBlocks(second) && !app.replyBlocks(!second));
+        assert(app.priorAnswer()==saved.at("reply") && app.text()->lastRequest().at("request_id")=="example-02");
+        for(const auto& e:trace) assert(e.at("request_id")=="example-02");
+        for(auto type:{"capture.start","capture.end","playback.start","playback.end"})
+            assert(std::count_if(trace.begin(),trace.end(),[&](const Json& e){ return e.at("type")==type; })==1);
+    }
+    std::puts("PASS: delayed Guided messages across both routes, stop and completion");
+}
+
 static void clearSettled() {
     for(bool guided:{false,true}) for(bool second:{false,true}) {
         Run run;
@@ -800,6 +864,7 @@ int main(int argc,char** argv) try {
     }
     projectedAnswers();
     guidedTurns();
+    delayedPair();
     silentExamples();
     samePhrase();
     clearSettled();
