@@ -22,6 +22,13 @@ runtime and its language data come from the same environment. No model
 download is needed.
 Use `./build/virtual-vox --help` or `-h` for a display-free guide to
 sample modes, keyboard controls, output choices and reconnect.
+If the initial sample cannot be generated, check eSpeak NG and
+libsamplerate. If **Sample failed** appears while choosing a demo, the
+previous view stays visible but Start is disabled. Choose a sample again
+and wait for it to appear before starting. **Reply audio failed** means
+the final text is still available but no reply reached either dummy sink.
+There is no automatic retry.
+
 If the SDL display is unavailable, run the demo in a graphical desktop
 session. For a terminal-only controller check, use `./build/virtual-test`.
 

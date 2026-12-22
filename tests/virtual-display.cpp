@@ -263,7 +263,7 @@ static void navigation(Panel& panel) {
     panel.cursor=Panel::None;
 }
 
-int main() {
+int main() try {
     SDL_SetMainReady();
     SDL_setenv("SDL_AUDIODRIVER","dummy",1);
     assert(SDL_Init(SDL_INIT_VIDEO)==0);
@@ -325,4 +325,8 @@ int main() {
     SDL_DestroyWindow(window);
     SDL_Quit();
     std::puts("PASS: fixed T1 draft, literal wrapped final pixels, recovery, no reply synthesis or replay");
+} catch(const SampleFailure&) {
+    espeak_Terminate();
+    SDL_Quit();
+    return SampleFailure::report();
 }

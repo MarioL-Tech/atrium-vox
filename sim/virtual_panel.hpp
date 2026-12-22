@@ -19,6 +19,7 @@ struct Panel {
         case Halt::Route: return "OUTPUT CHANGED";
         case Halt::Reconnect: return "RECONNECTED";
         case Halt::Mute: return "UNMUTED";
+        case Halt::Synthesis: return "REPLY AUDIO FAILED";
         default: return "";
         }
     }
@@ -67,7 +68,7 @@ struct Panel {
         case Weather: return app.canCompare();
         case Clear: return app.canClear();
         case UndoOnce: return app.canUndoOnce();
-        case Start: return ready && app.view().state()!=State::Muted && !app.finishedGuide();
+        case Start: return ready && !app.needsSample() && app.view().state()!=State::Muted && !app.finishedGuide();
         case Stop: return app.active();
         case Link: return app.audio().selected()==Out::Headphones;
         case None: return false;
@@ -223,6 +224,7 @@ struct Panel {
         const char* detail=std::string_view(status)=="Stopped" ? haltReason(app.halt()) : "";
         if(*detail) title+=std::string(" | ")+detail;
         if(receipt) title+=std::string(" | ")+receipt;
+        if(app.needsSample()) title+=" | SAMPLE FAILED";
         if(pausedInput) title+=" | DISPLAY STALLED";
         if(title!=lastTitle) {
             SDL_SetWindowTitle(window,title.c_str());
@@ -278,7 +280,8 @@ struct Panel {
                   outcome ? "ACTUARIUS   STATUS" : "ACTUARIUS   FINAL",app.waiting() || outcome ? pink : mint);
             if(outcome) answer(outcome);
             else if(!text && !app.active()) {
-                if(muted) answer("MUTED. START IS OFF.");
+                if(app.needsSample()) answer("SAMPLE FAILED. START IS OFF.");
+                else if(muted) answer("MUTED. START IS OFF.");
                 else if(routes.resolve()==Out::Text) answer("START RUNS ONE SAMPLE. THE REPLY IS TEXT ONLY.");
                 else answer("START RUNS ONE SAMPLE.");
             }
@@ -335,7 +338,8 @@ struct Panel {
             return c==Local || c==Phones || c==Text || c==Privacy ||
                    c==OnceLocal || c==OncePhones || c==OnceText;
         };
-        if(pausedInput) label(30,544,"DISPLAY STALLED   CHOOSE A CONTROL AGAIN",pink);
+        if(app.needsSample()) label(30,544,"SAMPLE FAILED   SELECT SINGLE GUIDED OR SILENCE AGAIN",pink);
+        else if(pausedInput) label(30,544,"DISPLAY STALLED   CHOOSE A CONTROL AGAIN",pink);
         else if(app.active() && (outputControl(hover) || (navigating && outputControl(cursor))))
             label(30,544,demo ? "CHANGING OUTPUT STOPS THIS EXAMPLE   NO CHAT IS SUBMITTED" :
                   !text ? "CHANGING OUTPUT NOW STOPS THE SAMPLE BEFORE SUBMISSION" :

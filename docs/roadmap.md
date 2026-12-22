@@ -113,9 +113,12 @@ is selected by a test result.
   or completion and a subsequent silent text-only turn on both routes.
   The sinks did not replay them. Release the clip on retirement and
   record synthesis separately from actual dummy bus writes.
-- [ ] Check a runtime sample-generation failure after a successful voice
-  preflight. Avoid aborting or starting with an incomplete sample; keep
-  already-settled text independent of reply synthesis.
+- [x] Post-preflight eSpeak failure used to abort all three host
+  programs. Initial generation failure now exits with a short message.
+  A failed second Guided clip preserves the previous view but disables
+  Start; reply failure preserves final text without playback or retry.
+- [ ] Check whether a successful resampler result with effectively
+  silent or truncated output can be mistaken for a usable sample.
 - [x] On 560×364 the old launch margins left only 517×329. Prefer a
   550×350 client when it fits. Check exact fit, first Start, refusal
   one pixel short on either axis and fresh activation after resize.

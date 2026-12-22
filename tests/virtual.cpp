@@ -176,6 +176,51 @@ static void brokenPreview() {
     }
 }
 
+static void generationFailure() {
+    // Drop the synthetic source rate after preflight. No provider or
+    // external audio input is involved. Restore before testing recovery.
+    auto fail=[](auto operation) {
+        int saved=synthetic::rate;
+        synthetic::rate=0;
+        bool refused=false;
+        try { operation(); }
+        catch(const SampleFailure&) { refused=true; }
+        synthetic::rate=saved;
+        assert(refused);
+    };
+    Run run;
+    auto& app=run.app;
+    assert(app.select(Out::Text,true));
+    auto original=run.peer.question;
+    fail([&]{ app.scenario(true,false); });
+    assert(app.needsSample() && !app.begin(run.now) && !app.guided());
+    assert(run.peer.question==original && app.audio().oneShot() && !app.audio().submissions);
+    assert(app.silence(VirtualVox::Quiet::Ambiguous,true));
+    run.begin();
+    for(unsigned n=0;n<400 && app.active();++n) run.step();
+    assert(app.canCompare());
+    original=run.peer.question;
+    fail([&]{ app.compareWeather(); });
+    assert(run.peer.question==original && app.needsSample() && !app.begin(run.now));
+    assert(app.canCompare() && app.compareWeather() && !app.needsSample());
+    assert(app.audio().oneShot() && !app.audio().submissions);
+    for(auto out:{Out::Vox,Out::Headphones}) {
+        Run reply;
+        auto& a=reply.app;
+        assert(a.select(out));
+        reply.preview();
+        fail([&]{ for(unsigned n=0;n<50 && a.waiting();++n) reply.step(); });
+        assert(a.halt()==VirtualVox::Halt::Synthesis && !a.active() && !a.buffered());
+        assert(!a.synthesizedReply() && !a.replyBlocks() && !a.replyBlocks(true));
+        reply.finish();
+        assert(a.audio().submissions==1 && a.text()->reply()==german.answer);
+        reply.preview();
+        reply.finish();
+        assert(a.audio().submissions==2 && a.replyBlocks(out==Out::Headphones));
+    }
+    std::puts("PASS: incomplete samples refused, retained text and explicit recovery");
+}
+
 // Synthesis can occupy a whole host step. No frame has arrived yet;
 // only delay AFTER insertion counts against the 60 ms queue lifetime.
 static void firstBlock() {
@@ -712,7 +757,7 @@ static void projectedAnswers() {
     }
 }
 
-int main(int argc,char** argv) {
+int main(int argc,char** argv) try {
     if(!prepareVoices()) return 1;
     if(argc==2 && std::string_view(argv[1])=="--t1") {
         bool ok=callbacks();
@@ -738,6 +783,7 @@ int main(int argc,char** argv) {
     cancelOverride();
     reconnectOverride();
     brokenPreview();
+    generationFailure();
     firstBlock();
     playbackClock();
     Run run;
@@ -825,4 +871,7 @@ int main(int argc,char** argv) {
     assert(!a.active() && !a.epoch() && a.sink().tails==1);
     espeak_Terminate();
     std::puts("PASS: Virtual Vox DE/EN one-turn, provisional/final, stop, mute, recovery and private loss");
+} catch(const SampleFailure&) {
+    espeak_Terminate();
+    return SampleFailure::report();
 }

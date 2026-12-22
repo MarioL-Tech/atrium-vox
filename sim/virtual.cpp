@@ -97,7 +97,12 @@ int main(int argc,char** argv) {
     if(!prepareVoices()) { SDL_Quit(); return 1; }
     Panel panel{renderer,texture};
     FixturePeer peer;
-    peer.prepare(german);
+    try { peer.prepare(german); }
+    catch(const SampleFailure&) {
+        espeak_Terminate();
+        SDL_Quit();
+        return SampleFailure::report();
+    }
     VirtualVox app(peer);
     bool running=true,de=true,focused=false;
     auto foreground=[&] {
@@ -125,7 +130,7 @@ int main(int argc,char** argv) {
                                     app.view().state()!=State::Muted))
             pressed=Panel::None;
     };
-    auto action=[&](Panel::Control control,bool once) {
+    auto dispatch=[&](Panel::Control control,bool once) {
         supersede(control);
         // A newly selected script, output or unmute needs a presentation
         // of its own. Never reuse Start from an earlier event in the batch.
@@ -191,6 +196,10 @@ int main(int argc,char** argv) {
             break;
         case Panel::None: break;
         }
+    };
+    auto action=[&](Panel::Control control,bool once) {
+        try { dispatch(control,once); }
+        catch(const SampleFailure&) { /* Start stays disabled until a complete selection. */ }
     };
     constexpr int chordMask=KMOD_CTRL|KMOD_ALT|KMOD_GUI|KMOD_MODE;
     bool pressOnce=false,shift=false,chord=false;
@@ -382,7 +391,8 @@ int main(int argc,char** argv) {
             if(epoch && !app.visible(epoch,now)) suspend(VirtualVox::Halt::Display);
         }
         if(now-last>=20) {
-            app.tick(now);
+            try { app.tick(now); }
+            catch(const SampleFailure&) { /* The controller retired playback and retained final text. */ }
             last=now;
         }
         // A visible idle frame stays well inside the freshness budget.

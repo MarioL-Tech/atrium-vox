@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <espeak-ng/speak_lib.h>
 #include <espeak-ng/espeak_ng.h>
@@ -20,15 +21,15 @@ static int rate;
 
 // Fixed text only. Synchronous callback, no sound device or file output.
 template<unsigned Hz>
-static auto generate(const char* voice,int speed,const char* text) {
+static auto tryGenerate(const char* voice,int speed,const char* text) {
     static_assert(Hz==16000 || Hz==24000);
     constexpr unsigned samples=Hz/50;
+    using Blocks=std::vector<std::array<int16_t,samples>>;
     std::vector<float> input;
-    assert(espeak_SetVoiceByName(voice)==EE_OK);
-    assert(espeak_SetParameter(espeakRATE,speed,0)==EE_OK);
-    assert(espeak_Synth(text,std::strlen(text)+1,0,POS_CHARACTER,0,espeakCHARS_UTF8,
-                        nullptr,&input)==EE_OK);
-    assert(!input.empty());
+    if(rate<16000 || espeak_SetVoiceByName(voice)!=EE_OK ||
+       espeak_SetParameter(espeakRATE,speed,0)!=EE_OK ||
+       espeak_Synth(text,std::strlen(text)+1,0,POS_CHARACTER,0,espeakCHARS_UTF8,
+                    nullptr,&input)!=EE_OK || input.empty()) return Blocks{};
     std::vector<float> output(input.size()*2);
     SRC_DATA src{};
     src.data_in=input.data();
@@ -36,14 +37,24 @@ static auto generate(const char* voice,int speed,const char* text) {
     src.input_frames=long(input.size());
     src.output_frames=long(output.size());
     src.src_ratio=double(Hz)/rate;
-    assert(src_simple(&src,SRC_SINC_FASTEST,1)==0 && src.input_frames_used==src.input_frames);
-    std::vector<std::array<int16_t,samples>> clip((src.output_frames_gen+samples-1)/samples);
-    for(long i=0;i<src.output_frames_gen;++i)
+    if(src_simple(&src,SRC_SINC_FASTEST,1)!=0 || src.input_frames_used!=src.input_frames ||
+       src.output_frames_gen<=0 || src.output_frames_gen>long(output.size())) return Blocks{};
+    Blocks clip((src.output_frames_gen+samples-1)/samples);
+    for(long i=0;i<src.output_frames_gen;++i) {
+        if(!std::isfinite(output[i])) return Blocks{};
         clip[i/samples][i%samples]=int16_t(std::clamp(output[i]*32768.f,-32768.f,32767.f));
+    }
     return clip;
 }
 
-static Clip synth(const char* voice,int speed,const char* text) {
+template<unsigned Hz>
+static auto generate(const char* voice,int speed,const char* text) {
+    auto clip=tryGenerate<Hz>(voice,speed,text);
+    assert(!clip.empty());
+    return clip;
+}
+
+[[maybe_unused]] static Clip synth(const char* voice,int speed,const char* text) {
     return generate<16000>(voice,speed,text);
 }
 

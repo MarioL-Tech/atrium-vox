@@ -105,7 +105,8 @@ report() {
     for stage in Draft Recovering Saved; do
         if [[ $title == "Virtual Vox | Example | $stage | "* ]]; then state="Example / $stage"; break; fi
     done
-    for reason in 'DISPLAY STALLED' 'FOCUS LOST' 'LOCAL QUEUE STOPPED' 'OUTPUT CHANGED' 'GRANT EXPIRED' 'WINDOW CHANGED'; do
+    for reason in 'DISPLAY STALLED' 'FOCUS LOST' 'LOCAL QUEUE STOPPED' 'OUTPUT CHANGED' 'GRANT EXPIRED' 'WINDOW CHANGED' \
+                  'SAMPLE FAILED' 'REPLY AUDIO FAILED'; do
         # A settled reply appends the mock sink after the stop reason.
         if [[ $state != unknown && "$title | " == *" | $reason | "* ]]; then
             state="$state / $reason"

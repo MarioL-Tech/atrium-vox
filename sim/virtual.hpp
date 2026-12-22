@@ -19,6 +19,18 @@ inline bool prepareVoices() {
     std::fputs("Virtual Vox: check eSpeak NG runtime data and both German and English voices.\n",stderr);
     return false;
 }
+struct SampleFailure {
+    static int report() {
+        std::fputs("Virtual Vox: could not generate a prepared sample. Check eSpeak NG and libsamplerate.\n",stderr);
+        return 1;
+    }
+};
+template<unsigned Hz>
+auto sample(const char* voice,const char* text) {
+    auto clip=synthetic::tryGenerate<Hz>(voice,165,text);
+    if(clip.empty()) throw SampleFailure{};
+    return clip;
+}
 struct Script {
     const char *language,*question,*preview,*answer;
 };
@@ -37,10 +49,13 @@ struct FixturePeer {
     Script script=german;
     synthetic::Clip question;
     std::vector<Block> answer;
-    void prepare(Script line) {
-        script=line;
+    static synthetic::Clip questionFor(Script line) {
         espeak_ng_SetRandSeed(123);
-        question=synthetic::synth(line.language,165,line.question);
+        return sample<16000>(line.language,line.question);
+    }
+    void prepare(Script line) {
+        question=questionFor(line);
+        script=line;
         answer.clear();
     }
     virtual ~FixturePeer()=default;
@@ -72,7 +87,7 @@ struct DesktopRoutes final : AudioRoutes {
 class VirtualVox {
 public:
     enum class Quiet { Off, Unrelated, Thanks, Ambiguous };
-    enum class Halt { None, Stop, Focus, Display, Geometry, Queue, Expired, Route, Reconnect, Mute };
+    enum class Halt { None, Stop, Focus, Display, Geometry, Queue, Expired, Route, Reconnect, Mute, Synthesis };
     static constexpr uint32_t presentationMs=120;
 private:
     using Result=VoiceDraft::Result;
@@ -101,6 +116,14 @@ private:
     GrantWindow playbackWindow{0};
     unsigned serial=0;
     bool muted=false,previewed=false,synthesized=false;
+    bool sampleFailed=false;
+    synthetic::Clip prepareQuestion(Script line) {
+        try { return FixturePeer::questionFor(line); }
+        catch(const SampleFailure&) {
+            sampleFailed=true;
+            throw;
+        }
+    }
     Halt interruption=Halt::None;
     void observe(const Json& e) { if(input.observe) input.observe(e); }
     void flush() {
@@ -131,8 +154,8 @@ private:
         if(receive(start,now)!=Result::Start) return false;
         // Generate only the prepared synthetic line, never a recovered or
         // text-only answer. No reply synthesis before a playback grant.
+        peer.answer=sample<24000>(peer.script.language,peer.script.answer);
         synthesized=true;
-        peer.answer=synthetic::generate<24000>(peer.script.language,165,peer.script.answer);
         return true;
     }
     void play(uint32_t now) {
@@ -164,6 +187,7 @@ public:
     const DesktopRoutes& audio() const { return routes; }
     const BusProbe& sink(bool remote=false) const { return remote ? phones : local; }
     bool synthesizedReply() const { return synthesized; }
+    bool needsSample() const { return sampleFailed || peer.question.empty(); }
     // Per-view bus writes, not synthesis, queued frames or audible output.
     unsigned replyBlocks(bool remote=false) const {
         return text() ? sink(remote).blocks-(remote ? priorPhones : priorLocal) : 0;
@@ -185,11 +209,12 @@ public:
         // Keep only the prepared synthetic source, never captured blocks
         // or a reply stream. Each turn still needs a fresh grant and ID.
         auto question=peer.script;
-        auto clip=std::move(peer.question);
         bool de=std::string_view(question.language)=="de";
         const Script today=de ? Script{"de","Wie wird das Wetter heute?","Heute ","Heute sind es zwölf Grad."} :
                                 Script{"en","What is the weather today?","Today ","Today is sunny."};
-        if(!choose(today)) return false;
+        auto prepared=prepareQuestion(today);
+        auto clip=std::move(peer.question);
+        install(today,std::move(prepared));
         question.preview=de ? "Morgen " : "Tomorrow ";
         question.answer=de ? "Morgen werden es acht Grad." : "Tomorrow will be cloudy.";
         next.emplace(FollowUp{question,std::move(clip)});
@@ -235,16 +260,24 @@ public:
         return true;
     }
     bool scenario(bool guide,bool de) {
+        if(active() || waiting()) return false;
         const auto* pair=de ? kiteDE : kiteEN;
-        if(!choose(guide ? pair[0] : de ? german : english)) return false;
-        if(guide) {
-            espeak_ng_SetRandSeed(123);
-            next.emplace(FollowUp{pair[1],synthetic::synth(pair[1].language,165,pair[1].question)});
-        }
+        if(!guide) return choose(de ? german : english);
+        // Prepare both before replacing the current view.
+        auto first=prepareQuestion(pair[0]);
+        auto second=prepareQuestion(pair[1]);
+        install(pair[0],std::move(first));
+        next.emplace(FollowUp{pair[1],std::move(second)});
         return true;
     }
     bool choose(Script line) {
         if(active() || waiting()) return false;
+        install(line,prepareQuestion(line));
+        return true;
+    }
+private:
+    void install(Script line,synthetic::Clip clip) {
+        sampleFailed=false;
         previous.clear();
         next.reset();
         quiet=Quiet::Off;
@@ -253,11 +286,13 @@ public:
         synthesized=false;
         routes.text.reset();
         interruption=Halt::None;
-        peer.prepare(line);
-        return true;
+        peer.script=line;
+        peer.question=std::move(clip);
+        peer.answer.clear();
     }
+public:
     bool begin(uint32_t now) {
-        if(active() || waiting() || muted || finishedGuide()) return false;
+        if(active() || waiting() || muted || finishedGuide() || needsSample()) return false;
         bool follow=followReady();
         if(!mode.ownerEnable(now,true)) return false;
         if(follow) {
@@ -431,7 +466,12 @@ public:
         if(!speaker && !headphones) {
             // Synthesis is synchronous. Keep the grant anchored here, but
             // let the next checked host step deliver the first new frame.
-            if(!open(now)) stop();
+            try {
+                if(!open(now)) stop();
+            } catch(const SampleFailure&) {
+                stop(Halt::Synthesis);
+                throw;
+            }
             return;
         }
         play(now);
