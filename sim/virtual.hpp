@@ -87,7 +87,7 @@ private:
     Quiet quiet=Quiet::Off;
     bool ignored=false;
     bool weather=false;
-    unsigned priorSubmits=0,priorBlocks=0;
+    unsigned priorSubmits=0,priorLocal=0,priorPhones=0;
     synthetic::Input input;
     DesktopRoutes routes;
     BusProbe local,phones;
@@ -160,6 +160,10 @@ public:
     const Vox& view() const { return mode.view(); }
     const DesktopRoutes& audio() const { return routes; }
     const BusProbe& sink(bool remote=false) const { return remote ? phones : local; }
+    // Per-view bus writes, not synthesis, queued frames or audible output.
+    unsigned replyBlocks(bool remote=false) const {
+        return text() ? sink(remote).blocks-(remote ? priorPhones : priorLocal) : 0;
+    }
     const RelayTurn* text() const { return routes.text ? &*routes.text : nullptr; }
     bool waiting() const { return text() && text()->state()!=Phase::Complete; }
     bool active() const { return mode.on(); }
@@ -191,7 +195,7 @@ public:
     Quiet silenceCase() const { return quiet; }
     bool stayedSilent() const {
         return ignored && !text() && !active() && !buffered() && peer.answer.empty() &&
-               routes.submissions==priorSubmits && local.blocks+phones.blocks==priorBlocks;
+               routes.submissions==priorSubmits && local.blocks==priorLocal && phones.blocks==priorPhones;
     }
     bool silence(Quiet which,bool de) {
         const char* category=which==Quiet::Unrelated ? "other-topic" :
@@ -260,7 +264,8 @@ public:
         routes.text.reset();
         ++serial;
         priorSubmits=routes.submissions;
-        priorBlocks=local.blocks+phones.blocks;
+        priorLocal=local.blocks;
+        priorPhones=phones.blocks;
         ignored=false;
         auto id=std::string("example-")+(serial<10 ? "0" : "")+std::to_string(serial);
         input.grant={"fixture","vox-01","session-01",id,1,serial,true,false,false};

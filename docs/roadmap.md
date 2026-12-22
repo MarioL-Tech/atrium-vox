@@ -63,10 +63,13 @@ is selected by a test result.
   intermittent misses were not instrumented; their cause remains open.
 - [x] Contrast the keyboard outline against white hover fills, show the
   minimum window size, and keep pending Mute ahead of page changes.
-- [ ] Distinguish the last reply's actual dummy sink from the selected
-  destination for the next turn, especially after a one-turn override.
-- [ ] Check whether changing the display language or demo leaves a
-  pending temporary destination understandable before the next Start.
+- [x] Per-reply dummy bus counts distinguish stopped or completed
+  playback from pre-frame refusal. Show the previous reply separately
+  from the next output, and name both destinations for a one-turn choice.
+- [ ] Report the last simulated state on failed pixel checks as well
+  as title timeouts, including when a busy host missed presentation.
+- [ ] Make one-turn output cancellation explicit without forcing a new
+  persistent choice or releasing a held destination.
 
 ## Verified host checkpoints
 

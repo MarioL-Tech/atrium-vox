@@ -228,6 +228,7 @@ static void firstBlock() {
         assert(trace.back().at("type")=="playback.start");
         assert(!app.active() && !app.buffered() && !app.sink().blocks && !app.sink(true).blocks);
         assert(!app.sink().tails && !app.sink(true).tails);
+        assert(!app.replyBlocks() && !app.replyBlocks(true));
         assert(app.text()->reply()==german.answer && app.audio().submissions==1);
     }
     for(bool remote:{false,true}) for(unsigned delay:{59u,60u,75u,10000u}) {
@@ -513,6 +514,32 @@ static void samePhrase() {
     std::puts("PASS: identical synthetic phrase, no topic vs scripted weather, distinct grants and IDs");
 }
 
+static void replySinks() {
+    for(bool remote:{false,true}) for(bool interrupt:{false,true}) {
+        Run run;
+        auto& app=run.app;
+        assert(app.select(Out::Text) && app.select(remote ? Out::Headphones : Out::Vox,true));
+        run.preview();
+        assert(!app.replyBlocks() && !app.replyBlocks(true));
+        run.signal(remote);
+        if(interrupt) app.stop();
+        run.finish();
+        auto sent=app.sink(remote).blocks;
+        assert(sent && app.replyBlocks(remote)==sent && !app.replyBlocks(!remote));
+        assert(app.audio().resolve()==Out::Text);
+        app.reconnect();
+        assert(app.replyBlocks(remote)==sent);
+        run.preview();
+        run.finish();
+        assert(!app.replyBlocks() && !app.replyBlocks(true) && app.sink(remote).blocks==sent);
+        assert(app.select(remote ? Out::Headphones : Out::Vox));
+        run.preview();
+        run.finish();
+        assert(app.replyBlocks(remote)==app.sink(remote).blocks-sent && app.replyBlocks(remote)>0);
+        assert(app.clearView() && !app.replyBlocks(remote));
+    }
+}
+
 static void clearSettled() {
     for(bool guided:{false,true}) for(bool second:{false,true}) {
         Run run;
@@ -633,6 +660,7 @@ int main(int argc,char** argv) {
     silentExamples();
     samePhrase();
     clearSettled();
+    replySinks();
     brokenPreview();
     firstBlock();
     playbackClock();

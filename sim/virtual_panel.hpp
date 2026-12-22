@@ -208,10 +208,16 @@ struct Panel {
             text ? "Complete" : "Ready";
         bool recovering=text && text->state()==RelayTurn::Phase::Waiting;
         bool draft=text && !text->provisional().empty();
+        const char* receipt=nullptr;
+        if(text && !outcome && !app.waiting() && !app.active()) {
+            receipt=app.replyBlocks() ? "MOCK VOX" :
+                    app.replyBlocks(true) ? "MOCK HEADSET" : "NO AUDIO";
+        }
         std::string title=std::string("Virtual Vox | ")+status+" | "+
             (recovering ? "Recovering" : draft ? "Draft" : app.waiting() ? "Pending" : text ? "Final" : "Offline");
         const char* detail=std::string_view(status)=="Stopped" ? haltReason(app.halt()) : "";
         if(*detail) title+=std::string(" | ")+detail;
+        if(receipt) title+=std::string(" | ")+receipt;
         if(title!=lastTitle) {
             SDL_SetWindowTitle(window,title.c_str());
             lastTitle=title;
@@ -256,7 +262,8 @@ struct Panel {
             label(454,284,app.stayedSilent() ? "0 SUBMITS   0 REPLIES PLAYED" :
                   app.active() ? "RUNNING SCRIPT" : "START TO TRY THIS EXAMPLE",mint);
         } else {
-            label(454,224,!text ? "ACTUARIUS   MOCK" : recovering ? "ACTUARIUS   RECOVERING" :
+            if(receipt) label(454,224,std::string("FINAL: ")+receipt,mint);
+            else label(454,224,!text ? "ACTUARIUS   MOCK" : recovering ? "ACTUARIUS   RECOVERING" :
                   draft ? "ACTUARIUS   DRAFT" : app.waiting() ? "ACTUARIUS   PENDING" :
                   outcome ? "ACTUARIUS   STATUS" : "ACTUARIUS   FINAL",app.waiting() || outcome ? pink : mint);
             if(outcome) answer(outcome);
@@ -274,8 +281,9 @@ struct Panel {
         button(Text,"3 TEXT ONLY",!once && target==Out::Text);
         bool online=routes.online[unsigned(Out::Headphones)];
         if(once) {
-            std::string hint=routes.needsSelection() ? "HELD TEXT THEN " :
-                routes.privacy && target==Out::Text ? "PRIVATE TEXT THEN " : "ONCE THEN ";
+            std::string hint=routes.needsSelection() ? "HELD TEXT" :
+                routes.privacy && target==Out::Text ? "PRIVATE TEXT" : AudioRoutes::names[unsigned(target)];
+            hint+=" THEN ";
             hint+=AudioRoutes::names[unsigned(routes.persistentOutput())];
             label(434,410,hint,routes.needsSelection() ? pink : mint);
             if(app.active()) {
@@ -295,7 +303,8 @@ struct Panel {
             auto peak=app.sink(app.remotePlaying()).peak;
             box(434,414,414,6,0x273753);
             if(peak) box(434,414,std::min(414,peak/32+1),6,mint);
-        } else label(434,410,"CHOOSE OUTPUT THEN START",dim);
+        } else if(receipt) label(434,410,std::string("NEXT OUTPUT: ")+AudioRoutes::names[unsigned(target)],dim);
+        else label(434,410,"CHOOSE OUTPUT THEN START",dim);
         button(Link,online ? "9  SIMULATE HEADPHONE LOSS" : "9  RESTORE HEADPHONE LINK",
                false,routes.selected()==Out::Headphones);
         if(*detail) {

@@ -52,12 +52,21 @@ The bright output button shows the effective destination. **Stop** and
 **Mute** are separate. **Private** allows only verified mock headphones
 or text. A pink **Text held** message means that reconnecting alone will
 not restore speech. Select an available output again to clear the hold.
+
+After a reply settles, its heading describes **that reply**, not the
+highlighted choice for the next turn. **Final: Mock Vox** or **Final:
+Mock headset** means at least one audio block reached that dummy sink,
+even if interrupted later. **Final: No audio** means neither received
+a block. The word “Final” refers to the text, not completed playback.
+No actual sound is produced.
+
 Click **Vox once**, **Headphones once** or **Text once** for just the
 next submission. The numbered buttons below set the ongoing preference.
 The bright button shows the effective output, so a private or unavailable
-choice can light up Text once instead. **Once then Text** means the next
-reply uses the highlighted selection, then returns to text if nothing
-changes. A held output stays held after a one-reply choice. While that
+choice can light up Text once instead. **Vox then Text** means the next
+reply uses the Vox dummy sink, then returns to text if nothing changes.
+The override stays pending through language or script changes and silent
+examples. A held output stays held after a one-reply choice. While that
 choice is pending you can also replace it by selecting another output.
 Shift-clicking a numbered button still selects it for one reply.
 Releasing Shift before the pointer cannot make the change permanent.

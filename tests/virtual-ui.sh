@@ -334,23 +334,41 @@ if [[ $walk == navigation ]]; then
 fi
 if [[ $walk == once ]]; then
     hint() { pixels 340x20+434+407; }
-    click 603 378; click 620 455; click 620 455
+    receipt() { pixels 238x21+451+221; }
+    click 481 335; localOnce=$(hint)
+    click 631 335; phoneOnce=$(hint)
+    click 785 335; textOnce=$(hint)
+    [[ $localOnce != "$phoneOnce" && $localOnce != "$textOnce" && $phoneOnce != "$textOnce" ]]
+    click 198 38; click 802 108; check Ready
+    [[ $(hint) == "$textOnce" ]]
+    click 338 38; click 750 225; click 115 514; check 'Silent | Offline'
+    [[ $(hint) == "$textOnce" ]]
+    click 81 38; click 735 108; click 115 514; check 'Complete | Final | NO AUDIO'
+    [[ $(hint) != "$textOnce" ]]
+    settled=$(receipt); next=$(hint)
+    click 603 378
+    [[ $(receipt) == "$settled" && $(hint) != "$next" ]]
+    click 620 455; click 620 455
     held=$(hint)
     click 481 335
     temporary=$(hint)
     [[ $temporary != "$held" ]]
     click 114 516; check Listening; check 'Speaking | Final'
     [[ $(hint) == "$temporary" ]]
-    click 289 515; check 'Stopped | Final'
+    click 289 515; check 'Stopped | Final | MOCK VOX'
+    localReceipt=$(receipt)
     [[ $(hint) == "$held" ]]
-    click 114 516; check Listening; check 'Complete | Final'
+    click 114 516; check Listening; check 'Complete | Final | NO AUDIO'
+    silentReceipt=$(receipt)
+    [[ $silentReceipt != "$localReceipt" ]]
     [[ $(hint) == "$held" ]]
     click 473 378; click 584 515
     click 631 335
     private=$(hint)
     click 114 516; check Listening; check 'Headphones | Final'
     [[ $(hint) == "$private" ]]
-    click 620 455; check 'Stopped | Final'
+    click 620 455; check 'Stopped | Final | OUTPUT CHANGED | MOCK HEADSET'
+    [[ $(receipt) != "$localReceipt" && $(receipt) != "$silentReceipt" ]]
     click 114 516; check Listening; check 'Complete | Final'
     click 584 515; click 784 335
     [[ $(hint) != "$private" ]]
