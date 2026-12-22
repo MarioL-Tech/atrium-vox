@@ -26,8 +26,13 @@ is selected by a test result.
 - [x] [Virtual Vox Linux target](nix.md) evaluated on both systems;
   original simulator still default. Tested the exported host build and
   standalone launch on a private display, not a pinned package build.
-- [ ] Show the next scripted question before opting into a guided
-  follow-up without discarding the first settled answer.
+- [x] Show the next scripted question before opting into a guided
+  follow-up. Compare every preview glyph with the subsequent question
+  and reject Enter on the transition before the preview was drawn.
+- [ ] Contrast the same generated ambiguous phrase with and without a
+  prepared weather topic. Never infer context from the sound itself.
+- [ ] Check the desktop layout when moving a running window between
+  usable display sizes without transferring activation.
 
 ## Verified host checkpoints
 

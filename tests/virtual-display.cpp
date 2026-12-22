@@ -116,10 +116,10 @@ static void guided(SDL_Window* window,Panel& panel,bool de) {
         now+=20;
         app.tick(now);
     };
-    auto mask=[&](int x,int y,unsigned ink) {
-        SDL_Rect area{x,y,240,14};
-        std::array<uint32_t,240*14> image{};
-        assert(SDL_RenderReadPixels(panel.renderer,&area,SDL_PIXELFORMAT_RGB888,image.data(),240*4)==0);
+    auto mask=[&](int x,int y,unsigned ink,int width=240) {
+        SDL_Rect area{x,y,width,14};
+        std::vector<uint32_t> image(width*14);
+        assert(SDL_RenderReadPixels(panel.renderer,&area,SDL_PIXELFORMAT_RGB888,image.data(),width*4)==0);
         for(auto& pixel:image) pixel=(pixel&0xffffff)==ink;
         return image;
     };
@@ -129,10 +129,18 @@ static void guided(SDL_Window* window,Panel& panel,bool de) {
     draw();
     verify(panel.renderer,de ? "ER LIEGT AM SEE." : "IT IS BY THE LAKE.");
     auto prior=mask(454,254,Panel::white);
+    // The full question promised before opting in must be the one
+    // displayed after opt-in, including the last question mark.
+    int width=int(std::strlen((de ? kiteDE : kiteEN)[1].question))*12;
+    assert(526+width<=848);
+    auto next=mask(526,164,Panel::mint,width);
+    assert(std::count(next.begin(),next.end(),1)>0);
+    assert(!app.active() && !app.epoch() && app.audio().submissions==1);
     assert(app.begin(now));
     while((!app.text() || app.text()->provisional().empty()) && now<16000) advance();
     draw();
     assert(mask(538,164,Panel::mint)==prior);
+    assert(mask(454,139,Panel::white,width)==next);
     verify(panel.renderer,de ? "EIN FUCHS" : "A FOX");
     app.reconnect();
     while(app.waiting() && now<18000) advance();

@@ -181,6 +181,7 @@ public:
     bool followReady() const {
         return next && !active() && !waiting() && text() && text()->reply()==peer.script.answer;
     }
+    std::string_view nextQuestion() const { return followReady() ? next->line.question : ""; }
     bool finishedGuide() const { return guided() && text() && !waiting() && !active() && !followReady(); }
     bool scenario(bool guide,bool de) {
         const auto* pair=de ? kiteDE : kiteEN;

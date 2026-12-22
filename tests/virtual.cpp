@@ -334,6 +334,23 @@ static void playbackClock() {
 }
 
 static void guidedTurns() {
+    for(auto state:{"failed","cancelled","interrupted","succeeded"}) {
+        Run run;
+        auto& app=run.app;
+        assert(app.scenario(true,false));
+        run.preview();
+        assert(app.nextQuestion().empty());
+        app.reconnect();
+        assert(app.nextQuestion().empty());
+        auto saved=run.peer.text("example-01",true);
+        saved["state"]=state;
+        if(std::string_view(state)=="succeeded") saved["reply"]="Different context.";
+        else saved.erase("reply");
+        assert(app.receiveText(saved));
+        assert(!app.receiveText(run.peer.text("example-01",true)));
+        assert(app.finishedGuide() && app.nextQuestion().empty() && !app.begin(run.now));
+        assert(!app.sink().blocks && !app.sink(true).blocks && app.audio().submissions==1);
+    }
     // Aborting before dispatch never consumes a question or its route.
     {
         Run run;
@@ -399,6 +416,7 @@ static void guidedTurns() {
             auto blocks=app.sink(true).blocks;
             run.step();
             assert(!app.active() && app.sink(true).blocks==blocks && app.followReady()==!i);
+            assert(app.nextQuestion()==(i ? "" : lines[1].question));
             app.mute();
             assert(!app.begin(run.now));
             app.mute();

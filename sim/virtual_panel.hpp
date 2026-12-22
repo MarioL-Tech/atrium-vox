@@ -182,7 +182,10 @@ struct Panel {
         label(454,139,peer.script.question);
         if(demo) label(454,164,"NO SPEAKER RECOGNITION",mint);
         else if(!app.priorAnswer().empty()) label(454,164,"PRIOR: "+app.priorAnswer(),mint);
-        else if(app.followReady()) label(454,164,"NEXT: START FOLLOW UP",mint);
+        else if(app.followReady()) {
+            label(454,164,"NEXT:",mint);
+            label(526,164,app.nextQuestion(),mint);
+        }
         box(434,202,414,112,0x151f36);
         if(demo) {
             button(Unrelated,"UNRELATED",quiet==Quiet::Unrelated,ready);

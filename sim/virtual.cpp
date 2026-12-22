@@ -52,6 +52,7 @@ int main() {
     };
     auto pressed=Panel::None;
     Panel::Control shown=Panel::None;
+    std::string_view shownFollowUp;
     bool directReady=true;
     auto supersede=[&](Panel::Control control) {
         shown=Panel::None;
@@ -68,7 +69,11 @@ int main() {
         if((!fresh() || !foreground()) && control!=Panel::Stop &&
            !(control==Panel::Mute && app.view().state()!=State::Muted)) return;
         switch(control) {
-        case Panel::Start: app.begin(SDL_GetTicks()); break;
+        case Panel::Start:
+            // A tick can settle the first answer after drawing. Do not
+            // treat input queued against that frame as follow-up consent.
+            if(shownFollowUp==app.nextQuestion()) app.begin(SDL_GetTicks());
+            break;
         case Panel::DE: case Panel::EN:
             if((control==Panel::DE)!=de && (app.silenceCase()==Quiet::Off ?
                 app.scenario(app.guided(),!de) : app.silence(app.silenceCase(),!de))) de=!de;
@@ -99,6 +104,7 @@ int main() {
     bool pressOnce=false,shift=false;
     auto suspend=[&](VirtualVox::Halt reason=VirtualVox::Halt::Focus) {
         presented.reset();
+        shownFollowUp={};
         shown=panel.cursor=Panel::None;
         pressed=panel.hover=Panel::None;
         shift=false;
@@ -210,6 +216,7 @@ int main() {
         else {
             presented=Clock::now();
             shown=panel.cursor;
+            shownFollowUp=app.nextQuestion(); // only static fixture literals
             directReady=true;
             if(epoch && !app.visible(epoch,now)) suspend(VirtualVox::Halt::Display);
         }

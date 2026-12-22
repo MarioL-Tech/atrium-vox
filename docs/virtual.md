@@ -36,11 +36,16 @@ The controls are desktop-only; the round display has not changed.
 
 **Single** is still the default. Choose **Guided**, then DE or EN for a
 fictional two-part story. In English, start “Where is the blue kite?”
-and wait for “It is by the lake.” Nothing listens again automatically.
-Click **Start follow up** to ask “Who left it there?” The prior answer
+and wait for “It is by the lake.” The **Next** line previews “Who left
+it there?” Nothing listens again automatically. Wait for this preview
+before clicking **Start follow up**. An Enter queued while the first
+answer settles cannot skip the preview. The prior answer
 stays above the new draft and final. This is scripted context, not memory
 or inference. Choose **Guided** again to reset, or **Single** to leave.
 Changing language resets the story. These choices do not start a turn.
+A failed, interrupted or unexpected first answer never enables the
+scripted follow-up. Stopping only the audio is different: a matching
+saved answer can still settle.
 
 Try **Reconnect** during a draft. The saved answer returns without
 speech. Stop before submission leaves that question available for a

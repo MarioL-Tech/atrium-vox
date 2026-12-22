@@ -29,12 +29,20 @@ display=$(cat "$tmp/display")
 export DISPLAY=:$display
 build/virtual-display
 build/virtual-vox & app=$!
-for i in {1..80}; do
-    xdotool mousemove 250 250
-    w=$(xdotool getmouselocation --shell | sed -n 's/^WINDOW=//p')
-    if [[ $(xdotool getwindowname "$w" 2>/dev/null) == "Virtual Vox | Ready"* ]]; then break; fi
+# Bind only to this launch. Never keep using the root window if mapping
+# or initial synthesis takes longer than expected.
+w=
+for i in {1..120}; do
+    kill -0 "$app" 2>/dev/null || { echo 'Desktop exited before Ready' >&2; exit 1; }
+    for candidate in $(xdotool search --onlyvisible --pid "$app" 2>/dev/null || :); do
+        if [[ $(xdotool getwindowname "$candidate" 2>/dev/null) == "Virtual Vox | Ready"* ]]; then
+            w=$candidate
+            break 2
+        fi
+    done
     sleep .05
 done
+[[ -n $w ]] || { echo 'No visible Ready window for this launch' >&2; exit 1; }
 check() {
     for i in {1..120}; do
         if [[ $(xdotool getwindowname "$w") == "Virtual Vox | $1"* ]]; then
@@ -48,6 +56,9 @@ check() {
     title=$(xdotool getwindowname "$w")
     for candidate in Ready Stopped Muted Listening Processing Speaking Headphones Complete Wait Silent; do
         if [[ $title == "Virtual Vox | $candidate | "* ]]; then state=$candidate; break; fi
+    done
+    for reason in 'DISPLAY STALLED' 'FOCUS LOST' 'LOCAL QUEUE STOPPED' 'OUTPUT CHANGED' 'GRANT EXPIRED'; do
+        if [[ $title == *" | $reason" ]]; then state="$state / $reason"; break; fi
     done
     echo "Missing simulated state: $1 at line ${BASH_LINENO[0]} (last: $state)" >&2
     exit 1
@@ -159,10 +170,12 @@ if [[ ${2:-} == guided ]]; then
     click 112 516; check Listening; check 'Processing | Draft'
     key Return; check 'Speaking | Final'; key x; check 'Stopped | Final'
     first=$(answer)
+    next=$(prior)
     key m Return; check Muted; key m; check Stopped
-    [[ $(answer) == "$first" ]]
+    [[ $(answer) == "$first" && $(prior) == "$next" ]]
     click 112 516; check Listening
     history=$(prior)
+    [[ $history != "$next" ]]
     check 'Processing | Draft'
     draft=$(answer)
     [[ $(prior) == "$history" ]]
