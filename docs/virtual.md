@@ -20,7 +20,14 @@ The bright output button shows the effective destination. **Stop** and
 **Mute** are separate. **Private** allows only verified mock headphones
 or text. A pink **Text held** message means that reconnecting alone will
 not restore speech. Select an available output again to clear the hold.
-Shift-click an output for one reply without clearing a persistent hold.
+Click **Vox once**, **Headphones once** or **Text once** for just the
+next submission. The numbered buttons below set the ongoing preference.
+The bright button shows the effective output, so a private or unavailable
+choice can light up Text once instead. **Once then Text** means the next
+reply uses the highlighted selection, then returns to text if nothing
+changes. A held output stays held after a one-reply choice. While that
+choice is pending you can also replace it by selecting another output.
+Shift-clicking a numbered button still selects it for one reply.
 Releasing Shift before the pointer cannot make the change permanent.
 The controls are desktop-only; the round display has not changed.
 
@@ -149,6 +156,7 @@ after building with Xvfb, xdotool and ImageMagick 7 installed.
 For the guided walkthrough use `bash tests/virtual-ui.sh "" guided`
 or `bash tests/virtual-ui.sh --small guided`.
 Replace `guided` with `silence` to exercise all six silent examples.
+Use `once` instead for the pointer-only temporary routing walkthrough.
 Each creates a separate display and compares
 synthetic pixel regions in memory. It does not inspect your desktop.
 The separate display test uses a fixed fictional T1 projection with a

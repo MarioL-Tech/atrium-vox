@@ -600,14 +600,18 @@ static void remoteLossPolicy() {
         assert(!routes.select(device,"unrecognized"));
         reply(Out::Text);
         select(Out::Vox,true);
+        assert(routes.persistentOutput()==Out::Text && routes.resolve()==Out::Vox);
         reply(Out::Vox);
+        assert(routes.persistentOutput()==Out::Text && routes.oneShot());
         reply(Out::Text);
         select(remote,true);
         reply(remote);
         reply(Out::Text);
         routes.setPrivate(device,true);
+        assert(routes.persistentOutput()==Out::Text);
         reply(Out::Text);
         select(remote);
+        assert(routes.persistentOutput()==(remote==Out::Headphones ? remote : Out::Text));
         reply(remote==Out::Headphones ? remote : Out::Text);
         routes.available(device,remote,false);
         routes.available(device,remote,true);

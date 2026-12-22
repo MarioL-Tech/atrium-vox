@@ -79,6 +79,10 @@ int main() {
         case Panel::Reconnect: app.reconnect(); break;
         case Panel::Privacy: app.privacy(); break;
         case Panel::Link: app.availability(); break;
+        case Panel::OnceLocal: case Panel::OncePhones: case Panel::OnceText:
+            app.select(control==Panel::OnceLocal ? Out::Vox : control==Panel::OncePhones ?
+                       Out::Headphones : Out::Text,true);
+            break;
         case Panel::Local: case Panel::Phones: case Panel::Text:
             app.select(control==Panel::Local ? Out::Vox : control==Panel::Phones ?
                        Out::Headphones : Out::Text,once);

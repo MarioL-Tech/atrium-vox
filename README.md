@@ -64,7 +64,7 @@ phone ringing, conversation handoff, TV control, network recovery,
 diagnostics and update rollback. These controls do not operate real devices.
 See [Studio instructions](docs/studio.md) and [SuperMini memory budget](docs/capacity.md).
 
-## Virtual Vox: one offline conversation
+## Virtual Vox: offline conversation demos
 
 With the [desktop dependencies](docs/virtual.md), run:
 
@@ -74,8 +74,13 @@ bash build.sh virtual
 ```
 
 Click **Start one turn** or press **Enter** to opt into one synthetic
-question. Click **DE** or **EN** to choose the language. Follow the eyes,
-draft and final reply. **Stop** or **X** stops
+question. Click **DE** or **EN** to choose the language. **Single** is
+the default. In **Guided**, start a follow-up separately while the first
+answer stays visible. **Silence** shows prepared examples where no chat
+is submitted. These are scripted decisions, not speaker recognition.
+
+Try **Text once** to keep just the next reply silent, then check the
+displayed return destination. **Stop** or **X** stops
 the simulated audio without cancelling the text. No microphone, speaker,
 account, model or server is used. See [Virtual Vox](docs/virtual.md)
 for private headphone and interruption checks.

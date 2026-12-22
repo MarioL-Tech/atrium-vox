@@ -26,6 +26,11 @@ private:
     // a loss. A one-shot never changes the persistent hold.
     bool held=false,onceHeld=false;
     bool nextHeld() const { return temporary ? onceHeld : held; }
+    Output effective(Output out,bool blocked) const {
+        if(blocked || !online[unsigned(out)]) return Output::Text;
+        if(privacy && out!=Output::Headphones) return Output::Text;
+        return out;
+    }
     void changing(Vox& device) {
         if(producing) device.interrupt();
         else if(localGreetings) localGreetings->silence();
@@ -50,12 +55,9 @@ public:
         auto out=selected();
         available(device,out,!online[unsigned(out)]);
     }
-    Output resolve() const {
-        auto out=requested();
-        if(nextHeld() || !online[unsigned(out)]) return Output::Text;
-        if(privacy && out!=Output::Headphones) return Output::Text;
-        return out;
-    }
+    Output resolve() const { return effective(requested(),nextHeld()); }
+    // Display only: show the return route without consuming an override.
+    Output persistentOutput() const { return effective(preference,held); }
     // Local owner input only. Never feed model responses to this fixture.
     bool select(Vox& device,std::string_view phrase,bool oneReply=false) {
         for (unsigned i=0;i<5;++i) if (phrase==phrases[i]) {

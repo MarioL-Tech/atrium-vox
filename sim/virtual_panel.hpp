@@ -14,14 +14,16 @@ struct Panel {
     std::string lastTitle{};
     static constexpr unsigned mint=0x5de4d1,white=0xe6edf9,dim=0x9cadc6,pink=0xff87a2;
     enum Control { DE, EN, Local, Phones, Text, Link, Start, Stop, Mute, Privacy, Reconnect,
-                   Single, Guided, Silence, Unrelated, Thanks, Ambiguous, None };
+                   Single, Guided, Silence, Unrelated, Thanks, Ambiguous,
+                   OnceLocal, OncePhones, OnceText, None };
     static constexpr SDL_Rect buttons[]={
         {702,91,62,34},{772,91,62,34},
         {434,359,78,38},{520,359,170,38},{698,359,150,38},
         {434,439,414,34},
         {30,492,206,46},{244,492,106,46},{358,492,124,46},{490,492,176,46},{674,492,174,46},
         {30,19,108,38},{146,19,120,38},{274,19,130,38},
-        {442,210,136,36},{586,210,108,36},{702,210,138,36}
+        {442,210,136,36},{586,210,108,36},{702,210,138,36},
+        {434,320,104,33},{544,320,184,33},{734,320,114,33}
     };
     static Control hit(int x,int y) {
         SDL_Point p{x,y};
@@ -150,19 +152,32 @@ struct Panel {
             if(outcome) answer(outcome);
             else answer(draft ? text->provisional() : !text || app.waiting() ? "..." : text->reply());
         }
-        label(434,331,"SIMULATED OUTPUT",dim);
-        label(652,331,routes.oneShot() ? "ONE REPLY ONLY" : "SHIFT ONE TURN",mint);
         auto target=routes.producing ? routes.current : routes.resolve();
-        button(Local,"1 VOX",target==Out::Vox);
-        button(Phones,"2 HEADPHONES",target==Out::Headphones);
-        button(Text,"3 TEXT ONLY",target==Out::Text);
+        bool once=routes.oneShot();
+        button(OnceLocal,"VOX ONCE",once && target==Out::Vox);
+        button(OncePhones,"HEADPHONES ONCE",once && target==Out::Headphones);
+        button(OnceText,"TEXT ONCE",once && target==Out::Text);
+        button(Local,"1 VOX",!once && target==Out::Vox);
+        button(Phones,"2 HEADPHONES",!once && target==Out::Headphones);
+        button(Text,"3 TEXT ONLY",!once && target==Out::Text);
         bool online=routes.online[unsigned(Out::Headphones)];
-        if(routes.needsSelection()) label(434,410,online ?
+        if(once) {
+            std::string hint=routes.needsSelection() ? "HELD TEXT THEN " :
+                routes.privacy && target==Out::Text ? "PRIVATE TEXT THEN " : "ONCE THEN ";
+            hint+=AudioRoutes::names[unsigned(routes.persistentOutput())];
+            label(434,410,hint,routes.needsSelection() ? pink : mint);
+            if(app.active()) {
+                auto peak=app.sink(app.remotePlaying()).peak;
+                box(778,414,70,6,0x273753);
+                if(peak) box(778,414,std::min(70,peak/190+1),6,mint);
+            }
+        } else if(routes.needsSelection()) label(434,410,online ?
             "TEXT HELD   SELECT OUTPUT AGAIN" : "TEXT HELD   HEADPHONES OFFLINE",pink);
         else if(routes.privacy && target==Out::Text)
             label(434,410,"PRIVATE   HEADPHONES OR TEXT",pink);
         else if(muted) label(434,410,"UNMUTE THEN START ONE TURN",pink);
-        else if(app.active() && (hover==Local || hover==Phones || hover==Text || hover==Privacy))
+        else if(app.active() && (hover==Local || hover==Phones || hover==Text || hover==Privacy ||
+                hover==OnceLocal || hover==OncePhones || hover==OnceText))
             label(434,410,"CHANGING OUTPUT STOPS THIS TURN",pink);
         else if(app.active()) {
             auto peak=app.sink(app.remotePlaying()).peak;

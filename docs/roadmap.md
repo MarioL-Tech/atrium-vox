@@ -15,8 +15,8 @@ is selected by a test result.
 - [x] Independent Relay offline comparison: two ordered rows unchanged
   across restart, four repeated reads, 20 sequential T1 observations,
   no reply audio. Separate V1 pipes passed. Not the guided UI script.
-- [ ] Check pointer-only one-reply routing without relying on Shift.
-- [ ] Show the destination that will return after a one-reply override,
+- [x] Pointer-only one-reply routing without relying on Shift.
+- [x] Show the destination that will return after a one-reply override,
   including a held or private text-only preference.
 - [ ] Make interruption feedback distinguish user Stop from a missed
   presentation or stale local queue without changing the cutoffs.

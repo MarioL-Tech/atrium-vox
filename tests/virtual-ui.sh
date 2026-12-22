@@ -69,6 +69,34 @@ xdotool getwindowgeometry --shell "$w" | awk -F= -v s="$scale" -v display="$scre
         g["X"]>=0 && g["Y"]>=0 && g["X"]+11*s<=d[1] && g["Y"]+7*s<=d[2])}'
 xdotool windowfocus "$w"
 click() { move "$1" "$2"; xdotool click 1; sleep .08; }
+if [[ ${2:-} == once ]]; then
+    hint() { pixels 340x20+434+407; }
+    click 603 378; click 620 455; click 620 455
+    held=$(hint)
+    click 481 335
+    temporary=$(hint)
+    [[ $temporary != "$held" ]]
+    click 114 516; check Listening; check 'Speaking | Final'
+    [[ $(hint) == "$temporary" ]]
+    click 289 515; check 'Stopped | Final'
+    [[ $(hint) == "$held" ]]
+    click 114 516; check Listening; check 'Complete | Final'
+    [[ $(hint) == "$held" ]]
+    click 473 378; click 584 515
+    click 631 335
+    private=$(hint)
+    click 114 516; check Listening; check 'Headphones | Final'
+    [[ $(hint) == "$private" ]]
+    click 620 455; check 'Stopped | Final'
+    click 114 516; check Listening; check 'Complete | Final'
+    click 584 515; click 784 335
+    [[ $(hint) != "$private" ]]
+    click 114 516; check Listening; check 'Complete | Final'
+    click 114 516; check Listening; check 'Speaking | Final'
+    key Escape; wait "$app"; unset app
+    echo 'PASS: pointer-only overrides, held and private text, loss and persistent return'
+    exit
+fi
 if [[ ${2:-} == silence ]]; then
     click 338 38
     result() { pixels 370x22+452+280; }
