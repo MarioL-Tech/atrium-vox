@@ -133,8 +133,12 @@ is selected by a test result.
 - [x] A pending one-shot over held headphones used the same return
   hint as an explicit Text preference. Show Held Text through playback
   and preserve the underlying hold on Undo once and Stop.
-- [ ] Distinguish an explicit Text choice from privacy suppression
-  on both sides of the one-shot hint, without covering the level meter.
+- [x] One-shot hints distinguish explicit Text from Private Text on
+  either side. Suppressed output does not draw an empty meter over
+  the longer label.
+- [ ] Check delayed first-turn playback messages during an explicit
+  Guided follow-up across both dummy sinks. Keep submission counts,
+  active grant, text and bus writes independent of old messages.
 - [x] On 560×364 the old launch margins left only 517×329. Prefer a
   550×350 client when it fits. Check exact fit, first Start, refusal
   one pixel short on either axis and fresh activation after resize.

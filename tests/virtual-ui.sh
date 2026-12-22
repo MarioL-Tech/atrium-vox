@@ -608,9 +608,19 @@ if [[ $walk == once ]]; then
     silentReceipt=$(receipt)
     [[ $silentReceipt != "$localReceipt" ]]
     [[ $(hint) == "$held" ]]
-    click 473 378; click 584 515
+    click 781 374; click 584 515
+    click 631 335; phonesThenText=$(hint)
+    click 473 378; click 785 335; textThenPrivate=$(hint)
+    click 481 335
+    fullHint() { pixels 414x20+434+407; }
+    doublePrivate=$(fullHint)
+    [[ $(hint) != "$textThenPrivate" ]]
+    click 114 516; check Listening
+    [[ $(fullHint) == "$doublePrivate" ]]
+    check 'Complete | Final | NO AUDIO'
     click 631 335
     private=$(hint)
+    [[ $private != "$phonesThenText" ]]
     click 114 516; check Listening; check 'Headphones | Final'
     [[ $(hint) == "$private" ]]
     click 620 455; check 'Stopped | Final | OUTPUT CHANGED | MOCK HEADSET'

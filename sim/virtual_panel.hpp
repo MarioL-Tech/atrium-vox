@@ -299,12 +299,17 @@ struct Panel {
         button(Text,"3 TEXT ONLY",!once && target==Out::Text);
         bool online=routes.online[unsigned(Out::Headphones)];
         if(once) {
-            std::string hint=routes.needsSelection() ? "HELD TEXT" :
-                routes.privacy && target==Out::Text ? "PRIVATE TEXT" : AudioRoutes::names[unsigned(target)];
+            auto destination=[&](Out selected,Out effective,bool held) {
+                if(held) return "HELD TEXT";
+                if(routes.privacy && selected!=Out::Text && effective==Out::Text) return "PRIVATE TEXT";
+                return AudioRoutes::names[unsigned(effective)];
+            };
+            std::string hint=destination(routes.selected(),target,routes.needsSelection());
             hint+=" THEN ";
-            hint+=routes.persistentHeld() ? "HELD TEXT" : AudioRoutes::names[unsigned(routes.persistentOutput())];
+            hint+=destination(routes.preference,routes.persistentOutput(),routes.persistentHeld());
             label(434,410,hint,routes.needsSelection() || routes.persistentHeld() ? pink : mint);
-            if(app.active()) {
+            // PRIVATE TEXT THEN PRIVATE TEXT uses the full hint width.
+            if(app.active() && target!=Out::Text) {
                 auto peak=app.sink(app.remotePlaying()).peak;
                 box(778,414,70,6,0x273753);
                 if(peak) box(778,414,std::min(70,peak/190+1),6,mint);

@@ -102,6 +102,10 @@ choice can light up Text once instead. **Vox then Text** means the next
 reply uses the Vox dummy sink, then returns to text if nothing changes.
 **Vox then Held Text** means the ongoing speaker choice is still on
 hold. The one-reply override does not clear it, even after reconnect.
+**Private Text** means Private mode suppresses the selected speaker.
+For example, **Headphones then Private Text** uses the mock headphones
+once, then keeps the next reply silent while Private remains on.
+Choosing Text explicitly still shows **Text** in either position.
 The override stays pending through language or script changes and silent
 examples. While that choice is pending you can also replace it by
 selecting another output.
