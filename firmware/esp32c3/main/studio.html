@@ -14,10 +14,16 @@ button:disabled{opacity:.5}footer{position:sticky;bottom:6px}footer p{margin:0 0
 #face{width:88px;height:88px;flex-shrink:0;border:2px solid currentColor;border-radius:50%;display:flex;align-items:center;justify-content:center;gap:16px;color:#56edda}
 #face i{width:12px;height:25px;border-radius:50%;background:currentColor}
 </style>
-<header><div><strong>Atrium / Device</strong><h1>Vox Studio</h1><small>Temporary setup network</small></div>
+<header><div><strong>Atrium / Device</strong><h1>Vox Studio</h1><small id="network">Temporary setup network</small></div>
 <div id="face" aria-hidden="true"><i></i><i></i></div></header>
 <p>Preview and store preferences. Display, sound and agent connections are not active on this firmware.</p>
 <p id="loading" role="status">Reading settings…</p>
+<section id="login" hidden>
+<p>Verify the certificate fingerprint against your USB pairing page before entering the owner key. If you cannot verify it, use USB Studio instead.</p>
+<label>Owner key<input id="owner" type="password" maxlength="32" autocomplete="off" spellcheck="false"></label>
+<button id="unlock" type="button">Unlock Studio</button>
+</section>
+<button id="lock" hidden type="button">Lock Studio</button>
 <form hidden id="prefs" autocomplete="off" method="post" action="/settings">
 <fieldset><strong>Companion</strong>
 <label>Name<input name="name" required maxlength="24" pattern="[a-zA-Z0-9 _\-]+"></label>

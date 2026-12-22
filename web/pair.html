@@ -6,7 +6,8 @@
 <style>
 body{background:#09111e;color:#eef6ff;font:16px/1.55 system-ui;max-width:540px;margin:6vh auto;padding:22px}
 strong,code{color:#51ebdc}p{color:#bdcee3}button{background:#51ebdc;border:0;border-radius:12px;font:inherit;font-weight:bold;padding:12px 20px}
-code{display:block;font-size:18px;overflow-wrap:anywhere}pre{white-space:pre-wrap}
+code{display:block;font-size:18px;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere}
+button{margin:4px 0}button:disabled{opacity:.55}
 </style>
 <strong>Atrium Vox / USB pairing</strong>
 <h1>Set up your companion</h1>
@@ -15,7 +16,18 @@ code{display:block;font-size:18px;overflow-wrap:anywhere}pre{white-space:pre-wra
 <p>Studio and network setup temporarily interrupt Wi-Fi. Studio and status require the new firmware.</p>
 <button id="edit">Open Studio</button>
 <button id="pair">Set up Wi-Fi</button>
+<details><summary>Local Wi-Fi access · optional LAN firmware</summary>
+<p>Enable only on a trusted private network. Enabling replaces the previous owner key and certificate. The board keeps access enabled across restarts. Starting Wi-Fi setup revokes it.</p>
+<button id="enable">Enable / replace LAN key</button>
+<button id="disable">Disable LAN</button></details>
 <pre id="status" role="status"></pre>
+<section hidden id="access">
+<strong>https://vox.local/</strong>
+<p>Verify the entire SHA-256 certificate fingerprint in your browser before trusting the device or entering the owner key. If you cannot verify it, stop and use USB Studio instead.</p>
+<code id="fingerprint"></code>
+<p>Save this owner key privately now. It disappears in two minutes.</p>
+<code id="token"></code><button id="hide">Hide key</button>
+</section>
 <section hidden id="steps">
 <p>Join <strong>Atrium-Vox-Setup</strong> on your phone or computer using this temporary password:</p>
 <code id="key"></code>

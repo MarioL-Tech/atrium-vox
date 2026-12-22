@@ -12,6 +12,11 @@ lists 400 KiB of SRAM, including 16 KiB for cache. The application cannot
 allocate the entire remainder. Confirm board routing and usable heap under
 load; don't budget external PSRAM by default.
 
+The optional [HTTPS LAN build](lan.md) uses 846,256 bytes of flash and
+110,614 bytes of linker-reported DRAM. Compared with the setup build, this
+adds 106,112 bytes of flash and 3,266 bytes of DRAM. Runtime TLS buffers
+and task stacks must still be measured on the board.
+
 ## Split by responsibility
 
 | Location | Intended work |

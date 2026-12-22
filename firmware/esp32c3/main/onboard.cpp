@@ -10,6 +10,9 @@
 #include "freertos/event_groups.h"
 #include "nvs_flash.h"
 #include <atomic>
+#ifdef VOX_LAN
+#include "lan_server.hpp"
+#endif
 
 #if !CONFIG_IDF_TARGET_ESP32C3 || !CONFIG_ESP_CONSOLE_NONE || !CONFIG_LOG_DEFAULT_LEVEL_NONE
 #error "Wi-Fi setup needs its separate C3 configuration with console and logging disabled"
@@ -28,6 +31,9 @@ Stored saved;
 Settings trial;
 bool editing=false;
 esp_netif_t* sta=nullptr;
+#ifdef VOX_LAN
+lan::Server localServer;
+#endif
 std::atomic<bool> submitted{false};
 extern const char page[] asm("_binary_setup_html_start");
 extern const char studio[] asm("_binary_studio_html_start");
@@ -97,10 +103,20 @@ esp_err_t reply(httpd_req_t* req,const char* text) {
     return httpd_resp_sendstr(req,text);
 }
 esp_err_t form(httpd_req_t* req) {
+    const bool remote=req->user_ctx!=nullptr;
+#ifdef VOX_LAN
+    if (remote) {
+        if (!localServer.permitted(req,false)) return ESP_FAIL;
+        if (View(req->uri)=="/settings" && !localServer.authenticated(req)) {
+            httpd_resp_set_status(req,"401 Unauthorized");
+            return reply(req,"Owner key required.");
+        }
+    }
+#endif
     char host[24]{};
-    if (httpd_req_get_hdr_value_str(req,"Host",host,sizeof host)!=ESP_OK ||
-        View(host)!="192.168.4.1") return ESP_FAIL;
-    if (!editing) return reply(req,page);
+    if (!remote && (httpd_req_get_hdr_value_str(req,"Host",host,sizeof host)!=ESP_OK ||
+        View(host)!="192.168.4.1")) return ESP_FAIL;
+    if (!remote && !editing) return reply(req,page);
     if (View(req->uri)=="/studio.js") {
         httpd_resp_set_type(req,"application/javascript");
         return reply(req,script);
@@ -114,12 +130,25 @@ esp_err_t form(httpd_req_t* req) {
     return reply(req,studio);
 }
 esp_err_t receive(httpd_req_t* req) {
+    const bool remote=req->user_ctx!=nullptr;
     char host[24]{},origin[32]{},type[64]{};
-    if (submitted.load() || !req->content_len || req->content_len>maxBody ||
-        httpd_req_get_hdr_value_str(req,"Host",host,sizeof host)!=ESP_OK ||
-        httpd_req_get_hdr_value_str(req,"Origin",origin,sizeof origin)!=ESP_OK ||
-        httpd_req_get_hdr_value_str(req,"Content-Type",type,sizeof type)!=ESP_OK ||
-        !allowed(host,origin,type)) return ESP_FAIL;
+    if (!req->content_len || req->content_len>maxBody ||
+        httpd_req_get_hdr_value_str(req,"Content-Type",type,sizeof type)!=ESP_OK) return ESP_FAIL;
+    if (remote) {
+#ifdef VOX_LAN
+        if (!localServer.permitted(req,true) ||
+            View(type)!="application/x-www-form-urlencoded") return ESP_FAIL;
+        if (!localServer.authenticated(req)) {
+            httpd_resp_set_status(req,"401 Unauthorized");
+            return reply(req,"Owner key required.");
+        }
+#else
+        return ESP_FAIL;
+#endif
+    } else if (submitted.load() ||
+               httpd_req_get_hdr_value_str(req,"Host",host,sizeof host)!=ESP_OK ||
+               httpd_req_get_hdr_value_str(req,"Origin",origin,sizeof origin)!=ESP_OK ||
+               !allowed(host,origin,type)) return ESP_FAIL;
     char body[maxBody]{};
     size_t read=0;
     const auto start=xTaskGetTickCount();
@@ -129,17 +158,18 @@ esp_err_t receive(httpd_req_t* req) {
         read+=n;
     }
     Preferences prefs;
-    const bool ok=read==req->content_len && (editing ?
+    const bool ok=read==req->content_len && ((remote || editing) ?
         parsePreferences(View(body,read),prefs) : parse(View(body,read),trial));
     wipe(body,sizeof body);
     if (!ok) {
         httpd_resp_set_status(req,"400 Bad Request");
         return reply(req,"Invalid settings. Return to setup and check lengths and characters.");
     }
-    if (editing && !savePreferences(saved,prefs,persist)) {
+    if ((remote || editing) && !savePreferences(saved,prefs,persist)) {
         httpd_resp_set_status(req,"500 Internal Server Error");
         return reply(req,"Storage error. Check the device before retrying.");
     }
+    if (remote) return reply(req,"Saved.");
     auto result=reply(req,editing ? "Saved. The device will reconnect to Wi-Fi." :
         "Testing connection. The setup network will close. Check USB for the result.");
     submitted.store(true);
@@ -220,13 +250,55 @@ extern "C" void app_main() {
     check(esp_wifi_init(&wifi));
     check(esp_wifi_set_storage(WIFI_STORAGE_RAM));
     if (configured) station(saved.network);
+#ifdef VOX_LAN
+    if (configured) localServer.load(store);
+    bool attempted=false;
+#endif
     Pairing pairing;
     auto last=xTaskGetTickCount();
     for (;;) {
+#ifdef VOX_LAN
+        const bool connected=xEventGroupGetBits(events)&online;
+        if (!connected) {
+            localServer.stop();
+            attempted=false;
+        } else if (localServer.enabled() && !attempted) {
+            attempted=true;
+            localServer.start(sta,form,receive);
+        }
+#endif
         char c=0;
         if (usb_serial_jtag_read_bytes(&c,1,usbWait)==1 && pairing.feed(c)) {
             if (pairing.request==Request::Status) {
                 report(configured,pairing.key);
+                pairing.clear();
+                continue;
+            }
+            if (pairing.request==Request::EnableLan || pairing.request==Request::DisableLan) {
+#ifdef VOX_LAN
+                if (pairing.request==Request::DisableLan) {
+                    if (localServer.revoke(store)) {
+                        char line[64];
+                        std::snprintf(line,sizeof line,"VOX:DISABLED:%s\n",pairing.key);
+                        status(line);
+                    } else status("VOX:ERROR\n");
+                } else if (!(xEventGroupGetBits(events)&online)) status("VOX:OFFLINE\n");
+                else {
+                    char pin[65]{};
+                    attempted=true;
+                    if (localServer.provision(store,pairing.key,pin) &&
+                        localServer.start(sta,form,receive)) {
+                        char line[96];
+                        std::snprintf(line,sizeof line,"VOX:SECURE:%s\n",pin);
+                        status(line);
+                    } else {
+                        localServer.revoke(store);
+                        status("VOX:ERROR\n");
+                    }
+                }
+#else
+                status("VOX:UNSUPPORTED\n");
+#endif
                 pairing.clear();
                 continue;
             }
@@ -235,6 +307,16 @@ extern "C" void app_main() {
                 status("VOX:EMPTY\n");
                 continue;
             }
+#ifdef VOX_LAN
+            // Never carry administrative access to a newly configured network.
+            if (pairing.request==Request::Setup && !localServer.revoke(store)) {
+                pairing.clear();
+                status("VOX:ERROR\n");
+                continue;
+            }
+            localServer.stop();
+            attempted=false;
+#endif
             if (configured) stopRadio();
             bool accepted=false;
             const bool submittedOk=portal(pairing);

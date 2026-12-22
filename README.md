@@ -17,6 +17,11 @@ reconnection after a firmware update and reset, not yet after power loss.
 The tester opened the device-hosted Studio editor over its temporary
 protected setup network, not the home LAN.
 
+An optional [local HTTPS Studio prototype](docs/lan.md) targets
+`https://vox.local/` after explicit USB enrollment. The ESP32-C3 rejoined
+Wi-Fi after the update and the tester confirmed browser access at that address.
+The regular setup build has no LAN server.
+
 ![Vox reactions, listening, focus timer, weather, bedtime and morning](docs/vox.gif)
 
 ## Vox Studio

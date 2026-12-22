@@ -4,16 +4,30 @@ set -euo pipefail
 cd "$(dirname "$0")"
 src="$PWD/firmware/esp32c3"
 out="$PWD/build/esp32c3"
-export VOX_ONBOARD=0
+export VOX_ONBOARD=0 VOX_LAN=0
 defaults="$src/sdkconfig.defaults"
-if [[ ${1:-build} == setup ]]; then
+if [[ ${1:-build} == setup || ${1:-build} == lan ]]; then
   export VOX_ONBOARD=1
   defaults="$src/sdkconfig.setup"
   out="$PWD/build/esp32c3-setup"
+  if [[ $1 == lan ]]; then
+    export VOX_LAN=1
+    if [[ ! -f "${VOX_MDNS_DIR:-}/CMakeLists.txt" || ${VOX_MDNS_DIR:-} != /*/mdns ]]; then
+      echo 'Set VOX_MDNS_DIR to the absolute path of the Espressif mdns component (directory named mdns).' >&2
+      exit 1
+    fi
+    out="$PWD/build/esp32c3-lan"
+    defaults="$src/sdkconfig.setup;$src/sdkconfig.lan"
+  fi
 fi
 mkdir -p "$out"
 python3 "$src/check.py"
 case "${1:-build}" in
+  lan-test)
+    "${CXX:-c++}" -std=c++17 -Os -Wall -Wextra -Werror tests/lan.cpp \
+      $(pkg-config --cflags --libs mbedx509 mbedcrypto) -o "$out/host-lan"
+    "$out/host-lan"
+    exit ;;
   test)
     "${CXX:-c++}" -std=c++17 -Os -Wall -Wextra -Werror -fno-exceptions -fno-rtti \
       tests/probe.cpp -o "$out/host-probe"
@@ -24,8 +38,8 @@ case "${1:-build}" in
     node --check "$src/main/studio.js"
     node tests/pair.cjs
     exit ;;
-  build|setup) ;;
-  *) echo 'Usage: bash build-c3.sh [test|build|setup]' >&2; exit 2 ;;
+  build|setup|lan) ;;
+  *) echo 'Usage: bash build-c3.sh [test|lan-test|build|setup|lan]' >&2; exit 2 ;;
 esac
 if ! command -v idf.py >/dev/null || ! command -v riscv32-esp-elf-g++ >/dev/null; then
   echo 'Activate ESP-IDF with the ESP32-C3 toolchain first. No native image built.' >&2

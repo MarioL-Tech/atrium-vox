@@ -15,8 +15,18 @@ const messages={
   EXPIRED:"Setup expired. Start again.",
   ERROR:"Device error. Check storage and firmware before retrying."
 };
-const buttons=["pair","check","edit"];
+const buttons=["pair","check","edit","enable","disable"];
+let conceal;
+function forget(){
+  clearTimeout(conceal);
+  byId("access").hidden=true;
+  byId("token").textContent="";
+  byId("fingerprint").textContent="";
+}
+byId("hide").onclick=forget;
+window.addEventListener("pagehide",()=>{forget();hide();});
 for (const mode of buttons) byId(mode).onclick=async()=>{
+  forget();
   if (!navigator.serial) return show("Web Serial is unavailable in this browser.");
   for (const id of buttons) byId(id).disabled=true;
   hide();
@@ -28,10 +38,12 @@ for (const mode of buttons) byId(mode).onclick=async()=>{
     const key=Array.from(crypto.getRandomValues(new Uint8Array(16)),
       byte=>byte.toString(16).padStart(2,"0")).join("");
     const writer=port.writable.getWriter();
-    const prefix=mode==="check" ? "VOX?" : mode==="edit" ? "VOX2" : "VOX1";
+    const prefix={check:"VOX?",edit:"VOX2",pair:"VOX1",enable:"VOX+",disable:"VOX-"}[mode];
     try { await writer.write(new TextEncoder().encode(prefix+":"+key+"\n")); }
     finally { writer.releaseLock(); }
-    show(mode==="check" ? "Checking Wi-Fi over USB…" : "Waiting for the setup network…");
+    const lan=mode==="enable" || mode==="disable";
+    show(lan ? "Waiting for USB confirmation…" : mode==="check" ?
+      "Checking Wi-Fi over USB…" : "Waiting for the setup network…");
     const decoder=new TextDecoder();
     let buffer="";
     const limit=ms=>{
@@ -44,8 +56,24 @@ for (const mode of buttons) byId(mode).onclick=async()=>{
       if (done) return show("No response. Check USB and firmware version. A timeout does not mean Wi-Fi is down.");
       buffer+=decoder.decode(value,{stream:true});
       const lines=buffer.split("\n");
-      buffer=lines.pop().slice(-80);
+      buffer=lines.pop().slice(-128);
       for (const line of lines) {
+        if(lan) {
+          const value=line.trim();
+          if(value==="VOX:OFFLINE") return show("Check Wi-Fi first. The device needs a private IPv4 connection.");
+          if(value==="VOX:UNSUPPORTED") return show("LAN firmware required.");
+          if(value==="VOX:ERROR") return show("Could not confirm LAN state. Check firmware and retry.");
+          if(mode==="disable" && value==="VOX:DISABLED:"+key) return show("LAN disabled. Owner key revoked.");
+          const secure=/^VOX:SECURE:([A-F0-9]{64})$/.exec(value);
+          if(mode==="enable" && secure) {
+            byId("fingerprint").textContent=secure[1].match(/../g).join(":");
+            byId("token").textContent=key;
+            byId("access").hidden=false;
+            conceal=setTimeout(forget,120000);
+            return show("Local HTTPS enabled. Keep the owner key private.");
+          }
+          continue;
+        }
         if (mode==="check") {
           const result=/^VOX:STATUS:([0-9a-f]{32}):(EMPTY|ONLINE|OFFLINE):(\d{1,7}):(\d{1,7})\r?$/.exec(line);
           if (!result || result[1]!==key) continue;
