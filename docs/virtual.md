@@ -337,7 +337,10 @@ Run `bash tests/virtual-ui.sh` and `bash tests/virtual-ui.sh --small`
 after building with Xvfb, xdotool and ImageMagick 7 installed.
 Run one walkthrough at a time. A busy host can trigger the presentation
 watchdog even on a private display. A failed pixel or title check reports
-the test line and a known state, not the contents of arbitrary titles.
+the test line and recognized state, phase and mock receipt, not the
+contents of arbitrary titles. For example, **Stopped / Draft** means the
+test observed an interruption before settlement, whereas **Complete /
+Final / No audio** means the text settled without a dummy sink write.
 List walkthroughs without opening a display: `bash tests/virtual-ui.sh --help`.
 To run every walkthrough at one size, use `bash tests/virtual-ui.sh all`
 or `bash tests/virtual-ui.sh --small all`. Allow several minutes. Each

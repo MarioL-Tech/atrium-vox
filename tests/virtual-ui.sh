@@ -93,7 +93,7 @@ done
 [[ -n $w ]] || { echo "No visible $initial window for this launch" >&2; exit 1; }
 report() {
     # Only report a known synthetic status, never arbitrary window text.
-    local state=unknown title candidate stage reason
+    local state=unknown title candidate stage reason receipt
     title=$(xdotool getwindowname "$w" 2>/dev/null || :)
     for candidate in Example Ready Unavailable Stopped Muted Listening Processing Speaking Headphones Complete Wait Silent; do
         if [[ $title == "Virtual Vox | $candidate | "* ]]; then state=$candidate; break; fi
@@ -102,17 +102,28 @@ report() {
         'Virtual Vox | Enlarge window to 550 x 350') state=Enlarge ;;
         'Virtual Vox | Move face on screen') state=Move ;;
     esac
-    for stage in Draft Recovering Saved; do
-        if [[ $title == "Virtual Vox | Example | $stage | "* ]]; then state="Example / $stage"; break; fi
+    for stage in Offline Pending Draft Recovering Final Saved; do
+        if [[ $state != unknown && "$title | " == "Virtual Vox | $state | $stage | "* ]]; then
+            state="$state / $stage"
+            break
+        fi
     done
     for reason in 'DISPLAY STALLED' 'FOCUS LOST' 'LOCAL QUEUE STOPPED' 'OUTPUT CHANGED' 'GRANT EXPIRED' 'WINDOW CHANGED' \
-                  'SAMPLE FAILED' 'REPLY AUDIO FAILED'; do
+                  'SAMPLE FAILED' 'REPLY AUDIO FAILED' RECONNECTED UNMUTED; do
         # A settled reply appends the mock sink after the stop reason.
         if [[ $state != unknown && "$title | " == *" | $reason | "* ]]; then
             state="$state / $reason"
             break
         fi
     done
+    if [[ $state == *' / Final'* ]]; then
+        for receipt in 'MOCK VOX' 'MOCK HEADSET' 'NO AUDIO'; do
+            if [[ "$title | " == *" | $receipt | "* ]]; then
+                state="$state / $receipt"
+                break
+            fi
+        done
+    fi
     echo "$walk: $1 at line $2 (last: $state)" >&2
     if [[ $state == *'DISPLAY STALLED'* ]]; then
         echo 'The presentation watchdog fired. Run one walkthrough at a time on an idle host.' >&2

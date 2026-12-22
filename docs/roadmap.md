@@ -146,8 +146,11 @@ is selected by a test result.
 - [x] After Stop during draft the inactive panel showed the same advice
   as Ready. Show Wait for text and distinguish pending from read-only
   recovery. Early Enter does not transfer across settlement.
-- [ ] Preserve the phase and mock receipt in private walkthrough
-  failure reports without printing any unrecognized window text.
+- [x] Private walkthrough diagnostics distinguish pending draft,
+  recovery and final mock receipts. Report only known labels.
+- [ ] Check the terminal-only dummy display path used in the Linux
+  package and explain how to run it without X11. A missing video
+  driver should not produce an assertion dump.
 - [x] On 560×364 the old launch margins left only 517×329. Prefer a
   550×350 client when it fits. Check exact fit, first Start, refusal
   one pixel short on either axis and fresh activation after resize.
