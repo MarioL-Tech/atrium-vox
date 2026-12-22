@@ -63,8 +63,9 @@ class Window:
     def cmd(self, *args):
         return sp.check_output(args, timeout=3, env=self.env, stderr=sp.DEVNULL)
 
-    def expect(self, state):
-        deadline = time.monotonic() + 5
+    def expect(self, state, timeout=5):
+        deadline = time.monotonic() + timeout
+        title = b""
         while time.monotonic() < deadline:
             assert self.app.poll() is None
             if not self.window:
@@ -79,7 +80,11 @@ class Window:
                 time.sleep(.045)
                 return
             time.sleep(.025)
-        raise RuntimeError("expected " + state)
+        known = ("Listening", "Processing", "Stopped", "Unavailable", "Pending", "Draft",
+                 "Complete", "Offline", "Final", "DISPLAY STALLED", "FOCUS LOST", "WINDOW CHANGED")
+        observed = [label for label in known if label.encode() in title.strip().split(b" | ")]
+        print("Expected", state, "last observed:", *observed)
+        raise RuntimeError("missing trial state")
 
     def key(self, *keys):
         self.cmd("xdotool", "key", *keys)
@@ -118,6 +123,20 @@ class Window:
         actual = {(x, y) for y in range(250, 382) for x in range(454, 826)
                   if rgb[(y*880+x)*3:(y*880+x)*3+3] == bytes.fromhex("e6edf9")}
         assert actual == {(x+a, y+b) for x, y in expected for a in range(2) for b in range(2)}
+        return rgb
+
+    def preview(self, frames):
+        # Compose only this launch's verified synthetic frames. No root
+        # capture, filesystem intermediates, profiles or window metadata.
+        assert len(frames) == 3 and all(len(f) == 880*560*3 for f in frames)
+        png = sp.check_output(["magick", "-size", "880x560", "-depth", "8",
+                               "rgb:-", "-append", "-strip", "png:-"],
+                              input=b"".join(frames), env=self.env, stderr=sp.DEVNULL, timeout=5)
+        assert png[:8] == b"\x89PNG\r\n\x1a\n" and int.from_bytes(png[20:24], "big") == 1680
+        with tempfile.NamedTemporaryFile(dir="build", prefix="trial-", suffix=".png",
+                                         delete=False) as out:
+            out.write(png)
+            print("Synthetic preview: build/" + Path(out.name).name)
 
     def capture(self):
         raw = bytearray()
@@ -169,9 +188,9 @@ def refusals(env):
                          request_id="example-01", text="Test")
             if case == "late":
                 # The normal fixture would already have settled after 1.4s.
-                time.sleep(4)
+                time.sleep(2)
                 ui.expect("Processing | Pending")
-                ui.expect("Unavailable | Offline")
+                ui.expect("Unavailable | Offline", timeout=8)
                 try:
                     ui.send(delta)
                 except BrokenPipeError:
@@ -214,6 +233,7 @@ def run(root):
                     ui.expect("Stopped | Offline")
                     assert not history()
                 else:
+                    frames = [ui.verify("PREPARING SAMPLE.")]
                     lines = ui.capture()
                     delta, saved = submit(lines, token)
                     row, = history()
@@ -221,18 +241,15 @@ def run(root):
                     assert TEXT["de"] in saved["reply"]
                     ui.send(delta)
                     ui.expect("Processing | Draft")
-                    ui.verify(delta["text"])
+                    frames.append(ui.verify(delta["text"]))
                     ui.send(saved)
                     app.stdin.close()
                     ui.expect("Complete | Final | NO AUDIO")
-                    ui.verify(saved["reply"])
+                    frames.append(ui.verify(saved["reply"]))
                     ui.key("Return", "r", "1", "Return")
                     ui.expect("Complete | Final | NO AUDIO")
                     assert history() == [row]
-                    with tempfile.NamedTemporaryFile(dir="build", prefix="trial-", suffix=".png",
-                                                     delete=False) as out:
-                        out.write(ui.image("png"))
-                        print("Synthetic preview: build/" + Path(out.name).name)
+                    ui.preview(frames)
                 ui.key("Escape")
                 assert app.wait(3) == 0
     print("PASS: early Stop zero rows, one German turn, exact draft and saved pixels, no replay")

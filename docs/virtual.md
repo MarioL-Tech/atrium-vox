@@ -347,7 +347,9 @@ bash tests/relay-trial.sh /absolute/path/to/atrium-relay
 ```
 
 The runner prints the name of a synthetic PNG in `build/`. Open that
-file to see the saved answer. The trial is a separate executable, not
+file to see Listening, the first draft fragment and the saved answer
+in order. All three are frames from the same synthetic window, not a
+recording or a measure of response time. The trial is a separate executable, not
 an option in the normal desktop. Do not run it directly or redirect
 its pipes to files. If isolation is unavailable, stop rather than
 running Relay in the host network namespace.

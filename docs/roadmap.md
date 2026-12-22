@@ -158,8 +158,8 @@ is selected by a test result.
   disposable offline row. The original window shows the actual delta
   and saved reply, checked against pixels. No submission on early Stop;
   no fallback on mismatched ID, timeout or EOF. No live token stream.
-- [ ] Show the visible listening, draft and settled stages together in
-  a synthetic walkthrough preview, not just the final frame.
+- [x] The trial PNG shows Listening, first draft fragment and saved
+  reply from one window. Each text region is checked before export.
 - [ ] Check stopping after the trial has submitted: preserve the saved
   text without offering a second Start or suggesting a cancelled chat.
 - [x] On 560×364 the old launch margins left only 517×329. Prefer a
