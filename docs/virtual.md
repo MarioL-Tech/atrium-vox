@@ -164,6 +164,9 @@ instead. Neither switch listens automatically.
 | 9 | Toggle selected headphones offline or online. Reconnection alone does not restore speech. |
 | Esc | Exit. Losing focus interrupts the simulation. |
 
+Escape and window close discard later input in the same event batch.
+Neither starts another sample or waits for a pending answer.
+
 An underline marks selected buttons; the white outline is keyboard
 focus. On the main screen the arrows cross Single, Guided, Silence
 and Recovery before moving to the language choices. Enter on Recovery

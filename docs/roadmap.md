@@ -97,8 +97,12 @@ is selected by a test result.
   failure on the third stopped the sequence with its exit code.
 - [x] Recognize the stop reason even before a mock sink receipt. Check
   geometry, stall guidance and suppression of unknown title contents.
-- [ ] Check that exiting the window ends input processing immediately,
-  even when a Start or output change is queued behind the exit.
+- [x] In an instrumented desktop, Escape, SDL quit and window close
+  each allowed a queued Start and route change before cleanup. All
+  three now end the input batch immediately. No synthetic frame was
+  presented for the late activation even before the fix.
+- [ ] Check keypad Enter as an alternative to Return, including the
+  same presented-control, mute, modifier and Recovery restrictions.
 - [x] On 560×364 the old launch margins left only 517×329. Prefer a
   550×350 client when it fits. Check exact fit, first Start, refusal
   one pixel short on either axis and fresh activation after resize.

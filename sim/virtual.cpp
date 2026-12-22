@@ -202,8 +202,14 @@ int main(int argc,char** argv) {
         if(changed()) suspend(VirtualVox::Halt::Geometry);
         else if(presented && !fresh()) suspend(VirtualVox::Halt::Display);
         SDL_Event e;
-        while(SDL_PollEvent(&e)) {
-            if(e.type==SDL_QUIT) running=false;
+        // Closing the window is final. Do not process a buffered Start
+        // or output change while waiting for SDL's subsequent quit event.
+        while(running && SDL_PollEvent(&e)) {
+            if(e.type==SDL_QUIT ||
+               (e.type==SDL_WINDOWEVENT && e.window.event==SDL_WINDOWEVENT_CLOSE)) {
+                running=false;
+                break;
+            }
             if(e.type==SDL_WINDOWEVENT) {
                 if(e.window.event==SDL_WINDOWEVENT_FOCUS_LOST || e.window.event==SDL_WINDOWEVENT_MINIMIZED ||
                    e.window.event==SDL_WINDOWEVENT_HIDDEN) {
