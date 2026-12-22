@@ -42,10 +42,10 @@ int main() {
     assert(pairing.feed('\n') && std::strlen(pairing.key)==32);
     pairing.clear();
     for (char c:pairing.key) assert(!c);
-    for (auto prefix:{"VOX2:","VOX?:","VOX+:","VOX-:"}) {
+    for (auto prefix:{"VOX2:","VOX?:","VOX+:","VOX-:","VOXP:"}) {
         for (char c:std::string(prefix)+std::string(32,'a')) assert(!pairing.feed(c));
         assert(pairing.feed('\n'));
-        assert(pairing.request==(prefix[3]=='?' ? Request::Status :
+        assert(pairing.request==(prefix[3]=='P' ? Request::PairBrowser : prefix[3]=='?' ? Request::Status :
             prefix[3]=='+' ? Request::EnableLan : prefix[3]=='-' ? Request::DisableLan : Request::Studio));
         pairing.clear();
     }

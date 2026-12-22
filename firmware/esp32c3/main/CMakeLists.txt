@@ -1,10 +1,10 @@
 if("$ENV{VOX_ONBOARD}" STREQUAL "1")
     set(lan_components "")
     if("$ENV{VOX_OTA}" STREQUAL "1")
-        list(APPEND lan_components app_update esp_timer)
+        list(APPEND lan_components app_update)
     endif()
     if("$ENV{VOX_LAN}" STREQUAL "1")
-        list(APPEND lan_components esp_https_server mdns mbedtls lwip esp_hw_support)
+        list(APPEND lan_components esp_https_server mdns mbedtls lwip esp_hw_support esp_timer)
     endif()
     idf_component_register(SRCS "onboard.cpp" EMBED_TXTFILES "setup.html" "studio.html" "studio.js"
         PRIV_REQUIRES esp_driver_usb_serial_jtag esp_event esp_http_server

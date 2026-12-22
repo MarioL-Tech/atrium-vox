@@ -20,6 +20,8 @@ protected setup network, not the home LAN.
 An optional [local HTTPS Studio prototype](docs/lan.md) targets
 `https://vox.local/` after explicit USB enrollment. The ESP32-C3 rejoined
 Wi-Fi after the update and the tester confirmed browser access at that address.
+Release 3 adds remembered browser pairing via USB or a one-time code,
+plus live memory, Wi-Fi and uptime diagnostics. No owner key to manage.
 The regular setup build has no LAN server.
 
 The separate [signed OTA prototype](docs/ota.md) adds an authenticated

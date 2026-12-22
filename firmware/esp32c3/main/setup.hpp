@@ -101,7 +101,7 @@ inline bool parse(View body,Settings& out) {
 }
 
 // Fixed-size local USB frames. Status has its own nonce, never an AP key.
-enum class Request { Setup, Studio, Status, EnableLan, DisableLan };
+enum class Request { Setup, Studio, Status, EnableLan, DisableLan, PairBrowser };
 struct Pairing {
     char key[33]{};
     unsigned used=0;
@@ -112,8 +112,9 @@ struct Pairing {
         if (used<prefix.size()) {
             if (c==prefix[used]) ++used;
             else clear();
-        } else if (used==3 && (c=='1' || c=='2' || c=='?' || c=='+' || c=='-')) {
+        } else if (used==3 && (c=='1' || c=='2' || c=='?' || c=='+' || c=='-' || c=='P')) {
             request=c=='1' ? Request::Setup : c=='2' ? Request::Studio :
+                    c=='P' ? Request::PairBrowser :
                     c=='+' ? Request::EnableLan : c=='-' ? Request::DisableLan : Request::Status;
             ++used;
         } else if (used==4 && c==':') ++used;

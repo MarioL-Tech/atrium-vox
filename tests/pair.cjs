@@ -5,7 +5,7 @@ const vm=require("node:vm");
 const code=fs.readFileSync("web/pair.js","utf8");
 async function run(result,mode="pair") {
   const elements={pair:{},check:{},edit:{},key:{},steps:{},status:{}};
-  for(const id of ["enable","disable","access","hide","fingerprint","token"]) elements[id]={};
+  for(const id of ["enable","disable","invite","access","hide","fingerprint","token","keyLabel"]) elements[id]={};
   const chunks=["boot noise\nVOX:RE","ADY\r\n"];
   if(mode==="pair") chunks.push("VOX:TESTING\n");
   chunks.push("VOX:"+result+"\n");
@@ -24,8 +24,12 @@ async function run(result,mode="pair") {
   const writer={
     async write(data){
       const request=new TextDecoder().decode(data);
-      assert.match(request,/^VOX[12?+-]:[a-f0-9]{32}\n$/);
-      assert.equal(request[3],{edit:"2",check:"?",pair:"1",enable:"+",disable:"-"}[mode]);
+      assert.match(request,/^VOX[12?+P-]:[a-f0-9]{32}\n$/);
+      assert.equal(request[3],{edit:"2",check:"?",pair:"1",enable:"+",disable:"-",invite:"P"}[mode]);
+      if(mode==="invite"){
+        chunks.length=0;
+        chunks.push("VOX:PAIR:"+request.slice(15,-1)+":"+"A".repeat(55),"A".repeat(9)+"\n");
+      }
       if(mode==="enable" || mode==="disable") {
         chunks.length=0;
         if(mode==="enable") chunks.push("VOX:SECURE:"+"A".repeat(26),"B".repeat(38)+"\n");
@@ -46,10 +50,10 @@ async function run(result,mode="pair") {
     TextDecoder,TextEncoder,setTimeout,clearTimeout});
   await elements[mode].onclick();
   assert.ok(closed && !elements.pair.disabled && elements.steps.hidden && !elements.key.textContent);
-  if(mode==="enable") {
-    assert.equal(elements.token.textContent.length,32);
+  if(mode==="enable" || mode==="invite") {
+    assert.equal(elements.token.textContent.length,mode==="enable" ? 0 : 10);
     assert.equal(elements.fingerprint.textContent.length,95);
-    assert(!elements.status.textContent.includes(elements.token.textContent));
+    if(mode==="invite") assert(!elements.status.textContent.includes(elements.token.textContent));
     elements.hide.onclick();
     assert(elements.access.hidden && elements.token.textContent==="");
     return;
@@ -60,5 +64,5 @@ async function run(result,mode="pair") {
   if(mode==="check") assert.match(elements.status.textContent,/183456 B/);
 }
 Promise.all([run("SAVED"),run("FAILED"),run("ONLINE","check"),run("OFFLINE","check"),run("UPDATED","edit"),
-  run("SECURE","enable"),run("DISABLED","disable")])
+  run("SECURE","enable"),run("DISABLED","disable"),run("PAIR","invite")])
   .then(()=>console.log("PASS: simulated USB pairing, status with stale response and Studio"));

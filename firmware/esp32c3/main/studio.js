@@ -2,19 +2,62 @@
 const $=id=>document.getElementById(id);
 const form=$("prefs"), fields=form.elements;
 const lan=location.protocol==="https:";
-let owner="";
-let lockTimer;
-const headers=()=>lan ? {Authorization:"Bearer "+owner} : {};
+let pollTimer, paired=false, updating=false;
+const headers=()=>lan ? {"X-Vox-Client":"Studio"} : {};
+const credentials=()=>paired ? "same-origin" : "omit";
+function clearView(){
+  clearTimeout(pollTimer);
+  $("code").value="";
+  form.hidden=$("firmware").hidden=$("diagnostics").hidden=$("lock").hidden=true;
+}
 function lock(){
-  owner="";
-  $("owner").value="";
-  form.hidden=true;
+  clearView();
   location.replace("/");
+}
+async function session(value){
+  return fetch("/session",{method:"POST",headers:{"X-Vox-Pair":value},
+    credentials:"same-origin",redirect:"error",cache:"no-store"});
+}
+async function diagnostics(){
+  if(form.hidden || updating) return;
+  if(!document.hidden) {
+    try {
+      const response=await fetch("/diagnostics",{headers:headers(),credentials:credentials(),
+        cache:"no-store",redirect:"error",signal:AbortSignal.timeout(6000)});
+      if(response.status===401) return lock();
+      if(!response.ok) throw Error();
+      const data=await response.json();
+      const s=data.uptime;
+      $("version").textContent=data.release ? data.release+" · slot "+data.slot : "LAN";
+      $("uptime").textContent=Math.floor(s/3600)+"h "+Math.floor(s/60%60)+"m "+s%60+"s";
+      $("signal").textContent=data.rssi ? data.rssi+" dBm" : "Unavailable";
+      for(const field of ["free","minimum","largest"])
+        $(field).textContent=(data[field]/1024).toFixed(1)+" KiB";
+      $("connection").textContent="Live · refreshed every 5 seconds";
+      $("stats").style.opacity="1";
+    } catch {
+      $("connection").textContent="No fresh data · retrying";
+      $("stats").style.opacity=".45";
+    }
+  }
+  if(!form.hidden && !updating) pollTimer=setTimeout(diagnostics,5000);
 }
 if(lan) {
   $("network").textContent="Local Wi-Fi · HTTPS";
-  $("lock").onclick=lock;
-  window.addEventListener("pagehide",()=>{owner="";$("owner").value="";form.hidden=true;$("firmware").hidden=true;});
+  $("lock").onclick=async()=>{
+    if(!paired) return lock();
+    clearView();
+    $("loading").hidden=false;
+    $("loading").textContent="Removing browser…";
+    try {
+      if(!(await session("forget")).ok) throw Error();
+      lock();
+    } catch {
+      $("loading").textContent="Could not confirm removal. Retry, or disable LAN via USB on the device.";
+      $("lock").hidden=false;
+    }
+  };
+  window.addEventListener("pagehide",clearView);
   window.addEventListener("pageshow",e=>{if(e.persisted) lock();});
 }
 const access=["Off","Expressions","Apps","Full"];
@@ -43,7 +86,7 @@ form.onsubmit=async event=>{
   try {
     const response=await fetch("/settings",{method:"POST",
       headers:{...headers(),"Content-Type":"application/x-www-form-urlencoded"},
-      redirect:"error",credentials:"omit",
+      redirect:"error",credentials:credentials(),
       body:new URLSearchParams(new FormData(form)).toString()});
     if(response.ok) {
       $("result").textContent=lan ? "Saved to device." : "Saved. Reconnecting to Wi-Fi.";
@@ -60,7 +103,7 @@ form.onsubmit=async event=>{
 };
 async function load(){
   const response=await fetch("/settings",{cache:"no-store",headers:headers(),
-    redirect:"error",credentials:"omit"});
+    redirect:"error",credentials:credentials()});
   if(!response.ok) throw Error();
   const data=await response.json();
   for(const [key,value] of Object.entries(data)) fields[key].value=value;
@@ -86,17 +129,20 @@ async function load(){
     $("login").hidden=true;
     $("lock").hidden=false;
     $("result").textContent="Changes apply after saving.";
-    lockTimer=setTimeout(lock,10*60*1000);
     if(response.headers.get("X-Vox-OTA")==="1") firmware().catch(()=>{
       $("firmware").hidden=false;
       $("updateStatus").textContent="Firmware information unavailable. Reload to retry.";
     });
   }
   form.hidden=false;
+  if(lan) {
+    $("diagnostics").hidden=false;
+    diagnostics();
+  }
 }
 async function firmware(){
   const response=await fetch("/firmware",{cache:"no-store",headers:headers(),
-    redirect:"error",credentials:"omit"});
+    redirect:"error",credentials:credentials()});
   if(!response.ok) throw Error();
   const info=await response.json();
   const status=$("updateStatus"),file=$("package"),install=$("install"),bar=$("progress");
@@ -130,15 +176,16 @@ async function firmware(){
     install.disabled=false;
   };
   install.onclick=()=>{
-    if(!candidate || !owner || install.disabled ||
+    if(!candidate || !paired || install.disabled ||
        !confirm("Install release "+candidate.version+" and restart Vox?")) return;
     install.disabled=file.disabled=form.querySelector("button").disabled=true;
-    clearTimeout(lockTimer);
-    lockTimer=setTimeout(lock,150000);
+    updating=true;
+    clearTimeout(pollTimer);
+    $("connection").textContent="Updates paused during installation";
     const xhr=new XMLHttpRequest();
     xhr.open("POST","/firmware");
     xhr.timeout=130000;
-    xhr.setRequestHeader("Authorization","Bearer "+owner);
+    for(const [name,value] of Object.entries(headers())) xhr.setRequestHeader(name,value);
     xhr.setRequestHeader("Content-Type","application/octet-stream");
     bar.hidden=false;
     status.textContent="Uploading…";
@@ -156,21 +203,58 @@ async function firmware(){
     xhr.send(candidate.item);
   };
 }
+async function usbCode(){
+  const port=await navigator.serial.requestPort({filters:[{usbVendorId:0x303a,usbProductId:0x1001}]});
+  await port.open({baudRate:115200});
+  let reader,timer;
+  try {
+    const value=Array.from(crypto.getRandomValues(new Uint8Array(16)),
+      b=>b.toString(16).padStart(2,"0")).join("");
+    const writer=port.writable.getWriter();
+    try { await writer.write(new TextEncoder().encode("VOXP:"+value+"\n")); }
+    finally { writer.releaseLock(); }
+    reader=port.readable.getReader();
+    timer=setTimeout(()=>reader.cancel().catch(()=>{}),8000);
+    let text="";
+    for(;;) {
+      const chunk=await reader.read();
+      if(chunk.done) throw Error();
+      text=(text+new TextDecoder().decode(chunk.value)).slice(-384);
+      if(text.includes("VOX:PAIR:"+value.slice(10)+":")) return value.slice(0,10);
+      if(/VOX:(ERROR|OFFLINE|UNSUPPORTED)/.test(text)) throw Error();
+    }
+  } finally {
+    clearTimeout(timer);
+    if(reader) reader.releaseLock();
+    await port.close().catch(()=>{});
+  }
+}
+async function pair(direct){
+  $("usb").disabled=$("redeem").disabled=true;
+  $("loading").textContent="Pairing…";
+  try {
+    const value=direct ? await usbCode() : $("code").value.trim().toLowerCase();
+    $("code").value="";
+    if(!/^[a-f0-9]{10}$/.test(value) || !(await session(value)).ok) throw Error();
+    paired=true;
+    await load();
+  } catch {
+    paired=false;
+    $("loading").textContent="Pairing failed. Check USB, cookies and the two-minute code, then try again.";
+  } finally {
+    $("usb").disabled=$("redeem").disabled=false;
+  }
+}
 if(lan && location.origin==="https://vox.local") {
-  $("login").hidden=false;
-  $("loading").textContent="Studio locked";
-  $("unlock").onclick=async()=>{
-    owner=$("owner").value.trim();
-    $("owner").value="";
-    $("unlock").disabled=true;
-    try {
-      if(!/^[a-f0-9]{32}$/.test(owner)) throw Error();
-      await load();
-    } catch {
-      owner="";
-      $("loading").textContent="Could not unlock. Check your key and connection.";
-    } finally { $("unlock").disabled=false; }
-  };
+  $("usb").hidden=!navigator.serial;
+  $("usb").onclick=()=>pair(true);
+  $("redeem").onclick=()=>pair(false);
+  paired=true;
+  load().catch(()=>{
+    paired=false;
+    $("login").hidden=false;
+    $("loading").textContent="Studio locked";
+  });
 } else if(!lan) {
   load().catch(()=>{$("loading").textContent="Could not read settings. Check the setup network.";});
 } else $("loading").textContent="Use https://vox.local/";

@@ -13,8 +13,13 @@ change a bootloader over an unreliable power connection.
 
 Only the `ota` target exposes GET and POST `/firmware` through the authenticated
 [HTTPS editor](lan.md), not the temporary setup AP. USB enrollment, certificate
-verification and the LAN owner key still apply. The owner key is **not** a
-release signing key. Keep them separate. Replace any shared owner key.
+verification and browser pairing are required. Browser authorization is
+separate from release signing. Releases 1–2 used owner keys instead.
+
+Release 3 was installed over USB in the inactive slot. The 866,336-byte
+application passed image and flash verification. After Wi-Fi reconnected,
+USB pairing invitations worked and readback confirmed sequence 3 valid in
+slot A and sequence 2 valid in slot B. This was not a rollback test.
 
 The editor shows the running release. Select a newer signed `.vox` file and
 confirm **Install and restart**. The progress bar shows browser upload progress,

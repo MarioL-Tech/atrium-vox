@@ -110,10 +110,31 @@ esp_err_t form(httpd_req_t* req) {
 #ifdef VOX_LAN
     if (remote) {
         if (!localServer.permitted(req,false)) return ESP_FAIL;
-        if ((View(req->uri)=="/settings" || View(req->uri)=="/firmware") &&
+        if ((View(req->uri)=="/settings" || View(req->uri)=="/firmware" ||
+             View(req->uri)=="/diagnostics") &&
             !localServer.authenticated(req)) {
             httpd_resp_set_status(req,"401 Unauthorized");
-            return reply(req,"Owner key required.");
+            return reply(req,"Pair this browser.");
+        }
+        if (View(req->uri)=="/diagnostics") {
+            int rssi=0;
+            bool signal=esp_wifi_sta_get_rssi(&rssi)==ESP_OK;
+            char info[240];
+            unsigned version=0;
+            const char* slot="USB";
+#ifdef VOX_OTA
+            version=releaseNumber;
+            slot=esp_ota_get_running_partition()->address==0x10000 ? "A" : "B";
+#endif
+            std::snprintf(info,sizeof info,
+                "{\"release\":%u,\"slot\":\"%s\",\"uptime\":%lu,\"free\":%u,"
+                "\"minimum\":%u,\"largest\":%u,\"rssi\":%d}",version,slot,
+                static_cast<unsigned long>(esp_timer_get_time()/1000000),
+                unsigned(heap_caps_get_free_size(MALLOC_CAP_8BIT)),
+                unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT)),
+                unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)),signal ? rssi : 0);
+            httpd_resp_set_type(req,"application/json");
+            return reply(req,info);
         }
 #ifdef VOX_OTA
         if (View(req->uri)=="/firmware") {
@@ -148,6 +169,18 @@ esp_err_t form(httpd_req_t* req) {
 }
 esp_err_t receive(httpd_req_t* req) {
     const bool remote=req->user_ctx!=nullptr;
+#ifdef VOX_LAN
+    if (remote && View(req->uri)=="/session") {
+        if (!localServer.permitted(req,true)) return ESP_FAIL;
+#ifdef VOX_OTA
+        if (vox::update::trial || vox::update::staged) {
+            httpd_resp_set_status(req,"409 Conflict");
+            return reply(req,"Firmware transition in progress.");
+        }
+#endif
+        return localServer.session(req,store);
+    }
+#endif
     char host[24]{},origin[32]{},type[64]{};
     if (!req->content_len ||
         httpd_req_get_hdr_value_str(req,"Content-Type",type,sizeof type)!=ESP_OK) return ESP_FAIL;
@@ -156,7 +189,7 @@ esp_err_t receive(httpd_req_t* req) {
         if (!localServer.permitted(req,true)) return ESP_FAIL;
         if (!localServer.authenticated(req)) {
             httpd_resp_set_status(req,"401 Unauthorized");
-            reply(req,"Owner key required.");
+            reply(req,"Pair this browser.");
             return ESP_FAIL;
         }
 #ifdef VOX_OTA
@@ -330,6 +363,21 @@ extern "C" void app_main() {
                 continue;
             }
 #endif
+            if (pairing.request==Request::PairBrowser) {
+#ifdef VOX_LAN
+                char pin[65]{};
+                if (localServer.invite(pairing.key,pin)) {
+                    char line[116];
+                    // The suffix correlates the reply, never echo the one-time code.
+                    std::snprintf(line,sizeof line,"VOX:PAIR:%s:%s\n",pairing.key+10,pin);
+                    status(line);
+                } else status("VOX:OFFLINE\n");
+#else
+                status("VOX:UNSUPPORTED\n");
+#endif
+                pairing.clear();
+                continue;
+            }
             if (pairing.request==Request::EnableLan || pairing.request==Request::DisableLan) {
 #ifdef VOX_LAN
                 if (pairing.request==Request::DisableLan) {

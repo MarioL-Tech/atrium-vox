@@ -1,4 +1,4 @@
-#include "../firmware/esp32c3/main/lan.hpp"
+#include "../firmware/esp32c3/main/browsers.hpp"
 #include "mbedtls/entropy.h"
 #include <cassert>
 #include <cstdio>
@@ -21,10 +21,27 @@ int main() {
     assert(issue(b,token,mbedtls_entropy_func,&entropy));
     char first[65],second[65];
     assert(fingerprint(a,first) && fingerprint(b,second) && std::strcmp(first,second));
-    assert(!authorized(a,token) && authorized(a,"Bearer "+token));
-    assert(!authorized(a,"Bearer "+token+"0"));
+    Invitation proof;
+    auto code=token.substr(0,10);
+    proof.arm(token,100);
+    assert(proof.redeem(code,101) && !proof.redeem(code,102));
+    proof.arm(token,100);
+    assert(!proof.redeem(code,120000100));
+    proof.arm(token,100);
+    for (int i=0;i<5;++i) assert(!proof.redeem("wrong",101));
+    assert(!proof.redeem(code,102));
+    Browsers clients;
+    const std::string cookie="__Host-vox="+token;
+    assert(clients.add(a,token) && clients.matches(a));
+    assert(clients.find("another=1; "+cookie+"; end=2")==0);
+    assert(clients.find(cookie+"; "+cookie)<0);
+    assert(clients.find(cookie+"f")<0 && clients.find("fake"+cookie)<0);
+    assert(clients.remove(cookie) && clients.find(cookie)<0);
+    assert(clients.add(a,token));
+    for (int i=0;i<4;++i) assert(clients.add(a,std::string(32,'a'+i)));
+    assert(clients.find(cookie)<0);
     token[0]=token[0]=='0'?'1':'0';
-    assert(!authorized(a,"Bearer "+token));
+    assert(issue(b,token,mbedtls_entropy_func,&entropy) && !clients.matches(b));
     assert(requestAllowed("vox.local","",false));
     assert(requestAllowed("vox.local:443","https://vox.local",true));
     assert(!requestAllowed("vox.local","",true));
@@ -51,5 +68,5 @@ int main() {
     mbedtls_entropy_free(&entropy);
     a.clear(); b.clear();
     assert(!a.valid() && !fingerprint(a,first));
-    std::puts("PASS: generated LAN certificate, matching key, hostname, owner token and origin");
+    std::puts("PASS: LAN identity, USB invitations, cookie rotation, revocation and origin");
 }

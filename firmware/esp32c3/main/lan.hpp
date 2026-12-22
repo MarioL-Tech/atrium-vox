@@ -23,7 +23,7 @@ inline bool requestAllowed(View authority,View source,bool write) {
 }
 
 // One NVS record, independent of the Wi-Fi and Studio profile. Never served.
-// The verifier is for a random 128-bit USB-issued token, not human passwords.
+// Retain the old verifier field for NVS compatibility and enrollment binding only.
 struct Identity {
     uint16_t certSize=0,keySize=0;
     unsigned char cert[640]{},key[160]{},verifier[32]{};
@@ -51,13 +51,6 @@ inline bool tokenHash(View token,unsigned char (&digest)[32]) {
     return mbedtls_sha256(reinterpret_cast<const unsigned char*>(token.data()),32,digest,0)==0;
 }
 
-inline bool authorized(const Identity& id,View header) {
-    unsigned char digest[32]{};
-    bool ok=id.valid() && header.substr(0,7)=="Bearer " && tokenHash(header.substr(7),digest)
-            && mbedtls_ct_memcmp(digest,id.verifier,32)==0;
-    wipe(digest,sizeof digest);
-    return ok;
-}
 
 // Only called on explicit USB provisioning. The platform supplies its secure
 // random source while the Wi-Fi radio is running. Nothing is compiled in.

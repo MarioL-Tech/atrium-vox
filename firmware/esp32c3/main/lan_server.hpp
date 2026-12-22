@@ -1,5 +1,8 @@
 #pragma once
-#include "lan.hpp"
+#include "browsers.hpp"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include <cstdio>
 #include "esp_https_server.h"
 #include "esp_random.h"
 #include "esp_netif.h"
@@ -10,6 +13,15 @@
 namespace vox::setup::lan {
 class Server {
     Identity id{};
+    Browsers browsers{};
+    Invitation invitation{};
+    portMUX_TYPE guard=portMUX_INITIALIZER_UNLOCKED;
+    bool save(nvs_handle_t store,const Browsers& candidate) {
+        if (nvs_set_blob(store,"browsers",&candidate,sizeof candidate)!=ESP_OK ||
+            nvs_commit(store)!=ESP_OK) return false;
+        browsers=candidate;
+        return true;
+    }
     httpd_handle_t server=nullptr;
     esp_netif_t* station=nullptr;
     bool announced=false;
@@ -42,6 +54,9 @@ public:
     void load(nvs_handle_t store) {
         size_t size=sizeof id;
         if (nvs_get_blob(store,"lan",&id,&size)!=ESP_OK || size!=sizeof id || !id.valid()) id.clear();
+        size=sizeof browsers;
+        if (nvs_get_blob(store,"browsers",&browsers,&size)!=ESP_OK ||
+            size!=sizeof browsers || !browsers.matches(id)) browsers={};
     }
     void stop() {
         if (announced) { mdns_free(); announced=false; }
@@ -50,12 +65,16 @@ public:
             server=nullptr;
         }
         station=nullptr;
+        invitation.clear();
     }
     bool revoke(nvs_handle_t store) {
         stop();
         id.clear();
+        browsers={};
+        auto removed=nvs_erase_key(store,"browsers");
         auto result=nvs_erase_key(store,"lan");
-        return (result==ESP_OK || result==ESP_ERR_NVS_NOT_FOUND) && nvs_commit(store)==ESP_OK;
+        return (result==ESP_OK || result==ESP_ERR_NVS_NOT_FOUND) && nvs_commit(store)==ESP_OK &&
+               (removed==ESP_OK || removed==ESP_ERR_NVS_NOT_FOUND);
     }
     bool provision(nvs_handle_t store,View token,char (&pin)[65]) {
         if (!revoke(store)) return false;
@@ -74,11 +93,60 @@ public:
         return requestAllowed(authority,source,write);
     }
     bool authenticated(httpd_req_t* req) const {
-        char auth[48]{};
-        bool ok=httpd_req_get_hdr_value_str(req,"Authorization",auth,sizeof auth)==ESP_OK &&
-                authorized(id,auth);
-        wipe(auth,sizeof auth);
+        char cookies[384]{},client[12]{};
+        bool ok=httpd_req_get_hdr_value_str(req,"X-Vox-Client",client,sizeof client)==ESP_OK &&
+                View(client)=="Studio" &&
+                httpd_req_get_hdr_value_str(req,"Cookie",cookies,sizeof cookies)==ESP_OK &&
+                browsers.matches(id) && browsers.find(cookies)>=0;
+        wipe(cookies,sizeof cookies);
         return ok;
+    }
+    bool invite(View randomCode,char (&pin)[65]) {
+        if (!running() || !fingerprint(id,pin)) return false;
+        auto now=esp_timer_get_time();
+        portENTER_CRITICAL(&guard);
+        invitation.arm(randomCode,now);
+        portEXIT_CRITICAL(&guard);
+        return true;
+    }
+    // Called only on the HTTPS service thread after host, subnet and origin checks.
+    esp_err_t session(httpd_req_t* req,nvs_handle_t store) {
+        char input[16]{},cookies[384]{};
+        Browsers candidate=browsers;
+        if (req->content_len || httpd_req_get_hdr_value_str(req,"X-Vox-Pair",input,sizeof input)!=ESP_OK)
+            return ESP_FAIL;
+        httpd_resp_set_hdr(req,"Cache-Control","no-store");
+        if (View(input)=="forget") {
+            bool removed=httpd_req_get_hdr_value_str(req,"Cookie",cookies,sizeof cookies)==ESP_OK &&
+                         candidate.remove(cookies);
+            wipe(cookies,sizeof cookies);
+            if (removed && !save(store,candidate)) return ESP_FAIL;
+            httpd_resp_set_hdr(req,"Set-Cookie","__Host-vox=; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=0");
+            return httpd_resp_sendstr(req,"Locked");
+        }
+        auto now=esp_timer_get_time();
+        portENTER_CRITICAL(&guard);
+        bool accepted=invitation.redeem(input,now);
+        portEXIT_CRITICAL(&guard);
+        wipe(input,sizeof input);
+        if (!accepted) {
+            httpd_resp_set_status(req,"403 Forbidden");
+            return httpd_resp_sendstr(req,"Invalid or expired code");
+        }
+        unsigned char bytes[16];
+        esp_fill_random(bytes,sizeof bytes);
+        char token[33]{};
+        for (unsigned i=0;i<sizeof bytes;++i) std::snprintf(token+2*i,3,"%02x",unsigned(bytes[i]));
+        wipe(bytes,sizeof bytes);
+        bool ok=candidate.add(id,token) && save(store,candidate);
+        if (ok) std::snprintf(cookies,sizeof cookies,
+            "__Host-vox=%s; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000",token);
+        wipe(token,sizeof token);
+        if (!ok) return ESP_FAIL;
+        httpd_resp_set_hdr(req,"Set-Cookie",cookies);
+        auto sent=httpd_resp_sendstr(req,"Paired");
+        wipe(cookies,sizeof cookies);
+        return sent;
     }
     using Handler=esp_err_t (*)(httpd_req_t*);
     bool start(esp_netif_t* net,Handler get,Handler post) {
@@ -111,6 +179,7 @@ public:
             return httpd_register_uri_handler(server,&uri)==ESP_OK;
         };
         if (add("/",false) && add("/studio.js",false) &&
+            add("/session",true) && add("/diagnostics",false) &&
 #ifdef VOX_OTA
             add("/firmware",false) && add("/firmware",true) &&
 #endif

@@ -13,20 +13,22 @@ button{margin:4px 0}button:disabled{opacity:.55}
 <h1>Set up your companion</h1>
 <p>Connect by USB, close other serial monitors and use desktop Chromium. Check the saved connection without restarting Wi-Fi or opening a setup network.</p>
 <button id="check">Check Wi-Fi</button>
+<button id="invite">Pair a browser</button>
+<p>For a board with LAN enabled, generate a one-time code for a trusted phone or computer. This keeps your current certificate and Wi-Fi connection.</p>
 <p>Studio and network setup temporarily interrupt Wi-Fi. Studio and status require the new firmware.</p>
 <button id="edit">Open Studio</button>
 <button id="pair">Set up Wi-Fi</button>
 <details><summary>Local Wi-Fi access · optional LAN firmware</summary>
-<p>Enable only on a trusted private network. Enabling replaces the previous owner key and certificate. The board keeps access enabled across restarts. Starting Wi-Fi setup revokes it.</p>
-<button id="enable">Enable / replace LAN key</button>
+<p>Enable only on a trusted private network. Replacing the certificate revokes every paired browser. Starting Wi-Fi setup also revokes LAN access.</p>
+<button id="enable">Enable / replace LAN identity</button>
 <button id="disable">Disable LAN</button></details>
 <pre id="status" role="status"></pre>
 <section hidden id="access">
 <strong>https://vox.local/</strong>
-<p>Verify the entire SHA-256 certificate fingerprint in your browser before trusting the device or entering the owner key. If you cannot verify it, stop and use USB Studio instead.</p>
+<p>Verify the entire SHA-256 certificate fingerprint in your browser before trusting the device. If you cannot verify it, stop and use USB Studio instead.</p>
 <code id="fingerprint"></code>
-<p>Save this owner key privately now. It disappears in two minutes.</p>
-<code id="token"></code><button id="hide">Hide key</button>
+<p id="keyLabel"></p>
+<code id="token"></code><button id="hide">Hide details</button>
 </section>
 <section hidden id="steps">
 <p>Join <strong>Atrium-Vox-Setup</strong> on your phone or computer using this temporary password:</p>

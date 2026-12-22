@@ -15,7 +15,7 @@ const messages={
   EXPIRED:"Setup expired. Start again.",
   ERROR:"Device error. Check storage and firmware before retrying."
 };
-const buttons=["pair","check","edit","enable","disable"];
+const buttons=["pair","check","edit","enable","disable","invite"];
 let conceal;
 function forget(){
   clearTimeout(conceal);
@@ -38,10 +38,10 @@ for (const mode of buttons) byId(mode).onclick=async()=>{
     const key=Array.from(crypto.getRandomValues(new Uint8Array(16)),
       byte=>byte.toString(16).padStart(2,"0")).join("");
     const writer=port.writable.getWriter();
-    const prefix={check:"VOX?",edit:"VOX2",pair:"VOX1",enable:"VOX+",disable:"VOX-"}[mode];
+    const prefix={check:"VOX?",edit:"VOX2",pair:"VOX1",enable:"VOX+",disable:"VOX-",invite:"VOXP"}[mode];
     try { await writer.write(new TextEncoder().encode(prefix+":"+key+"\n")); }
     finally { writer.releaseLock(); }
-    const lan=mode==="enable" || mode==="disable";
+    const lan=mode==="enable" || mode==="disable" || mode==="invite";
     show(lan ? "Waiting for USB confirmation…" : mode==="check" ?
       "Checking Wi-Fi over USB…" : "Waiting for the setup network…");
     const decoder=new TextDecoder();
@@ -60,17 +60,22 @@ for (const mode of buttons) byId(mode).onclick=async()=>{
       for (const line of lines) {
         if(lan) {
           const value=line.trim();
-          if(value==="VOX:OFFLINE") return show("Check Wi-Fi first. The device needs a private IPv4 connection.");
+          if(value==="VOX:OFFLINE") return show("Check Wi-Fi and make sure LAN access is enabled.");
           if(value==="VOX:UNSUPPORTED") return show("LAN firmware required.");
           if(value==="VOX:ERROR") return show("Could not confirm LAN state. Check firmware and retry.");
-          if(mode==="disable" && value==="VOX:DISABLED:"+key) return show("LAN disabled. Owner key revoked.");
+          if(mode==="disable" && value==="VOX:DISABLED:"+key) return show("LAN disabled. Access revoked.");
           const secure=/^VOX:SECURE:([A-F0-9]{64})$/.exec(value);
-          if(mode==="enable" && secure) {
-            byId("fingerprint").textContent=secure[1].match(/../g).join(":");
-            byId("token").textContent=key;
+          const invite=/^VOX:PAIR:([a-f0-9]{22}):([A-F0-9]{64})$/.exec(value);
+          const pairing=mode==="invite" && invite && invite[1]===key.slice(10);
+          if((mode==="enable" && secure) || pairing) {
+            byId("fingerprint").textContent=(pairing ? invite[2] : secure[1]).match(/../g).join(":");
+            byId("keyLabel").textContent=pairing ? "One-time pairing code · valid for two minutes" :
+              "Select Pair a browser after verifying the certificate.";
+            byId("token").textContent=pairing ? key.slice(0,10) : "";
             byId("access").hidden=false;
             conceal=setTimeout(forget,120000);
-            return show("Local HTTPS enabled. Keep the owner key private.");
+            return show(pairing ? "Enter the code on the verified Studio page." :
+              "Local HTTPS enabled. Verify the fingerprint before pairing.");
           }
           continue;
         }
