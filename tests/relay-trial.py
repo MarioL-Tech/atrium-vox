@@ -89,6 +89,9 @@ class Window:
     def key(self, *keys):
         self.cmd("xdotool", "key", *keys)
 
+    def click(self, x, y):
+        self.cmd("xdotool", "mousemove", "--window", self.window, str(x), str(y), "click", "1")
+
     def image(self, fmt):
         return self.cmd("magick", "import", "-window", self.window, "-depth", "8", fmt + ":-")
 
@@ -229,7 +232,19 @@ def run(root):
             with process(["build/virtual-trial"], stdin=sp.PIPE, stdout=sp.PIPE, env=env) as app:
                 ui = Window(app, env)
                 assert history() == [] and not select.select([app.stdout], [], [], .1)[0]
-                ui.key("Return")
+                if case == "stop":
+                    ui.key("Return")
+                else:
+                    ui.click(420, 515)
+                    ui.expect("Muted | Offline")
+                    ui.click(130, 515)
+                    ui.key("Return")
+                    ui.expect("Muted | Offline")
+                    ui.verify("MUTED. UNMUTE THEN START.")
+                    ui.click(420, 515)
+                    ui.expect("Ready | Offline")
+                    assert not history() and not select.select([app.stdout], [], [], .1)[0]
+                    ui.click(130, 515)
                 ui.expect("Listening")
                 if case == "stop":
                     ui.key("x")

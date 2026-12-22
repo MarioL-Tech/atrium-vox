@@ -355,8 +355,10 @@ its pipes to files. If isolation is unavailable, stop rather than
 running Relay in the host network namespace.
 
 The runner presses Enter only after Ready. It checks an early Stop
-leaves the temporary conversation empty. In a fresh window the same
-explicit Start runs a generated German question. After admission, one
+leaves the temporary conversation empty. In a fresh window the runner
+mutes the sample and tries both click and Enter. Neither starts a turn.
+Unmuting still leaves history empty. Only a fresh click on **Start
+one turn** runs the generated German question. After admission, one
 bounded V1 capture goes to Relay's existing offline test harness. It
 checks the PCM and uses the known transcript, **not recognition**.
 Only Relay submits to a fresh fake-worker chat. Its disconnect helper

@@ -218,7 +218,8 @@ struct Panel {
         }
         bool missing=app.needsSample();
         const char* status=app.trialFailed() ? "Unavailable" :
-            state==State::Muted ? "Muted" : missing ? "Unavailable" : epoch ? "Listening" :
+            state==State::Muted ? "Muted" : app.trial() && !app.used() ? "Ready" :
+            missing ? "Unavailable" : epoch ? "Listening" :
             state==State::Settling ? "Wait" : app.remotePlaying() ? "Headphones" :
             state==State::Speaking ? "Speaking" : app.active() ? "Processing" :
             outcome ? outcome : app.stopped() ? "Stopped" : app.stayedSilent() ? "Silent" :
@@ -275,7 +276,8 @@ struct Panel {
             answer(done ? text->reply() : draft ? text->provisional() :
                    app.trialFailed() ? "NO VERIFIED REPLY. NO RETRY." :
                    text ? "..." : app.active() ? "PREPARING SAMPLE." :
-                   app.used() ? "STOPPED BEFORE SUBMISSION." : "START SENDS ONE SAMPLE TO A TEMPORARY TEST CHAT.",6);
+                   app.used() ? "STOPPED BEFORE SUBMISSION." : muted ? "MUTED. UNMUTE THEN START." :
+                   "START SENDS ONE SAMPLE TO A TEMPORARY TEST CHAT.",6);
             label(454,396,pendingOnly ? "STOPPED   TEXT STILL PENDING" :
                   done && app.stopped() ? "STOP KEPT THE TEXT REPLY" :
                   app.waiting() ? "STOP DOES NOT CANCEL CHAT" : "TEXT ONLY   NO REPLAY",dim);

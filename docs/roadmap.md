@@ -163,8 +163,11 @@ is selected by a test result.
 - [x] In a separate one-turn trial, Stop during the draft leaves text
   pending. The same saved answer arrives without a new submission.
   Repeat Start and reconnect remain inert before and after the final.
-- [ ] Check the private trial's visible mute and pointer path. Unmute
-  alone must leave the disposable history empty until a fresh Start.
+- [x] In both trial walkthroughs the muted window refuses click and
+  Enter. Unmute returns to Ready with an empty chat. A fresh pointer
+  Start admits one generated German sample.
+- [ ] Show the difference between an early Stop and losing the final
+  after Relay saved a row. Do not equate missing text with no submission.
 - [x] On 560×364 the old launch margins left only 517×329. Prefer a
   550×350 client when it fits. Check exact fit, first Start, refusal
   one pixel short on either axis and fresh activation after resize.
