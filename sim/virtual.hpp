@@ -11,6 +11,14 @@ namespace vox::sim {
 // Trusted, fixed scenarios. The synthetic peer supplies the transcript and
 // answer; the desktop is not a recognizer or a second admission policy.
 using Json=VoiceDraft::Json;
+// Check both built-in languages before a first turn or a language change.
+// The generator still selects the exact voice again for each fixed clip.
+inline bool prepareVoices() {
+    if(synthetic::tryInit() && espeak_SetVoiceByName("de")==EE_OK &&
+       espeak_SetVoiceByName("en")==EE_OK) return true;
+    std::fputs("Virtual Vox: check eSpeak NG runtime data and both German and English voices.\n",stderr);
+    return false;
+}
 struct Script {
     const char *language,*question,*preview,*answer;
 };

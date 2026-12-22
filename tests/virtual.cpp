@@ -612,7 +612,7 @@ static void projectedAnswers() {
 }
 
 int main(int argc,char** argv) {
-    synthetic::init();
+    if(!prepareVoices()) return 1;
     if(argc==2 && std::string_view(argv[1])=="--t1") {
         bool ok=callbacks();
         espeak_Terminate();

@@ -231,7 +231,7 @@ int main() {
     assert(renderer);
     auto texture=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGB565,SDL_TEXTUREACCESS_STREAMING,240,240);
     assert(texture);
-    synthetic::init();
+    if(!prepareVoices()) { SDL_Quit(); return 1; }
     Panel panel{renderer,texture};
     navigation(panel);
     {

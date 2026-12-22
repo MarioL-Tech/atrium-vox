@@ -16,7 +16,10 @@ Do not pass the full checkout to Nix.
 The build checks for a compiler, pkg-config and the development modules
 before compiling. If a module is reported missing, check the development
 environment and its pkg-config search path. The eSpeak NG runtime also
-needs its German and English voice data. No model download is needed.
+needs its German and English voice data. All three Virtual Vox programs
+check both voices at startup. If that check fails, verify that the
+runtime and its language data come from the same environment. No model
+download is needed.
 Use `./build/virtual-vox --help` for controls without opening a window.
 If the SDL display is unavailable, run the demo in a graphical desktop
 session. For a terminal-only controller check, use `./build/virtual-test`.

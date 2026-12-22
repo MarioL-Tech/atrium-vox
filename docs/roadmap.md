@@ -55,8 +55,9 @@ is selected by a test result.
 - [x] Reproduced silent exit with no SDL display. Added a display-free
   help command and checked compiler, pkg-config and module refusals.
   The idle reply area explains Start instead of looking busy.
-- [ ] Missing German or English eSpeak voice data triggered an assertion
-  in an injected host test. Refuse clearly instead, before starting.
+- [x] Injected eSpeak initialization and German/English voice selection
+  failures now give a clear refusal instead of an assertion in the
+  controller, display test and desktop. Both V1 streams stayed identical.
 - [ ] Check intermittent missed Recovery inputs under host load. Keep
   the presentation watchdog and activation rules intact.
 - [ ] Check keyboard focus visibility on bright selected controls and

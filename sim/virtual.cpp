@@ -79,7 +79,7 @@ int main(int argc,char** argv) {
         return surface.width!=current.width || surface.height!=current.height ||
                surface.display!=current.display || surface.faceVisible!=current.faceVisible;
     };
-    synthetic::init();
+    if(!prepareVoices()) { SDL_Quit(); return 1; }
     Panel panel{renderer,texture};
     FixturePeer peer;
     peer.prepare(german);

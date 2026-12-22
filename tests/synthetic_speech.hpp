@@ -47,9 +47,9 @@ static Clip synth(const char* voice,int speed,const char* text) {
     return generate<16000>(voice,speed,text);
 }
 
-static void init() {
+static bool tryInit() {
     rate=espeak_Initialize(AUDIO_OUTPUT_SYNCHRONOUS,20,nullptr,espeakINITIALIZE_DONT_EXIT);
-    assert(rate>=16000);
+    if(rate<16000) return false;
     espeak_ng_SetRandSeed(123);
     espeak_SetSynthCallback([](short* pcm,int n,espeak_EVENT* events)->int {
         if(pcm && n>0) {
@@ -58,5 +58,7 @@ static void init() {
         }
         return 0;
     });
+    return true;
 }
+[[maybe_unused]] static void init() { assert(tryInit()); }
 }
