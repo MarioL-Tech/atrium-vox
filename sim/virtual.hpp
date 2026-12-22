@@ -100,7 +100,7 @@ private:
     uint32_t endpoint=0,sequence=0,position=0;
     GrantWindow playbackWindow{0};
     unsigned serial=0;
-    bool muted=false,previewed=false;
+    bool muted=false,previewed=false,synthesized=false;
     Halt interruption=Halt::None;
     void observe(const Json& e) { if(input.observe) input.observe(e); }
     void flush() {
@@ -108,6 +108,9 @@ private:
         headphones.reset();
         headphoneQueue.stop();
         input.clear();
+        // The generated reply belongs only to this playback grant.
+        // Keep the prepared question, not a reusable reply clip.
+        std::vector<Block>().swap(peer.answer);
     }
     bool open(uint32_t now) {
         grant=input.grant;
@@ -128,8 +131,8 @@ private:
         if(receive(start,now)!=Result::Start) return false;
         // Generate only the prepared synthetic line, never a recovered or
         // text-only answer. No reply synthesis before a playback grant.
-        if(peer.answer.empty())
-            peer.answer=synthetic::generate<24000>(peer.script.language,165,peer.script.answer);
+        synthesized=true;
+        peer.answer=synthetic::generate<24000>(peer.script.language,165,peer.script.answer);
         return true;
     }
     void play(uint32_t now) {
@@ -160,6 +163,7 @@ public:
     const Vox& view() const { return mode.view(); }
     const DesktopRoutes& audio() const { return routes; }
     const BusProbe& sink(bool remote=false) const { return remote ? phones : local; }
+    bool synthesizedReply() const { return synthesized; }
     // Per-view bus writes, not synthesis, queued frames or audible output.
     unsigned replyBlocks(bool remote=false) const {
         return text() ? sink(remote).blocks-(remote ? priorPhones : priorLocal) : 0;
@@ -194,7 +198,7 @@ public:
     }
     Quiet silenceCase() const { return quiet; }
     bool stayedSilent() const {
-        return ignored && !text() && !active() && !buffered() && peer.answer.empty() &&
+        return ignored && !text() && !active() && !buffered() && !synthesized && peer.answer.empty() &&
                routes.submissions==priorSubmits && local.blocks==priorLocal && phones.blocks==priorPhones;
     }
     bool silence(Quiet which,bool de) {
@@ -226,6 +230,7 @@ public:
         if(!previous.empty()) return scenario(true,de);
         routes.text.reset();
         peer.answer.clear();
+        synthesized=false;
         interruption=Halt::None;
         return true;
     }
@@ -245,6 +250,7 @@ public:
         quiet=Quiet::Off;
         weather=false;
         ignored=false;
+        synthesized=false;
         routes.text.reset();
         interruption=Halt::None;
         peer.prepare(line);
@@ -258,7 +264,6 @@ public:
             previous=text()->reply();
             peer.script=next->line;
             peer.question=std::move(next->question);
-            peer.answer.clear();
             next.reset();
         }
         routes.text.reset();
@@ -271,7 +276,7 @@ public:
         input.grant={"fixture","vox-01","session-01",id,1,serial,true,false,false};
         sequence=position=0;
         ticket=0;
-        previewed=false;
+        previewed=synthesized=false;
         interruption=Halt::None;
         return true;
     }

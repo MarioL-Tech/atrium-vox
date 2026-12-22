@@ -109,9 +109,13 @@ is selected by a test result.
   display in an otherwise empty directory; extra arguments refused.
 - [x] Active output warnings distinguish Silence (no submission),
   stopping before submission, pending text and already-final text.
-- [ ] Check the lifetime of the generated reply source separately
-  from queue and sink counters, especially when repeating Single after
-  Stop, reconnect or switching to text only.
+- [x] Repeating Single retained 63 generated reply blocks across Stop
+  or completion and a subsequent silent text-only turn on both routes.
+  The sinks did not replay them. Release the clip on retirement and
+  record synthesis separately from actual dummy bus writes.
+- [ ] Check a runtime sample-generation failure after a successful voice
+  preflight. Avoid aborting or starting with an incomplete sample; keep
+  already-settled text independent of reply synthesis.
 - [x] On 560×364 the old launch margins left only 517×329. Prefer a
   550×350 client when it fits. Check exact fit, first Start, refusal
   one pixel short on either axis and fresh activation after resize.

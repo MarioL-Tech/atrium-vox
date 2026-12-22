@@ -69,6 +69,14 @@ even if interrupted later. **Final: No audio** means neither received
 a block. The word “Final” refers to the text, not completed playback.
 No actual sound is produced.
 
+The prepared question is reusable. The generated reply clip is not:
+the simulator releases it when playback ends or is stopped. Repeating
+Single with a spoken output requires a new grant and new synthesis.
+The controller tracks whether synthesis ran separately from whether a
+dummy sink received any blocks. A stop before the first block can leave
+**Final: No audio** even when synthesis ran. This is a buffer lifetime
+check, not a guarantee of secure memory erasure.
+
 Click **Vox once**, **Headphones once** or **Text once** for just the
 next submission. The numbered buttons below set the ongoing preference.
 The bright button shows the effective output, so a private or unavailable

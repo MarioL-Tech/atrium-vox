@@ -39,6 +39,7 @@ struct Run {
     void finish() {
         for(unsigned n=0;n<600 && (app.active() || app.waiting());++n) step();
         assert(!app.active() && !app.waiting() && !app.epoch());
+        assert(peer.answer.empty());
         assert(app.text() && app.text()->submissions()==1 && app.text()->reply()==peer.script.answer);
         assert(!app.receiveText(peer.text(app.text()->lastRequest()["request_id"],true)));
         assert(!app.view().pending() && !app.sink().peak && !app.sink(true).peak);
@@ -75,6 +76,7 @@ static void emit(bool interrupt) {
         VoiceGrant dst{"fixture","headphones-01","session-02","example-02",1,3,false,true,true};
         auto late=synthetic::playbackFrame(dst,n+1,run.peer.answer.at(n+1));
         assert(a.receive(late,run.now)==Result::Frame);
+        auto delayed=synthetic::playbackFrame(dst,n+2,run.peer.answer.at(n+2));
         auto stop=late;
         stop.erase("audio");
         stop.erase("sequence");
@@ -82,9 +84,8 @@ static void emit(bool interrupt) {
         stop["reason"]="user";
         assert(a.receive(stop,run.now)==Result::Stop);
         assert(!a.active() && !a.sink(true).peak);
-        late=synthetic::playbackFrame(dst,n+2,run.peer.answer.at(n+2));
-        assert(a.receive(late,run.now)==Result::Ignore);
-        trace.push_back(late);
+        assert(run.peer.answer.empty() && a.receive(delayed,run.now)==Result::Ignore);
+        trace.push_back(delayed);
     }
     run.finish();
     for(auto& e:trace) std::cout<<e.dump()<<'\n';
@@ -128,7 +129,7 @@ static bool readers(const Json& cases) {
         run.step();
         if(app.active() || app.epoch() || app.view().pending() || app.sink().blocks ||
            app.sink(true).blocks || turn->submissions()!=1 || app.audio().submissions!=(second ? 2u : 1u) ||
-           app.audio().producing || !run.peer.answer.empty() || trace.empty() ||
+           app.audio().producing || app.synthesizedReply() || !run.peer.answer.empty() || trace.empty() ||
            trace.back().at("type")!="capture.end" ||
            (turn->lastRequest().at("type")=="turn.submit" && turn->stops())) return false;
     }
@@ -167,7 +168,7 @@ static void brokenPreview() {
         assert(!app.receiveText(run.peer.text("other",true)) && turn->provisional().empty());
         run.finish();
         assert(!app.receiveText(next) && turn->reply()==german.answer && turn->snapshotRequests()==1);
-        assert(!app.sink().blocks && !app.sink(true).blocks && run.peer.answer.empty());
+        assert(!app.sink().blocks && !app.sink(true).blocks && !app.synthesizedReply());
         assert(trace.back().at("type")=="capture.end" && app.audio().submissions==1);
         run.begin();
         assert(app.epoch() && app.audio().submissions==1);
@@ -220,6 +221,7 @@ static void firstBlock() {
         assert(app.halt()==(cut==Stop ? Halt::Stop : cut==Mute ? Halt::Mute :
                cut==Route ? Halt::Route : cut==Disconnect ? Halt::Reconnect : Halt::Expired));
         assert(!app.active() && !app.epoch() && !app.buffered());
+        assert(app.synthesizedReply() && run.peer.answer.empty());
         assert(app.receive(late,run.now)==Result::Ignore);
         if(cut==Mute) app.mute();
         if(cut==Route && remote) app.availability();
@@ -411,7 +413,7 @@ static void guidedTurns() {
             run.finish();
             if(read || stop || path==Silent || path==PrivateLoss) assert(app.sink().blocks==before);
             else assert(app.sink().blocks>before);
-            if(read || path==Silent || (i && path==PrivateLoss)) assert(run.peer.answer.empty());
+            if(read || path==Silent || (i && path==PrivateLoss)) assert(!app.synthesizedReply());
             assert(app.text()->reply()==lines[i].answer && app.audio().submissions==i+1);
             old=app.text()->finalSnapshot();
             auto blocks=app.sink(true).blocks;
@@ -464,7 +466,7 @@ static void silentExamples() {
         assert(app.scenario(false,de) && !app.stayedSilent());
         run.preview();
         run.finish();
-        assert(app.audio().submissions==2 && !app.audio().oneShot() && run.peer.answer.empty()==once);
+        assert(app.audio().submissions==2 && !app.audio().oneShot() && app.synthesizedReply()==!once);
         assert((app.sink(remote).blocks==blocks)==once);
     }
     std::puts("PASS: scripted DE/EN ignore, capture only, no submit or playback, one-shot retained");
@@ -508,7 +510,7 @@ static void samePhrase() {
         if(recover) app.reconnect();
         run.finish();
         assert(app.finishedGuide() && app.audio().submissions==2);
-        assert(bool(app.sink().blocks)==!recover && run.peer.answer.empty()==recover);
+        assert(bool(app.sink().blocks)==!recover && app.synthesizedReply()==!recover);
         assert(app.scenario(false,de) && !app.weatherGuide() && app.priorAnswer().empty());
     }
     std::puts("PASS: identical synthetic phrase, no topic vs scripted weather, distinct grants and IDs");
@@ -535,7 +537,7 @@ static void reconnectOverride() {
         }
         run.finish();
         assert(app.audio().submissions==1 && !app.audio().oneShot());
-        assert(!app.replyBlocks() && !app.replyBlocks(true) && run.peer.answer.empty());
+        assert(!app.replyBlocks() && !app.replyBlocks(true) && !app.synthesizedReply());
         assert(app.audio().needsSelection()==(persistent==Out::Headphones));
         assert(app.audio().resolve()==(persistent==Out::Vox ? Out::Vox : Out::Text));
         run.preview();
@@ -593,16 +595,20 @@ static void replySinks() {
         if(interrupt) app.stop();
         run.finish();
         auto sent=app.sink(remote).blocks;
+        assert(app.synthesizedReply() && run.peer.answer.capacity()==0);
         assert(sent && app.replyBlocks(remote)==sent && !app.replyBlocks(!remote));
         assert(app.audio().resolve()==Out::Text);
         app.reconnect();
         assert(app.replyBlocks(remote)==sent);
         run.preview();
         run.finish();
+        assert(!app.synthesizedReply() && run.peer.answer.empty());
         assert(!app.replyBlocks() && !app.replyBlocks(true) && app.sink(remote).blocks==sent);
         assert(app.select(remote ? Out::Headphones : Out::Vox));
         run.preview();
+        assert(!app.synthesizedReply() && run.peer.answer.empty());
         run.finish();
+        assert(app.synthesizedReply() && run.peer.answer.empty());
         assert(app.replyBlocks(remote)==app.sink(remote).blocks-sent && app.replyBlocks(remote)>0);
         assert(app.clearView() && !app.replyBlocks(remote));
     }

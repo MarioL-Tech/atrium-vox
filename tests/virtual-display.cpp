@@ -111,6 +111,7 @@ static void exercise(SDL_Window* window,Panel& panel,Recovery recovery,const cha
     settled();
     assert(app.text()->snapshotRequests()==unsigned(recovery!=Recovery::None));
     assert(!app.active() && !app.epoch() && peer.answer.empty() && !app.view().pending());
+    assert(!app.synthesizedReply());
     assert(!app.sink().blocks && !app.sink(true).blocks);
 }
 
@@ -303,6 +304,7 @@ int main() {
                 else verify(renderer,results[n],n ? "" : "ZUERST. LICHT BLEIBT AUS.");
                 assert(!app.active() && !app.epoch() && !app.audio().submissions && !app.text());
                 assert(peer.answer.empty() && !app.sink().blocks && !app.sink(true).blocks);
+                assert(!app.synthesizedReply());
             }
         }
         panel.examples=false;
