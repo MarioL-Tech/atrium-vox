@@ -2,8 +2,10 @@
 #include "projected.hpp"
 #include <iostream>
 #include <limits>
-#include <fstream>
+#include <fcntl.h>
+#include <set>
 #include <sys/stat.h>
+#include <unistd.h>
 
 using namespace vox;
 using namespace vox::sim;
@@ -52,8 +54,35 @@ struct Run {
     }
 };
 
-// A test-only pipe to an independent V1 reader. No UI, text or files.
-static void emit(bool interrupt) {
+// Fixed local comparison data, never input to synthesis. Check the whole
+// fixture before sending any bytes to the optional independent reader.
+static bool matchingFixture(const Json& expected) {
+    int dir=open("tests",O_RDONLY|O_DIRECTORY|O_NOFOLLOW);
+    if(dir<0) return false;
+    int fd=openat(dir,"relay-draft1.json",O_RDONLY|O_NONBLOCK|O_NOFOLLOW);
+    close(dir);
+    if(fd<0) return false;
+    struct stat info{};
+    char bytes[4097];
+    bool regular=!fstat(fd,&info) && S_ISREG(info.st_mode) && info.st_nlink==1 &&
+                 info.st_size>0 && info.st_size<=4096;
+    auto n=regular ? read(fd,bytes,sizeof bytes) : -1;
+    close(fd);
+    if(n<=0 || n!=info.st_size || std::memchr(bytes,0,n)) return false;
+    using Event=Json::parse_event_t;
+    std::set<std::string> keys;
+    try {
+        auto actual=Json::parse(bytes,bytes+n,[&](int depth,Event event,Json& value) {
+            if(depth>2 || (event==Event::key && !keys.insert(value.get<std::string>()).second))
+                throw std::invalid_argument("fixture structure");
+            if(event==Event::object_start) keys.clear();
+            return true;
+        });
+        return actual==expected && actual.at(1).at("sequence").is_number_integer();
+    } catch(const std::exception&) { return false; }
+}
+
+static bool emit(bool interrupt) {
     Run run;
     auto& a=run.app;
     a.privacy();
@@ -67,11 +96,13 @@ static void emit(bool interrupt) {
     run.signal(true);
     assert(!a.sink().blocks);
     if(!interrupt) {
-        std::ifstream file("tests/relay-draft1.json");
-        auto expected=Json::parse(file);
-        assert(a.text()->lastRequest()==expected.at(0));
-        assert(run.peer.text("example-01",false)==expected.at(1));
-        assert(a.text()->finalSnapshot()==expected.at(3));
+        Json get={{"v","atrium.draft1"},{"type","turn.get"},{"request_id","example-01"}};
+        if(!matchingFixture(Json::array({a.text()->lastRequest(),run.peer.text("example-01",false),
+                                         get,a.text()->finalSnapshot()}))) {
+            a.stop();
+            std::fputs("Virtual Vox: run from the project root with the original tests/relay-draft1.json.\n",stderr);
+            return false;
+        }
     } else {
         auto n=trace.back().at("sequence").get<unsigned>();
         VoiceGrant dst{"fixture","headphones-01","session-02","example-02",1,3,false,true,true};
@@ -90,6 +121,7 @@ static void emit(bool interrupt) {
     }
     run.finish();
     for(auto& e:trace) std::cout<<e.dump()<<'\n';
+    return true;
 }
 
 // Trusted, decoded reader traces, never user speech or synthesis input.
@@ -858,9 +890,9 @@ int main(int argc,char** argv) try {
            (argc==3 && std::string_view(argv[2])!="stop")) return 2;
         struct stat output{};
         if(fstat(1,&output) || !S_ISFIFO(output.st_mode)) return 2;
-        emit(argc==3);
+        bool ok=emit(argc==3);
         espeak_Terminate();
-        return 0;
+        return ok ? 0 : 1;
     }
     projectedAnswers();
     guidedTurns();

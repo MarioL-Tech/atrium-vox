@@ -151,8 +151,11 @@ is selected by a test result.
 - [x] Terminal-only pixel checks default to dummy video. Missing
   video, window, software renderer and texture fail with short messages
   instead of assertion dumps. Private X11 checks remain separate.
-- [ ] Check missing or invalid local test fixtures for the optional
-  V1 pipe. No partial stream or untrusted parser output on failure.
+- [x] Missing or damaged local comparison data aborted the German V1
+  pipe. Refuse before output with a fixed diagnostic instead.
+- [ ] Decision needed: show one explicitly started, generated question
+  and its actual disposable offline Relay draft and saved text in the
+  desktop. The existing headless comparison is not an interactive turn.
 - [x] On 560×364 the old launch margins left only 517×329. Prefer a
   550×350 client when it fits. Check exact fit, first Start, refusal
   one pixel short on either axis and fresh activation after resize.

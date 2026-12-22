@@ -408,8 +408,9 @@ uses `example-01` and generations 1/2. The English interruption uses
 `example-02` and 2/3: a queued frame, Stop, then one delayed frame.
 The independent reader reports capture and played block counts only;
 durations depend on the installed synthesizer. T1 stays separate:
-the German case checks submit, delta and snapshot against the unchanged
-[fixture](../tests/relay-draft1.json). A reconnect before settlement
+the German case checks submit, delta, get and snapshot against the unchanged
+[fixture](../tests/relay-draft1.json). A missing or mismatched fixture
+stops that test before any stream bytes are written. A reconnect before settlement
 uses one same-ID get. No new transport, authentication or product
 permissions are implied.
 
