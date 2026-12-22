@@ -39,8 +39,10 @@ is selected by a test result.
 
 ## Next checks and boundaries
 
-- [ ] Exercise desktop focus loss, hidden windows, delayed presentation
-  and repeated activation around single-turn opt-in.
+- [x] Desktop activation checks: focus, X11 unmap/restore, repeated keys,
+  stalled presentation, pending clicks and early Shift release. A stalled
+  opt-in previously started after resume; it now needs a fresh action.
+  Stale mute can silence, not unmute. The output override remains scoped.
 - [ ] Measure idle rendering before changing the desktop frame budget;
   preserve motion, input latency and the simulated listening indicator.
 - [ ] Check the desktop controls at lower resolutions and under scaling,

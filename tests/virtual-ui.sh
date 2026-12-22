@@ -6,7 +6,10 @@ umask 077
 [[ -x build/virtual-vox && ! -L build ]]
 tmp=$(mktemp -d build/virtual-ui.XXXXXXXX)
 cleanup() {
-  if [[ -n ${app:-} ]]; then kill "$app" 2>/dev/null || true; fi
+  if [[ -n ${app:-} ]]; then
+    kill -CONT "$app" 2>/dev/null || true
+    kill "$app" 2>/dev/null || true
+  fi
   if [[ -n ${server:-} ]]; then kill "$server" 2>/dev/null || true; fi
   rm -f "$tmp/display" "$tmp/log"
   rmdir "$tmp"
@@ -97,5 +100,61 @@ click 113 516; check Listening; check 'Complete | Final'
 click 580 376
 click 113 516; check 'Headphones | Final'
 click 773 513; check 'Stopped | Final'
+key p 1
+# Isolated X11 only. Unmapping the window makes the SDL X11 backend
+# deliver MINIMIZED; mapping it again delivers RESTORED without a WM.
+root=$(xdotool search --maxdepth 0 --name '.*' | head -1)
+blur() { xdotool windowfocus "$root"; sleep .12; xdotool windowfocus "$w"; sleep .16; }
+hide() { xdotool windowunmap "$w"; sleep .16; xdotool windowmap "$w"; xdotool windowfocus "$w"; sleep .2; }
+stall() {
+    kill -STOP "$app"
+    if [[ $# -gt 0 ]]; then key "$@"; fi
+    sleep .25
+    kill -CONT "$app"
+    sleep .24
+}
+key Return; check Listening
+blur; check 'Stopped | Offline'
+key Return; check Listening
+hide; check 'Stopped | Offline'
+# A press queued against a stalled window cannot opt in on resume.
+stall Return
+check 'Stopped | Offline'
+key Return; check Listening
+stall
+check 'Stopped | Offline'
+xdotool mousemove --window "$w" 112 515 mousedown 1
+blur
+xdotool mouseup 1
+sleep .15; check 'Stopped | Offline'
+# Hold a start press across a stall; release alone cannot opt in.
+xdotool mousemove --window "$w" 112 515 mousedown 1; sleep .1
+stall
+xdotool mouseup 1; sleep .18; check 'Stopped | Offline'
+# Focus returns with Enter already queued, not a new opt-in.
+xdotool windowfocus "$root"; sleep .12
+kill -STOP "$app"
+xdotool windowfocus "$w" key Return; sleep .2
+kill -CONT "$app"; sleep .2; check 'Stopped | Offline'
+key Return; check Listening; stall m; check Muted
+stall m; check Muted
+key m; check Stopped
+key Return; check Listening; stall x; check Stopped
+key Return Return Return; check Listening; check 'Processing | Draft'
+hide; check 'Stopped | Final'
+key Return; check 'Speaking | Final'; blur; check 'Stopped | Final'
+xdotool keydown Return
+check Listening; check 'Speaking | Final'; check 'Complete | Final'
+sleep .45; xdotool keyup Return; check 'Complete | Final'
+echo 'PASS: focus, minimize, stale opt-in, stalled listening and key repeat'
+# Shift on press is a ceiling on scope even if released before click.
+key 2 9 9
+hint=$(pixels 414x24+434+405)
+xdotool keydown Shift_L mousemove --window "$w" 472 378 mousedown 1
+sleep .1; xdotool keyup Shift_L; sleep .1; xdotool mouseup 1; sleep .12
+key Return; check 'Speaking | Final'; check 'Complete | Final'
+[[ $(pixels 414x24+434+405) == "$hint" ]] || { echo 'persistent hold was lost'; exit 1; }
+key Return; check Listening; check 'Complete | Final'
+key 1
 key Escape; wait "$app"; unset app
 echo 'PASS: private display, synthetic eyes, draft/final pixels, Stop, recovery, loss and mute'

@@ -21,6 +21,7 @@ The bright output button shows the effective destination. **Stop** and
 or text. A pink **Text held** message means that reconnecting alone will
 not restore speech. Select an available output again to clear the hold.
 Shift-click an output for one reply without clearing a persistent hold.
+Releasing Shift before the pointer cannot make the change permanent.
 The controls are desktop-only; the round display has not changed.
 
 | Keyboard alternative | Action |
@@ -46,7 +47,11 @@ grant a new speaker. Preferences last for this process only.
 The SDL panel renders the same 240-pixel face and Vox state as the
 simulator. Only after presenting a listening frame does the host confirm
 the current epoch and feed the synthetic 16 kHz question. A stalled
-indicator, Stop, mute or focus loss fails closed. The existing activity
+indicator, Stop, mute, minimization or focus loss fails closed. After a
+stall of 120 ms or more, wait for a fresh visible frame and start a new
+turn. An old press cannot be completed on restore. Buffered mute can
+silence the demo but cannot unmute it. This is a simulator threshold,
+not a hardware timing guarantee. The existing activity
 gate and endpoint feed V1 capture into an in-memory fixture. A scripted
 peer supplies the known transcript, not a local intent classifier. The
 HF1 fixture admits one T1 submission; draft text is replaced by a final

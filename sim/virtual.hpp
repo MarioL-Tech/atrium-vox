@@ -53,6 +53,9 @@ struct DesktopRoutes final : AudioRoutes {
 };
 
 class VirtualVox {
+public:
+    static constexpr uint32_t presentationMs=120;
+private:
     using Result=VoiceDraft::Result;
     using Phase=RelayTurn::Phase;
     FixturePeer& peer;
@@ -60,7 +63,7 @@ class VirtualVox {
     DesktopRoutes routes;
     BusProbe local,phones;
     Output headphoneQueue{phones};
-    demo::Conversation mode{routes,local,input,demo::Timing::HF1,120};
+    demo::Conversation mode{routes,local,input,demo::Timing::HF1,presentationMs};
     std::optional<ConversationPlayback> speaker;
     std::optional<VoiceDraft> headphones;
     VoiceGrant grant;

@@ -18,8 +18,22 @@ int main() {
     FixturePeer peer;
     peer.prepare(german);
     VirtualVox app(peer);
-    bool running=true,de=true,focused=true;
+    bool running=true,de=true,focused=false;
+    auto foreground=[&] {
+        auto flags=SDL_GetWindowFlags(window);
+        return SDL_GetKeyboardFocus()==window && (flags&SDL_WINDOW_SHOWN) &&
+               !(flags&(SDL_WINDOW_MINIMIZED|SDL_WINDOW_HIDDEN));
+    };
+    focused=foreground();
+    std::optional<uint32_t> presented;
+    auto fresh=[&] {
+        return presented && SDL_GetTicks()-*presented<VirtualVox::presentationMs;
+    };
     auto action=[&](Panel::Control control,bool once) {
+        // Buffered input may still make things quieter, never unmute,
+        // clear a held route, or grant a fresh listening epoch.
+        if((!fresh() || !foreground()) && control!=Panel::Stop &&
+           !(control==Panel::Mute && app.view().state()!=State::Muted)) return;
         switch(control) {
         case Panel::Start: app.begin(SDL_GetTicks()); break;
         case Panel::DE: case Panel::EN:
@@ -38,33 +52,46 @@ int main() {
         }
     };
     auto pressed=Panel::None;
+    bool pressOnce=false,shift=false;
+    auto suspend=[&] {
+        presented.reset();
+        pressed=panel.hover=Panel::None;
+        shift=false;
+        if(app.active()) app.stop();
+    };
     uint32_t last=SDL_GetTicks();
     while(running) {
+        if(presented && !fresh()) suspend();
         SDL_Event e;
         while(SDL_PollEvent(&e)) {
             if(e.type==SDL_QUIT) running=false;
             if(e.type==SDL_WINDOWEVENT) {
-                if(e.window.event==SDL_WINDOWEVENT_FOCUS_LOST || e.window.event==SDL_WINDOWEVENT_MINIMIZED) {
+                if(e.window.event==SDL_WINDOWEVENT_FOCUS_LOST || e.window.event==SDL_WINDOWEVENT_MINIMIZED ||
+                   e.window.event==SDL_WINDOWEVENT_HIDDEN) {
                     focused=false;
-                    pressed=panel.hover=Panel::None;
-                    if(app.active()) app.stop();
+                    suspend();
                 } else if(e.window.event==SDL_WINDOWEVENT_FOCUS_GAINED) focused=true;
                 else if(e.window.event==SDL_WINDOWEVENT_LEAVE) pressed=panel.hover=Panel::None;
             }
             if(!focused) continue;
+            // Read modifiers in event order, even if a key release is
+            // already queued by the time we handle a pointer press.
+            if(e.type==SDL_KEYDOWN || e.type==SDL_KEYUP) shift=e.key.keysym.mod&KMOD_SHIFT;
             if(e.type==SDL_MOUSEMOTION) panel.hover=Panel::hit(e.motion.x,e.motion.y);
             if((e.type==SDL_MOUSEBUTTONDOWN || e.type==SDL_MOUSEBUTTONUP) &&
                e.button.button==SDL_BUTTON_LEFT) {
                 auto control=Panel::hit(e.button.x,e.button.y);
                 if(e.type==SDL_MOUSEBUTTONDOWN) {
-                    bool ready=!app.active() && !app.waiting();
+                    bool ready=fresh() && !app.active() && !app.waiting();
                     if(control==Panel::Start && (!ready || app.view().state()==State::Muted))
                         control=Panel::None;
                     if((control==Panel::DE || control==Panel::EN) && !ready) control=Panel::None;
+                    if(!fresh() && control!=Panel::Stop &&
+                       !(control==Panel::Mute && app.view().state()!=State::Muted)) control=Panel::None;
                     pressed=control;
-                }
-                else {
-                    if(control==pressed) action(control,SDL_GetModState()&KMOD_SHIFT);
+                    pressOnce=shift || (SDL_GetModState()&KMOD_SHIFT);
+                } else {
+                    if(control==pressed) action(control,pressOnce || shift || (SDL_GetModState()&KMOD_SHIFT));
                     pressed=Panel::None;
                 }
             }
@@ -90,8 +117,15 @@ int main() {
         auto epoch=app.epoch();
         if(!panel.draw(window,app,peer,SDL_GetTicks())) { app.stop(); return 1; }
         SDL_RenderPresent(renderer);
+        SDL_PumpEvents();
         auto now=SDL_GetTicks();
-        if(epoch && !app.visible(epoch,now)) app.stop();
+        // Never credit a late presentation to the preceding activation.
+        // Drain buffered presses against an invalid frame first.
+        if(!focused || !foreground() || (presented && !fresh())) suspend();
+        else {
+            presented=now;
+            if(epoch && !app.visible(epoch,now)) suspend();
+        }
         if(now-last>=20) {
             app.tick(now);
             last=now;
