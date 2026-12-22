@@ -64,6 +64,7 @@ struct DesktopRoutes final : AudioRoutes {
 class VirtualVox {
 public:
     enum class Quiet { Off, Unrelated, Thanks, Ambiguous };
+    enum class Halt { None, Stop, Focus, Display, Queue, Expired, Route, Reconnect, Mute };
     static constexpr uint32_t presentationMs=120;
 private:
     using Result=VoiceDraft::Result;
@@ -90,7 +91,8 @@ private:
     uint32_t endpoint=0,sequence=0,position=0;
     GrantWindow playbackWindow{0};
     unsigned serial=0;
-    bool muted=false,previewed=false,interrupted=false;
+    bool muted=false,previewed=false;
+    Halt interruption=Halt::None;
     void observe(const Json& e) { if(input.observe) input.observe(e); }
     void flush() {
         speaker.reset();
@@ -122,7 +124,7 @@ private:
         return true;
     }
     void play(uint32_t now) {
-        if(!playbackWindow.remaining(now)) { stop(); return; }
+        if(!playbackWindow.remaining(now)) { stop(Halt::Expired); return; }
         if(position<peer.answer.size()) {
             auto frame=synthetic::playbackFrame(grant,position,peer.answer[position]);
             if(receive(frame,now)!=Result::Frame ||
@@ -152,7 +154,8 @@ public:
     const RelayTurn* text() const { return routes.text ? &*routes.text : nullptr; }
     bool waiting() const { return text() && text()->state()!=Phase::Complete; }
     bool active() const { return mode.on(); }
-    bool stopped() const { return interrupted; }
+    Halt halt() const { return interruption; }
+    bool stopped() const { return halt()!=Halt::None; }
     bool remotePlaying() const { return bool(headphones); }
     unsigned buffered() const { return view().pending()+headphoneQueue.pending(); }
     bool guided() const { return next || !previous.empty(); }
@@ -195,7 +198,7 @@ public:
         quiet=Quiet::Off;
         ignored=false;
         routes.text.reset();
-        interrupted=false;
+        interruption=Halt::None;
         peer.prepare(line);
         return true;
     }
@@ -219,38 +222,44 @@ public:
         input.grant={"fixture","vox-01","session-01",id,1,serial,true,false,false};
         sequence=position=0;
         ticket=0;
-        previewed=interrupted=false;
+        previewed=false;
+        interruption=Halt::None;
         return true;
     }
     // Call only AFTER presenting the listening indicator for this epoch.
     uint64_t epoch() const { return mode.epoch(); }
-    bool visible(uint64_t id,uint32_t now) { return mode.visible(id,true,now); }
+    bool visible(uint64_t id,uint32_t now) {
+        bool was=active();
+        bool ok=mode.visible(id,true,now);
+        if(was && !active()) stop(Halt::Display);
+        return ok;
+    }
     bool select(Out out,bool once=false) {
         if(out!=Out::Vox && out!=Out::Headphones && out!=Out::Text) return false;
-        if(active()) stop();
+        if(active()) stop(Halt::Route);
         return mode.selectOutput(routes.phrases[unsigned(out)],once);
     }
     void privacy() {
-        if(active()) stop();
+        if(active()) stop(Halt::Route);
         mode.setPrivate(!routes.privacy);
     }
     void availability() {
         bool was=active();
         mode.toggleAvailability();
-        if(was && !active()) stop();
+        if(was && !active()) stop(Halt::Route);
     }
-    void stop() {
+    void stop(Halt reason=Halt::Stop) {
         mode.stop();
         flush();
-        interrupted=true;
+        interruption=reason;
     }
     void mute() {
-        if(!muted) stop();
+        if(!muted) stop(Halt::Mute);
         muted=!muted;
         mode.mute(muted);
     }
     void reconnect() {
-        stop();
+        stop(Halt::Reconnect);
         mode.link(false);
         mode.link(true);
         if(routes.text) routes.text->requestSnapshot();
@@ -276,7 +285,7 @@ public:
         // Reject old bindings before considering their callback clock.
         if(headphones) {
             if(!headphones->matches(e)) return Result::Ignore;
-            if(!playbackWindow.remaining(now)) { stop(); return Result::Ignore; }
+            if(!playbackWindow.remaining(now)) { stop(Halt::Expired); return Result::Ignore; }
         }
         observe(e);
         auto result=speaker ? speaker->receive(e,now) :
@@ -285,7 +294,8 @@ public:
         });
         // The local bridge may have retired its grant during receive().
         // Release that bridge too, so it cannot block a later opt-in.
-        if(!active() || result==Result::Fault || result==Result::Stop) stop();
+        if(!active() || result==Result::Fault || result==Result::Stop)
+            stop(!playbackWindow.remaining(now) ? Halt::Expired : Halt::Stop);
         return result;
     }
     // Single serialized 20 ms host step. Never catch up by replaying input.
@@ -295,8 +305,15 @@ public:
         }
         if(!active()) return;
         auto prior=mode.epoch();
+        bool queued=speaker && view().pending();
         mode.tick(now);
-        if(!active()) { stop(); return; }
+        if(!active()) {
+            // Report the stage that retired this turn. Queue age itself
+            // remains enforced by Output, not a second desktop timer.
+            stop((speaker || headphones) && !playbackWindow.remaining(now) ? Halt::Expired :
+                 queued ? Halt::Queue : Halt::Stop);
+            return;
+        }
         if(mode.epoch()) {
             if(!prior) return; // a new epoch still needs a presented frame
             Stereo16Bus data{};

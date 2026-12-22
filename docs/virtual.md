@@ -100,6 +100,12 @@ Private output moves only the headphone meter. No chat cancellation,
 transfer or replay follows Stop. Changing speaker or privacy during a turn
 interrupts it. This is a desktop simulation, not physical scanout proof.
 
+The line under the face distinguishes **Stopped** from **Focus lost**,
+**Display stalled**, **Local queue stopped**, **Grant expired** and
+output changes. A queue stop identifies the stage that stopped a queued
+local reply, not a diagnosis of a sound device. A fresh Start clears
+the notice. It never resumes the previous audio.
+
 ## Clock boundaries
 
 The grant starts **before** synchronous reply synthesis. The first

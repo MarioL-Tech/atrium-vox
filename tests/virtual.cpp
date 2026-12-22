@@ -178,6 +178,21 @@ static void brokenPreview() {
 // Synthesis can occupy a whole host step. No frame has arrived yet;
 // only delay AFTER insertion counts against the 60 ms queue lifetime.
 static void firstBlock() {
+    using Halt=VirtualVox::Halt;
+    {
+        Run run;
+        auto& app=run.app;
+        run.begin();
+        auto epoch=app.epoch();
+        assert(app.visible(epoch,run.now));
+        assert(!app.visible(epoch+1,run.now+120) && app.halt()==Halt::None);
+        run.now+=120;
+        assert(!app.visible(epoch,run.now) && app.halt()==Halt::Display && !app.active());
+        run.begin();
+        assert(app.halt()==Halt::None && app.epoch()!=epoch);
+        app.stop();
+        assert(app.halt()==Halt::Stop);
+    }
     enum Cut { Stop, Mute, Route, Disconnect, Expiry };
     for(bool remote:{false,true}) for(auto cut:{Stop,Mute,Route,Disconnect,Expiry}) {
         Run run;
@@ -202,6 +217,8 @@ static void firstBlock() {
         case Disconnect: app.reconnect(); break;
         case Expiry: run.now+=10000; app.tick(run.now); break;
         }
+        assert(app.halt()==(cut==Stop ? Halt::Stop : cut==Mute ? Halt::Mute :
+               cut==Route ? Halt::Route : cut==Disconnect ? Halt::Reconnect : Halt::Expired));
         assert(!app.active() && !app.epoch() && !app.buffered());
         assert(app.receive(late,run.now)==Result::Ignore);
         if(cut==Mute) app.mute();
@@ -228,6 +245,7 @@ static void firstBlock() {
             assert(app.sink(remote).blocks==unsigned(remote));
             app.tick(opened+delay+delay);
             assert(app.active()==(remote || delay<60));
+            assert(app.halt()==(remote || delay<60 ? Halt::None : Halt::Queue));
             assert(app.sink(remote).blocks==(remote ? 2u : unsigned(delay<60)));
         }
         app.tick(opened+10000);

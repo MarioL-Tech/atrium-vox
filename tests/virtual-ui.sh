@@ -161,6 +161,7 @@ check 'Complete | Final'
 for action in x r; do
     key Return; check 'Speaking | Final'
     key "$action"; check 'Stopped | Final'
+    if [[ $action == r ]]; then check 'Stopped | Final | RECONNECTED'; fi
     [[ $(answer) == "$final" ]]
 done
 key Return; check 'Processing | Draft'; key r; check 'Stopped | Final'
@@ -168,7 +169,7 @@ key Return; check 'Processing | Draft'; key r; check 'Stopped | Final'
 key Tab p 2 Return; check Listening; check 'Headphones | Final'
 english=$(answer)
 [[ $english != "$final" ]]
-key 9; check 'Stopped | Final'; key 9 Return; check Listening
+key 9; check 'Stopped | Final | OUTPUT CHANGED'; key 9 Return; check Listening
 check 'Processing | Draft'; check 'Complete | Final'
 [[ $(answer) == "$english" ]]
 key p 1 Return; check Listening; key m; check Muted; key Return; check Muted
@@ -210,7 +211,7 @@ stall() {
     sleep .24
 }
 key Return; check Listening
-blur; check 'Stopped | Offline'
+blur; check 'Stopped | Offline | FOCUS LOST'
 key Return; check Listening
 hide; check 'Stopped | Offline'
 # Wait beyond a hidden idle timeout. First fresh opt-in after restore
@@ -223,7 +224,7 @@ stall Return
 check 'Stopped | Offline'
 key Return; check Listening
 stall
-check 'Stopped | Offline'
+check 'Stopped | Offline | DISPLAY STALLED'
 move 112 515; xdotool mousedown 1
 blur
 xdotool mouseup 1

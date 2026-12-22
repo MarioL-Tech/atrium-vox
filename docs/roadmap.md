@@ -18,8 +18,12 @@ is selected by a test result.
 - [x] Pointer-only one-reply routing without relying on Shift.
 - [x] Show the destination that will return after a one-reply override,
   including a held or private text-only preference.
-- [ ] Make interruption feedback distinguish user Stop from a missed
-  presentation or stale local queue without changing the cutoffs.
+- [x] Interruption feedback distinguishes Stop, focus loss, a missed
+  presentation and a stopped local queue without changing the cutoffs.
+- [ ] Keyboard control navigation: show focus on enabled actions, skip
+  hidden controls and ensure navigating alone never starts a turn.
+- [ ] Check that each mode remains understandable without relying on
+  color alone, including current language, output and temporary scope.
 
 ## Verified host checkpoints
 

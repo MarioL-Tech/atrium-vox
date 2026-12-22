@@ -91,15 +91,15 @@ int main() {
         }
     };
     bool pressOnce=false,shift=false;
-    auto suspend=[&] {
+    auto suspend=[&](VirtualVox::Halt reason=VirtualVox::Halt::Focus) {
         presented.reset();
         pressed=panel.hover=Panel::None;
         shift=false;
-        if(app.active()) app.stop();
+        if(app.active()) app.stop(reason);
     };
     uint32_t last=SDL_GetTicks();
     while(running) {
-        if(presented && !fresh()) suspend();
+        if(presented && !fresh()) suspend(VirtualVox::Halt::Display);
         SDL_Event e;
         while(SDL_PollEvent(&e)) {
             if(e.type==SDL_QUIT) running=false;
@@ -183,10 +183,11 @@ int main() {
         auto now=SDL_GetTicks();
         // Never credit a late presentation to the preceding activation.
         // Drain buffered presses against an invalid frame first.
-        if(!focused || !foreground() || (presented && !fresh())) suspend();
+        if(!focused || !foreground()) suspend();
+        else if(presented && !fresh()) suspend(VirtualVox::Halt::Display);
         else {
             presented=Clock::now();
-            if(epoch && !app.visible(epoch,now)) suspend();
+            if(epoch && !app.visible(epoch,now)) suspend(VirtualVox::Halt::Display);
         }
         if(now-last>=20) {
             app.tick(now);

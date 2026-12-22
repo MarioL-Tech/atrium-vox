@@ -7,6 +7,19 @@
 namespace vox::sim {
 struct Panel {
     using Quiet=VirtualVox::Quiet;
+    static const char* haltReason(VirtualVox::Halt halt) {
+        using Halt=VirtualVox::Halt;
+        switch(halt) {
+        case Halt::Focus: return "FOCUS LOST";
+        case Halt::Display: return "DISPLAY STALLED";
+        case Halt::Queue: return "LOCAL QUEUE STOPPED";
+        case Halt::Expired: return "GRANT EXPIRED";
+        case Halt::Route: return "OUTPUT CHANGED";
+        case Halt::Reconnect: return "RECONNECTED";
+        case Halt::Mute: return "UNMUTED";
+        default: return "";
+        }
+    }
     using Out=VirtualVox::Out;
     SDL_Renderer* renderer;
     SDL_Texture* texture;
@@ -109,6 +122,8 @@ struct Panel {
         bool draft=text && !text->provisional().empty();
         std::string title=std::string("Virtual Vox | ")+status+" | "+
             (recovering ? "Recovering" : draft ? "Draft" : app.waiting() ? "Pending" : text ? "Final" : "Offline");
+        const char* detail=std::string_view(status)=="Stopped" ? haltReason(app.halt()) : "";
+        if(*detail) title+=std::string(" | ")+detail;
         if(title!=lastTitle) {
             SDL_SetWindowTitle(window,title.c_str());
             lastTitle=title;
@@ -186,7 +201,10 @@ struct Panel {
         } else label(434,410,"CHOOSE OUTPUT THEN START",dim);
         button(Link,online ? "9  SIMULATE HEADPHONE LOSS" : "9  RESTORE HEADPHONE LINK",
                false,routes.selected()==Out::Headphones);
-        label(210-int(std::strlen(status))*9,450,status,epoch ? pink : mint,3);
+        if(*detail) {
+            label(210-int(std::strlen(detail))*6,447,detail,pink);
+            label(210-6*7,467,"STOPPED",dim);
+        } else label(210-int(std::strlen(status))*9,450,status,epoch ? pink : mint,3);
         bool start=ready && !muted && !app.finishedGuide();
         button(Start,app.finishedGuide() ? "RESET VIA GUIDED" :
                app.followReady() ? "START FOLLOW UP" : "START ONE TURN",start,start);
