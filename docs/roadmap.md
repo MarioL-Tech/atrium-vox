@@ -39,6 +39,12 @@ is selected by a test result.
 
 ## Next checks and boundaries
 
+- [ ] Exercise desktop focus loss, hidden windows, delayed presentation
+  and repeated activation around single-turn opt-in.
+- [ ] Measure idle rendering before changing the desktop frame budget;
+  preserve motion, input latency and the simulated listening indicator.
+- [ ] Check the desktop controls at lower resolutions and under scaling,
+  including pointer targets and keyboard-only use.
 - [x] Tested delayed stream end and driver completion after mute, expiry,
   disconnect, stop and revocation. Ten queue/driver cases preserve late
   text and the new opt-in. A retired bridge now ignores even playback.end.

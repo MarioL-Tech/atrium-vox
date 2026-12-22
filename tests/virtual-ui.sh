@@ -73,5 +73,29 @@ check 'Processing | Draft'; check 'Complete | Final'
 [[ $(answer) == "$english" ]]
 key p 1 Return; check Listening; key m; check Muted; key Return; check Muted
 key m; check Stopped
+# The main flow must also work without memorizing shortcuts.
+click() { xdotool mousemove --window "$w" "$1" "$2" click 1; sleep .08; }
+click 733 110
+click 113 516; check Listening; check 'Speaking | Final'
+[[ $(answer) == "$final" ]]
+click 298 512; check 'Stopped | Final'
+click 418 512; check Muted
+click 113 516; check Muted
+click 418 512; check Stopped
+click 805 106
+click 580 514
+click 580 376
+click 113 516; check Listening; check 'Headphones | Final'
+[[ $(answer) == "$english" ]]
+click 622 451; check 'Stopped | Final'
+offline=$(pixels 414x24+434+405)
+click 622 451
+held=$(pixels 414x24+434+405)
+[[ $held != "$offline" ]]
+click 113 516; check Listening; check 'Complete | Final'
+[[ $(pixels 414x24+434+405) == "$held" ]]
+click 580 376
+click 113 516; check 'Headphones | Final'
+click 773 513; check 'Stopped | Final'
 key Escape; wait "$app"; unset app
 echo 'PASS: private display, synthetic eyes, draft/final pixels, Stop, recovery, loss and mute'

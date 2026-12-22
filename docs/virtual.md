@@ -15,7 +15,15 @@ idle. It does not open a sound device. All audio is synthetic, stays in
 memory and goes to dummy sinks. The two example questions and answers
 are fixed; this is neither speech recognition nor an actual assistant.
 
-| Key | Action |
+Click **DE** or **EN**, choose an output, then click **Start one turn**.
+The bright output button shows the effective destination. **Stop** and
+**Mute** are separate. **Private** allows only verified mock headphones
+or text. A pink **Text held** message means that reconnecting alone will
+not restore speech. Select an available output again to clear the hold.
+Shift-click an output for one reply without clearing a persistent hold.
+The controls are desktop-only; the round display has not changed.
+
+| Keyboard alternative | Action |
 | --- | --- |
 | Enter | Opt into **one** simulated turn. No automatic follow-up. |
 | Tab | Switch between the German and English scenarios while idle. |

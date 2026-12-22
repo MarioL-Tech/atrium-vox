@@ -73,8 +73,9 @@ bash build.sh virtual
 ./build/virtual-vox
 ```
 
-Press **Enter** to opt into one synthetic question. **Tab** switches
-German and English. Follow the eyes, draft and final reply. **X** stops
+Click **Start one turn** or press **Enter** to opt into one synthetic
+question. Click **DE** or **EN** to choose the language. Follow the eyes,
+draft and final reply. **Stop** or **X** stops
 the simulated audio without cancelling the text. No microphone, speaker,
 account, model or server is used. See [Virtual Vox](docs/virtual.md)
 for private headphone and interruption checks.

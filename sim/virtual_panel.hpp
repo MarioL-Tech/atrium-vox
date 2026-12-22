@@ -12,6 +12,19 @@ struct Panel {
     Color pixels[240][240]{};
     std::string lastTitle{};
     static constexpr unsigned mint=0x5de4d1,white=0xe6edf9,dim=0x9cadc6,pink=0xff87a2;
+    enum Control { DE, EN, Local, Phones, Text, Link, Start, Stop, Mute, Privacy, Reconnect, None };
+    static constexpr SDL_Rect buttons[]={
+        {702,91,62,34},{772,91,62,34},
+        {434,359,78,38},{520,359,170,38},{698,359,150,38},
+        {434,439,414,34},
+        {30,492,206,46},{244,492,106,46},{358,492,124,46},{490,492,176,46},{674,492,174,46}
+    };
+    static Control hit(int x,int y) {
+        SDL_Point p{x,y};
+        for(unsigned i=0;i<None;++i) if(SDL_PointInRect(&p,&buttons[i])) return Control(i);
+        return None;
+    }
+    Control hover=None;
     void span(int x,int y,int width,Color color) {
         std::fill_n(&pixels[y][x],width,color);
     }
@@ -60,6 +73,13 @@ struct Panel {
             while(!s.empty() && s.front()==' ') s.remove_prefix(1);
         }
     }
+    void button(Control id,std::string_view name,bool selected=false,bool enabled=true,unsigned accent=mint) {
+        auto b=buttons[id];
+        unsigned bg=selected ? accent : 0x20324c;
+        if(enabled && hover==id) bg=selected ? white : 0x365374;
+        box(b.x,b.y,b.w,b.h,enabled || selected ? bg : 0x141e31);
+        label(b.x+b.w/2-int(name.size())*6,b.y+b.h/2-7,name,selected ? 0x091525 : enabled ? white : 0x798aa5);
+    }
     bool draw(SDL_Window* window,VirtualVox& app,const FixturePeer& peer,uint32_t now) {
         auto epoch=app.epoch();
         auto& routes=app.audio();
@@ -79,35 +99,51 @@ struct Panel {
         }
         box(0,0,880,560,0x0a0e1f);
         label(32,28,"VIRTUAL VOX",mint,3);
-        label(434,32,"OFFLINE   SYNTHETIC   NO MIC",dim);
+        label(434,32,"SIMULATION   NO MIC OR SPEAKERS",dim);
         render(*this,app.view(),now,app.sink().peak);
         SDL_Rect face{25,74,370,370};
         if(SDL_UpdateTexture(texture,nullptr,pixels,sizeof pixels[0]) ||
            SDL_RenderCopy(renderer,texture,nullptr,&face)) return false;
         box(434,82,414,106,0x151f36);
-        label(454,104,peer.script.language==std::string_view("de") ? "INPUT   DE" : "INPUT   EN",mint);
+        bool de=peer.script.language==std::string_view("de");
+        bool ready=!app.active() && !app.waiting();
+        bool muted=state==State::Muted;
+        label(454,102,"SAMPLE LANGUAGE",mint);
+        button(DE,"DE",de,ready);
+        button(EN,"EN",!de,ready);
         label(454,144,peer.script.question);
         box(434,202,414,112,0x151f36);
         label(454,224,!text ? "ACTUARIUS   MOCK" : recovering ? "ACTUARIUS   RECOVERING" :
               draft ? "ACTUARIUS   DRAFT" : app.waiting() ? "ACTUARIUS   PENDING" :
               "ACTUARIUS   FINAL",app.waiting() ? pink : mint);
         answer(draft ? text->provisional() : !text || app.waiting() ? "..." : text->reply());
-        label(434,345,"DUMMY OUTPUT",dim);
+        label(434,331,"SIMULATED OUTPUT",dim);
+        label(652,331,routes.oneShot() ? "ONE REPLY ONLY" : "SHIFT ONE TURN",mint);
         auto target=routes.producing ? routes.current : routes.resolve();
-        label(434,375,AudioRoutes::names[unsigned(target)],white,3);
-        if(routes.privacy) label(726,378,"PRIVATE",pink);
-        if(routes.needsSelection()) label(434,412,routes.online[unsigned(routes.selected())] ?
-            "SELECT SPEAKER" : "HEADPHONES OFFLINE",pink);
-        else if(routes.oneShot()) label(434,412,"ONE REPLY",mint);
-        else {
+        button(Local,"1 VOX",target==Out::Vox);
+        button(Phones,"2 HEADPHONES",target==Out::Headphones);
+        button(Text,"3 TEXT ONLY",target==Out::Text);
+        bool online=routes.online[unsigned(Out::Headphones)];
+        if(routes.needsSelection()) label(434,410,online ?
+            "TEXT HELD   SELECT OUTPUT AGAIN" : "TEXT HELD   HEADPHONES OFFLINE",pink);
+        else if(routes.privacy && target==Out::Text)
+            label(434,410,"PRIVATE   HEADPHONES OR TEXT",pink);
+        else if(muted) label(434,410,"UNMUTE THEN START ONE TURN",pink);
+        else if(app.active() && (hover==Local || hover==Phones || hover==Text || hover==Privacy))
+            label(434,410,"CHANGING OUTPUT STOPS THIS TURN",pink);
+        else if(app.active()) {
             auto peak=app.sink(app.remotePlaying()).peak;
-            box(434,416,414,6,0x273753);
-            if(peak) box(434,416,std::min(414,peak/32+1),6,mint);
-        }
+            box(434,414,414,6,0x273753);
+            if(peak) box(434,414,std::min(414,peak/32+1),6,mint);
+        } else label(434,410,"CHOOSE OUTPUT THEN START",dim);
+        button(Link,online ? "9  SIMULATE HEADPHONE LOSS" : "9  RESTORE HEADPHONE LINK",
+               false,routes.selected()==Out::Headphones);
         label(210-int(std::strlen(status))*9,450,status,epoch ? pink : mint,3);
-        box(30,490,818,1,0x273753);
-        label(32,506,"ENTER  ONE TURN    TAB  DE OR EN    X  STOP    M  MUTE    R  RECONNECT",white);
-        label(32,534,"1 VOX   2 PHONES   3 TEXT   SHIFT ONCE   9 LOSS   P PRIVATE   ESC EXIT",dim);
+        button(Start,"START ONE TURN",ready && !muted,ready && !muted);
+        button(Stop,"X STOP",app.active(),app.active(),pink);
+        button(Mute,muted ? "M UNMUTE" : "M MUTE",muted,true,pink);
+        button(Privacy,routes.privacy ? "P PRIVATE ON" : "P PRIVATE OFF",routes.privacy);
+        button(Reconnect,"R RECONNECT");
         return true;
     }
 };
