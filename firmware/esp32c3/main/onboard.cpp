@@ -243,7 +243,7 @@ esp_err_t receive(httpd_req_t* req) {
     }
     if (remote) return reply(req,"Saved.");
     auto result=reply(req,editing ? "Saved. The device will reconnect to Wi-Fi." :
-        "Testing connection. The setup network will close. Check USB for the result.");
+        "Testing connection. Rejoin your home Wi-Fi. Check the Vox display or USB setup page for the result.");
     submitted.store(true);
     return result;
 }
@@ -251,8 +251,7 @@ esp_err_t receive(httpd_req_t* req) {
 bool portal(Pairing& pairing) {
     editing=pairing.request==Request::Studio;
     wifi_config_t cfg{};
-    constexpr char ssid[]="Atrium-Vox-Setup";
-    std::memcpy(cfg.ap.ssid,ssid,sizeof ssid);
+    std::memcpy(cfg.ap.ssid,setupSsid,sizeof setupSsid);
     std::memcpy(cfg.ap.password,pairing.key,32);
     pairing.clear();
     cfg.ap.max_connection=1;
@@ -365,11 +364,11 @@ extern "C" void app_main() {
 #endif
             if (pairing.request==Request::PairBrowser) {
 #ifdef VOX_LAN
-                char pin[65]{};
-                if (localServer.invite(pairing.key,pin)) {
+                char pin[65]{},ip[16]{};
+                if (localServer.invite(pairing.key,pin,ip)) {
                     char line[116];
                     // The suffix correlates the reply, never echo the one-time code.
-                    std::snprintf(line,sizeof line,"VOX:PAIR:%s:%s\n",pairing.key+10,pin);
+                    std::snprintf(line,sizeof line,"VOX:PAIR:%.22s:%.64s:%.15s\n",pairing.key+10,pin,ip);
                     status(line);
                 } else status("VOX:OFFLINE\n");
 #else
@@ -390,7 +389,7 @@ extern "C" void app_main() {
                 else {
                     char pin[65]{};
                     attempted=true;
-                    if (localServer.provision(store,pairing.key,pin) &&
+                    if (localServer.provision(store,pairing.key,pin,sta) &&
                         localServer.start(sta,form,receive)) {
                         char line[96];
                         std::snprintf(line,sizeof line,"VOX:SECURE:%s\n",pin);

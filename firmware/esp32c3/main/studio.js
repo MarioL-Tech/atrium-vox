@@ -5,7 +5,49 @@ const lan=location.protocol==="https:";
 let pollTimer, paired=false, updating=false;
 const headers=()=>lan ? {"X-Vox-Client":"Studio"} : {};
 const credentials=()=>paired ? "same-origin" : "omit";
+let invitationTimer, generation=0;
+function conceal(){
+  ++generation;
+  clearInterval(invitationTimer);
+  $("pass").hidden=true;
+  $("invite").hidden=false;
+  $("invite").disabled=false;
+  for(const id of ["proof","address","cert","inviteStatus"]) $(id).textContent="";
+}
+async function inviteBrowser(){
+  if(updating || form.hidden || !paired || !confirm("Give another browser full Studio access?")) return;
+  conceal();
+  const request=generation, end=Date.now()+120000;
+  $("invite").disabled=true;
+  try {
+    const response=await session("invite");
+    if(response.status===401) return lock();
+    if(!response.ok) throw Error();
+    const data=await response.json();
+    if(request!==generation || document.hidden || form.hidden) return;
+    if(!/^[a-f0-9]{10}$/.test(data.code) || !/^[A-F0-9]{64}$/.test(data.pin) ||
+       !/^[0-9.]{7,15}$/.test(data.ip)) throw Error();
+    $("address").textContent="https://"+data.ip+"/";
+    $("cert").textContent=data.pin.match(/../g).join(":");
+    $("proof").textContent=data.code.toUpperCase();
+    $("pass").hidden=false;
+    $("invite").hidden=true;
+    const tick=()=>{
+      const left=Math.ceil((end-Date.now())/1000);
+      if(left<=0) return conceal();
+      $("inviteStatus").textContent="Valid once · up to "+left+" seconds";
+    };
+    invitationTimer=setInterval(tick,1000);
+    tick();
+  } catch {
+    if(request!==generation) return;
+    conceal();
+    $("inviteStatus").textContent="Could not create a code. Check Wi-Fi and try again.";
+  }
+}
 function clearView(){
+  conceal();
+  $("sharing").hidden=true;
   clearTimeout(pollTimer);
   $("code").value="";
   form.hidden=$("firmware").hidden=$("diagnostics").hidden=$("lock").hidden=true;
@@ -15,7 +57,7 @@ function lock(){
   location.replace("/");
 }
 async function session(value){
-  return fetch("/session",{method:"POST",headers:{"X-Vox-Pair":value},
+  return fetch("/session",{method:"POST",headers:{...headers(),"X-Vox-Pair":value},
     credentials:"same-origin",redirect:"error",cache:"no-store"});
 }
 async function diagnostics(){
@@ -43,6 +85,10 @@ async function diagnostics(){
   if(!form.hidden && !updating) pollTimer=setTimeout(diagnostics,5000);
 }
 if(lan) {
+  $("invite").onclick=inviteBrowser;
+  $("hide").onclick=conceal;
+  $("sharing").ontoggle=()=>{if(!$("sharing").open) conceal();};
+  document.addEventListener("visibilitychange",()=>{if(document.hidden) conceal();});
   $("network").textContent="Local Wi-Fi · HTTPS";
   $("lock").onclick=async()=>{
     if(!paired) return lock();
@@ -128,6 +174,7 @@ async function load(){
   if(lan) {
     $("login").hidden=true;
     $("lock").hidden=false;
+    $("sharing").hidden=false;
     $("result").textContent="Changes apply after saving.";
     if(response.headers.get("X-Vox-OTA")==="1") firmware().catch(()=>{
       $("firmware").hidden=false;
@@ -180,6 +227,8 @@ async function firmware(){
        !confirm("Install release "+candidate.version+" and restart Vox?")) return;
     install.disabled=file.disabled=form.querySelector("button").disabled=true;
     updating=true;
+    conceal();
+    $("sharing").hidden=true;
     clearTimeout(pollTimer);
     $("connection").textContent="Updates paused during installation";
     const xhr=new XMLHttpRequest();
@@ -245,7 +294,9 @@ async function pair(direct){
     $("usb").disabled=$("redeem").disabled=false;
   }
 }
-if(lan && location.origin==="https://vox.local") {
+// URL.hostname is browser-normalized. Firmware checks the exact station IP.
+const privateIp=/^(?:10\.\d+|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d+\.\d+$/.test(location.hostname);
+if(lan && !location.port && (location.hostname==="vox.local" || privateIp)) {
   $("usb").hidden=!navigator.serial;
   $("usb").onclick=()=>pair(true);
   $("redeem").onclick=()=>pair(false);

@@ -37,6 +37,9 @@ struct Greetings : vox::Meter {
         Meter::silence();
         if (output) SDL_ClearQueuedAudio(output);
     }
+    bool drained() const override {
+        return !output || SDL_GetQueuedAudioSize(output)==0;
+    }
     void greet(const vox::Vox& device, bool morning) {
         if (!output || device.silentReaction() || !device.screenOn()) return;
         const auto& c = device.local;

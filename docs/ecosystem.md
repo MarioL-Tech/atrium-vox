@@ -1,0 +1,92 @@
+# Atrium voice integration
+
+Architecture decision, not a deployed service or a wire protocol. Use Relay
+as the conversation authority for Vox, phone and desktop. Share server-side
+speech recognition (STT) and speech synthesis (TTS) across clients. Keep the
+physical safety controls on the device. Do not fork chat history per speaker.
+
+| Component | Responsibility |
+| --- | --- |
+| Vox | Physical mute, owner-enabled conversation mode, visible listening, bounded audio buffers, local stop, expressions and offline routines |
+| Relay | Authenticated devices, chat and turn identity, bot selection, grants, revocation and explicit output routing |
+| Shared voice service | Transient audio to final text; approved reply text to interruptible audio. German (informal) and English. No tool or approval authority |
+| Phone and desktop | Chat, owner controls and optionally authorized microphone or playback endpoints |
+| TV | Optional explicitly selected output, never a default listener or approval surface |
+| Vox Studio | Local device configuration, pairing and signed updates. Studio access is not a Relay login |
+
+## One turn across devices
+
+1. Bind an authorized input device to a Relay conversation. Actuarius is
+   the default; selecting a specialist affects one turn only. Start capture
+   only with physical unmute and a confirmed visible listening indicator.
+   The [conversation prototype](conversation.md) models one owner opt-in
+   for multiple turns without a name or wake phrase. This requires separate
+   session authorization before live use; the current wire draft is unchanged.
+2. Stream to the authorized speech service. Relay must first determine
+   whether Actuarius is being addressed and a response is warranted.
+   Discard uncertain or unrelated speech; otherwise submit only the final
+   transcript once. Speech output requires a separate decision for each
+   reply, not just an active conversation. No raw recording retention, audio
+   replay or transcript logging. Normal chat history policy still applies.
+   Local STT does not mean that a configured external model runs locally.
+   A low-cost model for post-transcription assessment is a Relay-side
+   candidate, not an ESP32 dependency or permission to send ambient speech
+   to a provider. The device's capture and playback vetoes remain independent.
+3. Keep the reply in that chat. A request to play through headphones changes
+   the audio destination, not the conversation. Do not infer the destination
+   from headset presence, computer activity or model-generated text.
+   Private speech requires a verified headphone sink; otherwise use text.
+4. Only approved reply content reaches TTS. Bind playback to one authorized
+   destination, session and turn. Stop locally first, discard buffered and
+   late audio, and invalidate remote playback without cancelling the chat.
+   On endpoint loss do not move the remaining speech to another speaker.
+   Reconnection starts clean. No speech or speaker match can grant approval.
+5. Without Relay, indicate unavailability locally and keep local controls
+   responsive. Never queue microphone input for later transmission.
+
+## Integration gates
+
+- Reconcile with Relay's current text contract before implementing an adapter.
+  Agree on separate input and output grants, turn deduplication, negotiated
+  audio formats, cancellation and reconnection behavior. Never reuse Studio
+  cookies, device signing keys or simulator tickets for Relay authentication.
+- Test one synthetic turn from Vox to a chat visible on desktop, with audio
+  routed to headphones. Verify the same reply appears exactly once, stopping
+  audio leaves the chat intact, and no audio returns after reconnect.
+- Benchmark CPU-only German and English STT and TTS with synthetic fixtures
+  before selecting engines. Measure end-of-speech to final text, time to
+  first audible reply, stop latency, memory and concurrent client load.
+  whisper.cpp and Piper are candidates, not required dependencies.
+- Verify physical mute, display, audio and interruption independently using
+  [hardware bring-up](bring-up.md). PTT is a synthetic test control, not a
+  button on Vox. The [offline wake experiment](wake-probe.md) rejected
+  template matching; no local listening or wake trigger is enabled.
+
+## Offline compatibility checkpoint
+
+[Run the fixture](setup.md#optional-relay-compatibility-test) to exercise
+the proposed `atrium.draft1` text boundary with the portable Vox playback
+queue. The desktop adapter models one trusted synthetic submitter. It issues
+one `turn.submit`, treats ordered `turn.delta` text as provisional, ignores
+duplicates and discards the preview on a gap or disconnect. Recovery uses
+`turn.get` with the original request ID, not another submission. A successful
+`turn.snapshot` replaces the preview without producing audio. The first
+accepted terminal snapshot wins, including cancelled, failed or interrupted.
+Running is nonterminal. In recovery the simulator requests a snapshot
+before accepting it; it does not consume detached events before that read.
+Revoking the reader clears its preview, final, pending request and playback
+ticket and permanently disables that instance. This is local suppression,
+not deletion of Relay history or guaranteed memory erasure. The owner
+must separately stop capture and flush any queued playback on grant loss.
+
+The test interrupts queued synthetic playback, rejects late frames and
+settles the chat separately. PCM, local tickets and stop notifications are
+not wire messages. The separate [offline voice draft](voice-draft1.md)
+exercises synthetic audio and permissions. No live authorization or delivery.
+
+After `bash build.sh relay`, optionally run
+`./build/relay-test /path/to/text-t1.json` with trusted synthetic test data.
+The comparison uses only decoded `readers` steps. All 11 traces and 15
+observations matched in the local T1 comparison. This does not validate
+the raw frame suites: sender, byte bounds, BOM and duplicate-key handling
+must be checked before passing decoded objects to a reader.

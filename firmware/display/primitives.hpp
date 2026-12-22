@@ -35,6 +35,7 @@ void caption(Canvas& screen, std::string_view label, int top, Color color) {
     for (char c : label) {
         const auto glyph = c >= 'A' && c <= 'Z' ? letters[c-'A'] :
                            c >= '0' && c <= ':' ? digits[c-'0'] : nullptr;
+        if (c=='.') for(int y=10;y<14;++y) screen.span(left+3,top+y,4,color);
         if (glyph) for (int x=0; x<5; ++x)
             for (int y=0; y<14; ++y)
                 if (glyph[x] & (1 << (y/2))) screen.span(left+2*x,top+y,2,color);

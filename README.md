@@ -4,6 +4,13 @@ Atrium-Vox is a round-screen companion with animated turquoise eyes, push-to-tal
 controls and local routines. **Actuarius is the default companion.** Try the
 C++17 desktop simulator without an ESP32, an account or a network connection.
 
+On NixOS see [the Linux flake](docs/nix.md) for a source-only export,
+simulator package, developer shell and offline tests. On other Linux
+distributions use [the regular build](docs/setup.md); Nix is optional.
+
+See the [Atrium integration plan](docs/ecosystem.md) for shared server-side
+speech services, cross-device chat and local privacy controls.
+
 **Hardware target: ESP32-C3 SuperMini.** The enclosure design is complete.
 The [ESP-IDF USB probe](docs/native.md) passed its synthetic self-test on a
 bare 4 MiB ESP32-C3. The interactive simulator runs on the desktop.
@@ -22,6 +29,13 @@ An optional [local HTTPS Studio prototype](docs/lan.md) targets
 Wi-Fi after the update and the tester confirmed browser access at that address.
 Release 3 adds remembered browser pairing via USB or a one-time code,
 plus live memory, Wi-Fi and uptime diagnostics. No owner key to manage.
+Release 4 adds direct HTTPS access by local IPv4 address. With release 5,
+a paired browser can use **Pair another device** to share access over Wi-Fi.
+Try the [phone-only setup and QR preview](docs/onboarding.md) with
+`bash build.sh onboarding` and `./build/onboarding`. A blank simulated
+device shows its Wi-Fi QR automatically. No button on Vox is required.
+Keyboard shortcuts simulate phone and network events. First enrollment
+and recovery on the actual board still require USB.
 The regular setup build has no LAN server.
 
 The separate [signed OTA prototype](docs/ota.md) adds an authenticated
@@ -112,6 +126,19 @@ Pressing Space perks them up. Startup draws the ring before opening the eyes.
 Expression changes use a blink transition; longer processing adds a bouncing
 particle. Studio offers three themes, three motion packs, optional birthday
 confetti, holiday snow and New Year fireworks. No wake word or AI calls.
+
+**Conversation mode** is a [buttonless offline prototype](docs/conversation.md).
+With one owner opt-in, neither the first sentence nor follow-ups require
+a wake phrase. Run `bash build.sh conversation` for synthetic German and
+English examples. No microphone or real speech service is connected.
+
+For actual CPU transcription and reply synthesis from synthetic audio,
+see the [offline speech pipeline](docs/pipeline.md). It requires a local
+multilingual whisper.cpp model, not an account or a microphone.
+
+The separate [wake feasibility test](docs/wake-probe.md) compares two
+phrases using synthetic German and English speech only. Run
+`bash build.sh wake-probe`. It never starts listening.
 
 ### Actuarius and mock handoff
 

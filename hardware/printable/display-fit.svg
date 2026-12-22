@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="210mm" height="297mm" viewBox="0 0 210 297">
+  <title>Atrium Vox · 1:1 paper display fit check</title>
+  <desc>A4. Print at actual size. Three 35.6 mm circular paper inserts for the nominal 32.4 mm display area. Not a drilling or cutting template for hardware.</desc>
+  <defs>
+    <style>
+      text { font-family: "DejaVu Sans", sans-serif; font-size: 3.5px; fill: #16263a }
+      .title { font-size: 8px; font-weight: bold }
+      .head { font-size: 4.5px; font-weight: bold }
+      .tag { font-weight: bold; fill: #00726e; letter-spacing: .45px }
+      .note { font-size: 3px }
+      .line { fill: none; stroke: #16263a; stroke-width: .2 }
+    </style>
+    <g id="disc">
+      <circle r="17.8" fill="white" stroke="#16263a" stroke-width=".15"/>
+      <path d="M-1.1 -16.6 L0 -17.5 1.1 -16.6Z" fill="#16263a"/>
+    </g>
+    <g id="face">
+      <use xlink:href="#disc"/>
+      <circle r="16.2" fill="#0a0e1f"/>
+      <g fill="#26e9e1">
+        <ellipse cx="-5.265" cy="-1" rx="2.36" ry="4.46"/>
+        <ellipse cx="5.265" cy="-1" rx="2.36" ry="4.46"/>
+      </g>
+    </g>
+  </defs>
+  <rect width="210" height="297" fill="white"/>
+  <text class="tag" x="19" y="21">ATRIUM VOX   /   PROTOTYPE 01</text>
+  <text class="title" x="18.5" y="34">Display fit check</text>
+  <text x="19" y="44">Print A4 at 100% / Actual size. Disable Fit to page. Check both rulers before cutting.</text>
+  <path class="line" d="M19 54v6m0 -3h100m0 -3v6 M185 54h6m-3 0v50m-3 0h6"/>
+  <text x="69" y="64" text-anchor="middle">100 mm</text>
+  <text transform="translate(194 79) rotate(-90)" text-anchor="middle">50 mm</text>
+  <text class="head" x="19" y="79">Paper inserts</text>
+  <text x="19" y="87">Cut on the outer line. The small triangle marks the top. Place behind the opening.</text>
+  <g transform="translate(46 118)">
+    <use xlink:href="#disc"/>
+    <g class="line">
+      <circle r="16.2"/><circle r="15.7"/><circle r="15.2"/>
+      <path d="M-16.2 0h32.4 M0 -16.2v32.4"/>
+    </g>
+  </g>
+  <g transform="translate(105 118)">
+    <use xlink:href="#face"/>
+    <circle r="15.795" fill="none" stroke="#147377" stroke-width=".27"/>
+  </g>
+  <g transform="translate(164 118)">
+    <use xlink:href="#face"/>
+    <circle r="14.565" fill="none" stroke="#147377" stroke-width=".27"/>
+  </g>
+  <g text-anchor="middle">
+    <text class="tag" x="46" y="145">A   /   CENTER</text>
+    <text class="tag" x="105" y="145">B   /   CURRENT</text>
+    <text class="tag" x="164" y="145">C   /   INSET</text>
+    <text class="note" x="46" y="152">0.5 mm radial steps</text>
+    <text class="note" x="105" y="152">0.27 mm edge margin</text>
+    <text class="note" x="164" y="152">1.50 mm edge margin</text>
+  </g>
+  <path d="M19 165H191" stroke="#a9bac5" stroke-width=".3"/>
+  <text class="head" x="19" y="178">Check the print, not just the drawing</text>
+  <text x="19" y="188">1. Measure the narrowest opening in two directions. Inspect for burrs and loose strands.</text>
+  <text x="19" y="197">2. Center A at the intended screen plane. Look straight on. Are all three circles complete?</text>
+  <text x="19" y="206">3. Try B from your normal seated position. Check both sides, then above and below.</text>
+  <text x="19" y="215">4. If the rim hides part of B, compare C before changing the bezel or display position.</text>
+  <text x="19" y="231">Opening: ______ × ______ mm</text>
+  <text x="105" y="231">Pocket: ______ × ______ mm</text>
+  <text x="19" y="243">Clipped side / viewing position: _________________________________________________</text>
+  <text class="tag" x="19" y="261">NOMINAL CAD REFERENCES   /   MILLIMETERS</text>
+  <text x="19" y="270">Active area Ø32.4    ·    Opening Ø33.4    ·    Faceplate Ø35.6    ·    Pocket Ø36.2</text>
+  <text class="note" x="19" y="278">Visual check only. Paper does not model glass thickness, PCB clearance, flex or solder joints.</text>
+</svg>

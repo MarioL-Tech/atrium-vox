@@ -109,14 +109,16 @@ identical samples in both slots.
 
 These are starting values, not a measured result. Inspect the clocks,
 slot timing, data alignment and concurrent RX/TX support before attempting
-full duplex. The desktop 24 kHz fixture is independent of this proposal.
+full duplex. The [desktop converter](voice-draft1.md) tests the mapping
+from 24 kHz mono to these logical slots, not the physical bus or DMA layout.
 Follow the [bring-up checklist](bring-up.md) for output, leakage and echo tests.
 
 ## Pin budget and remaining blockers
 
 Of 13 assumed exposed GPIOs, 10 are allocated including BL, and 3 reserved.
-There are **no unrestricted spares** in this plan. Physical push-to-talk,
-independent mute for both microphones and its state sense remain unassigned.
+There are **no unrestricted spares** in this plan. Vox has no user button.
+Do not wire BOOT as a setup or push-to-talk control. Independent mute for
+both microphones and its state sense remain unresolved.
 Keyboard simulation is not hardware mute. Keep real capture disabled until
 these requirements and the [BOM checks](../hardware/BOM.md) are resolved.
 
@@ -125,8 +127,8 @@ and peripheral routing against the exact board. Record connector position,
 GPIO, polarity, voltage, evidence and continuity result before assigning any.
 Confirm hardware mute blocks **both** microphones without phantom powering via
 clock/data lines. In a shared-clock design it must not inadvertently drive
-another device. Sense the maintained state before accepting PTT; discard
-in-progress input and require a fresh press after unmute.
+another device. Sense the maintained state before accepting capture; discard
+in-progress input and require fresh authorization after unmute.
 
-Verify the mute and PTT idle levels, debounce and held-button behavior.
+Verify the mute idle level, debounce and maintained-state behavior.
 Reset, open-wire or uncertain mute sense must fail muted.

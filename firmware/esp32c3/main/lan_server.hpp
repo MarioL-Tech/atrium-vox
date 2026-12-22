@@ -29,7 +29,7 @@ class Server {
         esp_fill_random(out,n);
         return 0;
     }
-    bool peer(httpd_req_t* req) const {
+    bool peer(httpd_req_t* req,uint32_t& board) const {
         sockaddr_storage addr{};
         socklen_t len=sizeof addr;
         esp_netif_ip_info_t info{};
@@ -46,7 +46,8 @@ class Server {
             std::memcpy(&ip,v6.s6_addr+12,sizeof ip);
         }
 #endif
-        return localPeer(ntohl(info.ip.addr),ntohl(info.netmask.addr),ntohl(ip));
+        board=ntohl(info.ip.addr);
+        return localPeer(board,ntohl(info.netmask.addr),ntohl(ip));
     }
 public:
     bool enabled() const { return id.valid(); }
@@ -76,9 +77,11 @@ public:
         return (result==ESP_OK || result==ESP_ERR_NVS_NOT_FOUND) && nvs_commit(store)==ESP_OK &&
                (removed==ESP_OK || removed==ESP_ERR_NVS_NOT_FOUND);
     }
-    bool provision(nvs_handle_t store,View token,char (&pin)[65]) {
+    bool provision(nvs_handle_t store,View token,char (&pin)[65],esp_netif_t* net) {
+        esp_netif_ip_info_t info{};
+        if (esp_netif_get_ip_info(net,&info)!=ESP_OK || !privateAddress(ntohl(info.ip.addr))) return false;
         if (!revoke(store)) return false;
-        if (issue(id,token,random,nullptr) && fingerprint(id,pin) &&
+        if (issue(id,token,random,nullptr,ntohl(info.ip.addr)) && fingerprint(id,pin) &&
             nvs_set_blob(store,"lan",&id,sizeof id)==ESP_OK && nvs_commit(store)==ESP_OK)
             return true;
         revoke(store);
@@ -86,11 +89,12 @@ public:
     }
     bool permitted(httpd_req_t* req,bool write) const {
         char authority[32]{},source[64]{};
-        if (!peer(req) || httpd_req_get_hdr_value_str(req,"Host",authority,sizeof authority)!=ESP_OK)
+        uint32_t board=0;
+        if (!peer(req,board) || httpd_req_get_hdr_value_str(req,"Host",authority,sizeof authority)!=ESP_OK)
             return false;
         auto found=httpd_req_get_hdr_value_str(req,"Origin",source,sizeof source);
         if (found!=ESP_OK && found!=ESP_ERR_NOT_FOUND) return false;
-        return requestAllowed(authority,source,write);
+        return requestAllowed(authority,source,write,board);
     }
     bool authenticated(httpd_req_t* req) const {
         char cookies[384]{},client[12]{};
@@ -101,8 +105,11 @@ public:
         wipe(cookies,sizeof cookies);
         return ok;
     }
-    bool invite(View randomCode,char (&pin)[65]) {
-        if (!running() || !fingerprint(id,pin)) return false;
+    bool invite(View randomCode,char (&pin)[65],char (&ip)[16]) {
+        esp_netif_ip_info_t info{};
+        if (!running() || !fingerprint(id,pin) ||
+            esp_netif_get_ip_info(station,&info)!=ESP_OK || !privateAddress(ntohl(info.ip.addr))) return false;
+        formatIp(ntohl(info.ip.addr),ip);
         auto now=esp_timer_get_time();
         portENTER_CRITICAL(&guard);
         invitation.arm(randomCode,now);
@@ -116,11 +123,36 @@ public:
         if (req->content_len || httpd_req_get_hdr_value_str(req,"X-Vox-Pair",input,sizeof input)!=ESP_OK)
             return ESP_FAIL;
         httpd_resp_set_hdr(req,"Cache-Control","no-store");
+        if (View(input)=="invite") {
+            if (!authenticated(req)) {
+                httpd_resp_set_status(req,"401 Unauthorized");
+                return httpd_resp_sendstr(req,"Pair this browser first.");
+            }
+            char token[33]{},pin[65]{},ip[16]{},body[144]{};
+            unsigned char bytes[16];
+            esp_fill_random(bytes,sizeof bytes);
+            randomHex(bytes,token);
+            wipe(bytes,sizeof bytes);
+            bool ready=invite(token,pin,ip);
+            if (ready) std::snprintf(body,sizeof body,
+                "{\"code\":\"%.10s\",\"ip\":\"%.15s\",\"pin\":\"%.64s\"}",token,ip,pin);
+            wipe(token,sizeof token);
+            if (!ready) return ESP_FAIL;
+            httpd_resp_set_type(req,"application/json");
+            auto sent=httpd_resp_sendstr(req,body);
+            wipe(body,sizeof body);
+            return sent;
+        }
         if (View(input)=="forget") {
             bool removed=httpd_req_get_hdr_value_str(req,"Cookie",cookies,sizeof cookies)==ESP_OK &&
                          candidate.remove(cookies);
             wipe(cookies,sizeof cookies);
             if (removed && !save(store,candidate)) return ESP_FAIL;
+            if (removed) {
+                portENTER_CRITICAL(&guard);
+                invitation.clear();
+                portEXIT_CRITICAL(&guard);
+            }
             httpd_resp_set_hdr(req,"Set-Cookie","__Host-vox=; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=0");
             return httpd_resp_sendstr(req,"Locked");
         }
@@ -136,7 +168,7 @@ public:
         unsigned char bytes[16];
         esp_fill_random(bytes,sizeof bytes);
         char token[33]{};
-        for (unsigned i=0;i<sizeof bytes;++i) std::snprintf(token+2*i,3,"%02x",unsigned(bytes[i]));
+        randomHex(bytes,token);
         wipe(bytes,sizeof bytes);
         bool ok=candidate.add(id,token) && save(store,candidate);
         if (ok) std::snprintf(cookies,sizeof cookies,
@@ -183,9 +215,12 @@ public:
 #ifdef VOX_OTA
             add("/firmware",false) && add("/firmware",true) &&
 #endif
-            add("/settings",false) && add("/settings",true) && mdns_init()==ESP_OK) {
-            announced=true;
-            if (mdns_hostname_set("vox")==ESP_OK) return true;
+            add("/settings",false) && add("/settings",true)) {
+            if (mdns_init()==ESP_OK) {
+                announced=mdns_hostname_set("vox")==ESP_OK;
+                if (!announced) mdns_free();
+            }
+            return true;
         }
         stop();
         return false;

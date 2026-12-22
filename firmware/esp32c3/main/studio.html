@@ -18,6 +18,8 @@ button:disabled{opacity:.5}footer{position:sticky;bottom:6px}footer p{margin:0 0
 #stats div{padding:10px 12px;border-radius:10px;background:#091623}
 dt{font-size:13px;color:#a6bad1}dd{font-size:18px;margin:2px 0;font-variant-numeric:tabular-nums}
 #connection{font-size:14px;color:#8ff4e3}
+#proof{display:block;font: bold 26px monospace;letter-spacing:2px;text-align:center;margin:14px 0}
+#cert{display:block;overflow-wrap:anywhere;color:#a6bad1;margin:8px 0}
 </style>
 <header><div><strong>Atrium / Device</strong><h1>Vox Studio</h1><small id="network">Temporary setup network</small></div>
 <div id="face" aria-hidden="true"><i></i><i></i></div></header>
@@ -25,13 +27,24 @@ dt{font-size:13px;color:#a6bad1}dd{font-size:18px;margin:2px 0;font-variant-nume
 <p id="loading" role="status">Reading settings…</p>
 <section id="login" hidden>
 <h2>Pair this browser</h2>
-<p>Only on a private device. Verify the HTTPS certificate against the USB fingerprint first. This browser can change settings and install signed updates.</p>
+<p>Only on a private device. Verify the HTTPS certificate against USB or a trusted paired browser first. Paired browsers can save settings, invite others and install signed updates.</p>
 <button id="usb" type="button" hidden>Pair with USB</button>
-<p>Or select <b>Pair a browser</b> on the USB setup page and enter the one-time code here. Remembered for up to 30 days.</p>
+<p>Or choose <b>Pair another device</b> in a paired browser or <b>Pair a browser</b> on the USB setup page. Enter the one-time code here. Remembered for up to 30 days.</p>
 <label>Pairing code<input id="code" maxlength="10" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
 <button id="redeem" type="button">Pair this browser</button>
 </section>
 <button id="lock" hidden type="button">Forget this browser</button>
+<details hidden id="sharing"><summary>Pair another device</summary>
+<p>Use a trusted device on the same Wi-Fi. Each paired browser has full Studio access. A new code replaces any previous one.</p>
+<button id="invite" type="button">Show one-time code</button>
+<p id="inviteStatus" role="status"></p>
+<div hidden id="pass">
+<b id="address"></b>
+<p>Check the new browser’s certificate SHA-256 against this fingerprint before entering the code. If you cannot verify it, stop.</p>
+<code id="cert"></code>
+<output id="proof"></output>
+<button id="hide" type="button">Hide code</button>
+</div></details>
 <section id="diagnostics" hidden>
 <details open><summary>Device status</summary>
 <div id="connection" role="status">Reading device…</div>

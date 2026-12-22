@@ -7,6 +7,54 @@ components, user accounts, cloud endpoint or compiled-in Wi-Fi credentials.
 USB status and access to the device-hosted Studio editor have been verified
 on hardware. Persistence of edited preferences across power loss is unverified.
 
+## Phone-only setup preview (not installed on Release 5)
+
+Run `bash build.sh onboarding` then `./build/onboarding` in the checkout.
+This optional desktop target needs C++17, pkg-config, SDL2, Mbed TLS 3.6
+and ZXing-C++ with reader and writer support (tested with 2.3 and 3.1).
+The phone, Wi-Fi join, flash storage and HTTP requests are **simulated**.
+No AP or server starts. Do not join networks or enter real credentials
+using demo codes; the addresses are examples and may belong to other
+devices on your network.
+
+There is no user button on Vox. The keys below stand in for phone,
+power and network events, not controls on the enclosure.
+
+1. On a confirmed blank device with a working display, setup starts
+   automatically. Scan the temporary WPA2 QR (fresh 128-bit password).
+   **Enter** simulates the phone joining. The isolated setup-page QR
+   replaces it. Both screens share one five-minute deadline.
+2. **Enter** simulates the phone submitting Wi-Fi settings with explicit
+   HTTPS Studio consent. **W** submits Wi-Fi only (the default without
+   consent). The optional final field `&studio=1` is a demo extension,
+   not part of the installed USB setup form. **Enter** simulates IPv4
+   success, **F** failure. Only successful trials save a profile.
+3. With consent, rejoin home Wi-Fi on the phone. The display cycles through
+   the Studio address QR (8 seconds), full SHA-256 leaf fingerprint (16)
+   and one-time code (16). The entire invitation expires after two minutes
+   or five failed attempts. Compare the fingerprint with the browser's
+   certificate viewer before entering the code. Stop if unavailable or
+   different. Never bypass a TLS warning. **Enter** on the code screen
+   simulates successful redemption; the eyes return after three seconds.
+4. **R** simulates a restart. Saved Wi-Fi skips setup, including after
+   incomplete pairing. **O** toggles router availability without opening
+   the AP. **I** simulates a paired Studio administrator requesting another
+   invitation. No voice command can create or redeem one. If all sessions
+   are lost, recovery still requires USB.
+
+Losing window focus cancels the demo flow. **Esc** exits. The host test
+decodes the rendered 240×240 screens and checks display loss, consent,
+invalid forms, expiry, failure, address changes, repeated pairing and replay.
+
+The [controller](../firmware/esp32c3/main/standalone.hpp) and
+[round-screen renderer](../firmware/display/onboarding.hpp) are portable;
+[the demo platform](../sim/setup_demo.hpp) is not an ESP driver. Hardware
+integration still needs a verified display and phone consent form, a bounded
+embedded QR encoder, radio event handling, certificate/address validation
+and shared authorization with the actual HTTPS session handler. Never
+enable the AP when the display cannot securely present the password.
+The installed USB and paired-browser paths are unchanged.
+
 ## Offline development
 
 - `bash build-c3.sh test`: host C++17, Node.js and Python; simulated USB,

@@ -4,9 +4,58 @@ cd "$(dirname "$0")"
 mkdir -p build
 compile=("${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -pedantic -O2)
 case "${1:-all}" in
-  all|test|sim|voice|studio) ;;
-  *) echo 'Usage: bash build.sh [all|test|sim|voice|studio]' >&2; exit 2 ;;
+  all|test|sim|voice|studio|relay|voice-contract|onboarding|wake-probe|conversation|pipeline) ;;
+  *) echo 'Usage: bash build.sh [all|test|sim|voice|studio|relay|voice-contract|onboarding|wake-probe|conversation|pipeline]' >&2; exit 2 ;;
 esac
+if [[ ${1:-all} == pipeline ]]; then
+  if [[ ! -f ${VOX_WHISPER_MODEL:-} ]]; then
+    echo 'Set VOX_WHISPER_MODEL to a trusted local multilingual whisper.cpp model file.' >&2
+    exit 2
+  fi
+  ulimit -c 0
+  flags=$(pkg-config --cflags --libs whisper espeak-ng samplerate nlohmann_json mbedcrypto)
+  libdir=$(pkg-config --variable=libdir whisper)
+  "${compile[@]}" -DVOX_GGML_LIBDIR="\"$libdir\"" tests/pipeline.cpp $flags -o build/pipeline
+  ./build/pipeline "$VOX_WHISPER_MODEL" "${@:2}"
+  exit
+fi
+if [[ ${1:-all} == conversation ]]; then
+  flags=$(pkg-config --cflags --libs espeak-ng samplerate)
+  "${compile[@]}" -DVOX_SYNTHETIC_SPEECH tests/conversation.cpp $flags -o build/conversation-speech
+  ./build/conversation-speech
+  exit
+fi
+if [[ ${1:-all} == wake-probe ]]; then
+  flags=$(pkg-config --cflags --libs espeak-ng samplerate)
+  "${compile[@]}" tests/wake_probe.cpp $flags -o build/wake-probe
+  ./build/wake-probe 2
+  ./build/wake-probe 6
+  exit
+fi
+if [[ ${1:-all} == onboarding ]]; then
+  qr_include=$(pkg-config --variable=includedir zxing)
+  flags=$(pkg-config --cflags --libs mbedx509 mbedcrypto)
+  qr_libs=$(pkg-config --libs zxing)
+  sdl=$(pkg-config --cflags --libs sdl2)
+  "${compile[@]}" -isystem "$qr_include" tests/onboarding.cpp $flags $qr_libs -o build/onboarding-test
+  ./build/onboarding-test
+  "${compile[@]}" -isystem "$qr_include" sim/onboarding.cpp $flags $qr_libs $sdl -o build/onboarding
+  exit
+fi
+if [[ ${1:-all} == voice-contract ]]; then
+  flags=$(pkg-config --cflags --libs nlohmann_json mbedcrypto)
+  "${compile[@]}" tests/voice_contract.cpp $flags -o build/voice-contract
+  ./build/voice-contract
+  "${compile[@]}" tests/hf1.cpp $flags -o build/hf1
+  ./build/hf1
+  exit
+fi
+if [[ ${1:-all} == relay ]]; then
+  flags=$(pkg-config --cflags nlohmann_json)
+  "${compile[@]}" tests/relay.cpp $flags -o build/relay-test
+  ./build/relay-test
+  exit
+fi
 if [[ ${1:-all} == studio ]]; then
   for script in web/*.js; do node --check "$script"; done
   node tests/studio.cjs
@@ -17,6 +66,14 @@ fi
 if [[ ${1:-all} != sim ]]; then
   "${compile[@]}" tests/check.cpp -o build/check
   ./build/check
+  "${compile[@]}" tests/playback16.cpp -o build/playback16
+  ./build/playback16
+  "${compile[@]}" tests/capture16.cpp -o build/capture16
+  ./build/capture16
+  "${compile[@]}" tests/activity16.cpp -o build/activity16
+  ./build/activity16
+  "${compile[@]}" tests/conversation.cpp -o build/conversation
+  ./build/conversation
 fi
 if [[ ${1:-all} != test ]]; then
   pkg-config --exists sdl2 || { echo 'Install SDL2 development files and pkg-config' >&2; exit 1; }

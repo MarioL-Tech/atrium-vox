@@ -14,6 +14,7 @@ struct Meter : Sink {
         ++blocks;
     }
     void silence() override { peak = 0; }
+    bool drained() const override { return true; }
 };
 
 struct Mock : Adapter {

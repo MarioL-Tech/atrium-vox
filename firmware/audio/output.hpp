@@ -11,6 +11,11 @@ struct Sink {
     virtual void play(const Block&) = 0;
     // Must silence the local driver and flush hardware buffers synchronously.
     virtual void silence() = 0;
+    // Called only on a clean end after all input blocks were consumed.
+    virtual void finish() { silence(); }
+    // True only when the local output driver has no pending playback.
+    // This is not a measurement of acoustic silence.
+    virtual bool drained() const = 0;
 };
 
 class Output {
@@ -22,8 +27,10 @@ class Output {
 public:
     explicit Output(Sink& s) : sink(s) {}
     unsigned pending() const { return count; }
-    void stop() {
-        sink.silence();
+    bool driverDrained() const { return sink.drained(); }
+    void stop(bool completed=false) {
+        if(completed && !count) sink.finish();
+        else sink.silence();
         for (auto& entry : queue) entry.samples.fill(0);
         head = count = next = 0;
     }

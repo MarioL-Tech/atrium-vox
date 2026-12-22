@@ -1,10 +1,11 @@
 #pragma once
 #include "../audio/output.hpp"
+#include "../audio/capture16.hpp"
 #include "controls.hpp"
 #include <string_view>
 
 namespace vox {
-enum class State { Idle, Listening, Processing, Speaking, Muted, Disconnected };
+enum class State { Idle, Listening, Processing, Speaking, Muted, Disconnected, Settling };
 enum class DisplayIntent { ScreenOff, Bedtime, ScreenOn, Morning };
 enum class Presence { Actuarius, Inbox, Planner };
 enum class Destination { Here, Phone, PC, TVPreview };
@@ -25,8 +26,9 @@ struct Adapter {
 class Vox {
     Adapter& adapter;
     Output audio;
+    Capture16* const input;
     bool connected = false, muted = true, held = false, capturing = false;
-    bool playing = false;
+    bool playing = false, stagedInput = false, draining = false;
     bool dark = false, displayDecided = false;
     Ticket serial = 0, active = 0;
     Animation expression;
@@ -48,7 +50,8 @@ class Vox {
     }
     int progress = -1;
 
-    void retire(bool notify = true) {
+    void retire(bool completed = false) {
+        stagedInput=false;
         const auto old = active;
         active = 0;
         sequence = 0;
@@ -58,18 +61,20 @@ class Vox {
         progress = -1;
         destination = Destination::Here;
         speaker = Presence::Actuarius;
-        playing = false;
-        audio.stop();
-        if (old && notify) adapter.stopOutput(old);
+        if(input && (playing || !audio.driverDrained())) input->speakerUsed();
+        if(!completed || !draining) audio.stop(completed && playing);
+        playing = draining = false;
+        if (old && !completed) adapter.stopOutput(old);
     }
 public:
     Companion local;
-    Vox(Adapter& a, Sink& s) : adapter(a), audio(s) {}
+    // The two-argument form keeps the keyboard-only synthetic turn fixture.
+    Vox(Adapter& a, Sink& s, Capture16* mic=nullptr) : adapter(a), audio(s), input(mic) {}
     // Owner path only. Never let a model set these values.
     bool configure(Permissions next) {
         for (auto v : {next.actuarius,next.inbox,next.planner})
             if (v<Access::Off || v>Access::Full) return false;
-        if (active || capturing) interrupt();
+        if (active || capturing || stagedInput) interrupt();
         permissions=next;
         return true;
     }
@@ -97,9 +102,9 @@ public:
     State state() const {
         if (!connected) return State::Disconnected;
         if (muted) return State::Muted;
-        if (capturing) return State::Listening;
+        if (capturing) return input && !input->press() ? State::Settling : State::Listening;
         if (playing) return State::Speaking;
-        return active ? State::Processing : State::Idle;
+        return active || stagedInput ? State::Processing : State::Idle;
     }
     unsigned pending() const { return audio.pending(); }
     Mood mood() const { return expression.mood; }
@@ -234,6 +239,7 @@ public:
     void interrupt() {
         local.daily.idle.reset();
         local.morning = fading = 0;
+        if(input) input->cancel();
         capturing = false;
         retire();
     }
@@ -245,20 +251,56 @@ public:
                 interrupt();
                 local.startup = 0;
                 perk = 300;
-                capturing = true;
+                capturing = !input || input->prepare();
             }
         } else if (capturing) {
-            capturing = false;
-            if (serial == UINT64_MAX) return;
-            active = ++serial;
-            displayDecided = false;
-            auto binding = adapter.submitSynthetic(active);
-            visualOnly = binding.silent;
-            if (!project(active,binding.bot,binding.target,0)) retire();
+            auto candidate=endCandidate();
+            if(candidate) dispatch(candidate);
         }
     }
+    // End local input without submitting to chat. A candidate is not
+    // an active turn and cannot receive controls or playback.
+    Ticket endCandidate() {
+        held=false;
+        if(!capturing) return 0;
+        if(input && !audio.driverDrained()) { interrupt(); return 0; }
+        capturing=false;
+        if(serial==UINT64_MAX) {
+            if(input) input->cancel();
+            return 0;
+        }
+        if(input && !input->release()) return 0;
+        stagedInput=true;
+        return ++serial;
+    }
+    bool dispatch(Ticket candidate,bool allowVoice=true) {
+        if(!stagedInput || candidate!=serial) return false;
+        stagedInput=false;
+        active=candidate;
+        displayDecided=false;
+        auto binding=adapter.submitSynthetic(active);
+        visualOnly=!allowVoice || binding.silent;
+        if(project(active,binding.bot,binding.target,0)) return true;
+        retire();
+        return false;
+    }
+    // Called by the local display driver after scanout and backlight wake,
+    // never by a remote event. False also covers losing the indicator.
+    bool indicator(uint64_t press,bool visible) {
+        if(!input || !capturing || !press || press!=input->press()) return false;
+        if(visible && audio.driverDrained() && input->visible(press)) return true;
+        interrupt();
+        return false;
+    }
+    bool micFrame(uint64_t press,uint32_t seq,const Stereo16Bus& block) {
+        if(!input || !capturing || !press || press!=input->press()) return false;
+        if(!audio.driverDrained()) { interrupt(); return false; }
+        bool ok=input->push(press,seq,block);
+        if(!input->press()) interrupt();
+        return ok;
+    }
     bool frame(Ticket id, uint32_t seq, const Block& block, uint32_t now) {
-        if (!id || id != active || visualOnly) return false;
+        if (!id || id != active || visualOnly || draining) return false;
         if (!audio.push(seq, block, now)) {
             retire();
             return false;
@@ -266,6 +308,14 @@ public:
         return true;
     }
     void tick(uint32_t now) {
+        if(input) {
+            bool drained=audio.driverDrained();
+            input->observeOutput(now,drained);
+            if(capturing) {
+                if(!input->permitted() || (!drained && input->press())) interrupt();
+                else if(!input->press() && !input->settling && !input->prepare()) interrupt();
+            }
+        }
         const uint32_t dt = now - lastTick;
         lastTick = now;
         local.advance(dt);
@@ -281,9 +331,19 @@ public:
         if (!audio.play(now,quietOutput(),local.volume)) retire();
         else playing = true;
     }
+    // Queue empty is not driver completion. Submit the converter tail once
+    // and keep the turn interruptible until the sink confirms drain.
+    bool drain(Ticket id) {
+        if(!id || id!=active || pending()) return false;
+        if(playing && !draining) {
+            audio.stop(true);
+            draining=true;
+        }
+        return audio.driverDrained();
+    }
     // The fixture signals completion after draining the last block.
     void finished(Ticket id) {
-        if (id && id == active) retire(false);
+        if (id && id == active) retire(true);
     }
 };
 }

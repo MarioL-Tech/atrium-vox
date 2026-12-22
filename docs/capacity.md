@@ -40,17 +40,22 @@ Run `bash build.sh test`. Example GCC 15 x86-64 results, not ESP linker sizes:
 
 | Item | Bytes | Basis |
 | --- | ---: | --- |
-| Vox object | 3,240 | Host sizeof with app and agent controls, includes the output queue |
+| Vox object | 3,256 | Host sizeof including output queue and optional capture gate pointer |
+| Capture16 gate | 48 | Includes speaker settling state; excludes receiver, driver buffers and temporary 640 B mono block |
+| Optional Activity16 | 1,976 | Host size including up to three 640 B blocks from the current listening epoch |
 | Output | 2,912 | Already in Vox; includes 3 × 960 B synthetic PCM payloads |
 | Mock + peak meter | 112 | Host fixtures only |
 | Full 240 × 240 RGB565 buffer | 115,200 | Desktop preview, 112.5 KiB |
 | One 240 × 8 RGB565 strip | 3,840 | Pixel storage only, alternative to full buffer |
 | Two strips | 7,680 | Possible ping-pong transfer, not measured DMA |
 | One 20 ms I²S direction | 2,560 | 16,000 × 0.020 × 2 slots × 4 bytes, illustrative |
+| Playback16 sink base | 2,704 | Host size including one 2,560 B staging block and 128 B filter history, excluding driver DMA |
 | Four such blocks in each direction | 20,480 | Example only, excludes descriptors and alignment |
 
 The 16 kHz wire proposal is **not** the simulator's 24 kHz mono format.
-Conversion would cost additional time and memory. The sizes above omit the
+The [host-tested converter](voice-draft1.md) uses 20,480 fixed-point
+multiply-accumulates per 20 ms block. Measure execution time with the
+display and Wi-Fi active before relying on it. The sizes above omit the
 radio, TCP/IP, TLS, RTOS stacks, libraries, DMA, capture, device drivers and
 allocator overhead. The desktop executable size does not predict flash use.
 

@@ -2,14 +2,16 @@
 
 Run from the Vox checkout. No downloaded project dependencies or Relay checkout
 are required. Use Bash, a C++17 compiler, pkg-config and SDL2 development files
-(SDL2-compatible implementation works). On NixOS with these packages available
-locally, enter `nix-shell -p gcc pkg-config SDL2`. On other Linux distributions
+(SDL2-compatible implementation works). On NixOS use the
+[pinned developer shell and clean source export](nix.md). On other Linux distributions
 use the corresponding compiler, pkg-config and SDL2 headers/libraries.
 
 ```sh
 bash build.sh test   # compiler only; assertions and build/state-*.ppm
 bash build.sh sim    # desktop SDL2 executable
 bash build.sh studio # optional offline browser model and profile checks (Node.js)
+bash build.sh relay  # offline text-turn fixture (pkg-config + nlohmann_json)
+bash build.sh voice-contract # offline voice contract (also needs mbedcrypto)
 ./build/vox
 ```
 
@@ -21,6 +23,23 @@ sdl2-compat 2.32.68. Optional GIF regeneration with ImageMagick 7 after tests:
 ```sh
 build/check --demo | magick -delay 10 ppm:- -loop 0 -layers Optimize docs/vox.gif
 ```
+
+## Optional Relay compatibility test
+
+Run `bash build.sh relay` with C++17, pkg-config and nlohmann/json (tested
+with 3.12.0). On NixOS: `nix-shell -p gcc pkg-config nlohmann_json --run
+'bash build.sh relay'`. This target does not need SDL, Relay, a microphone,
+network access or a connected device. The JSON dependency is host-only.
+
+The four messages in [the fixture](../tests/relay-draft1.json) are the
+synthetic German example supplied by the Relay agent for `atrium.draft1`.
+The fixed request ID is for repeatable tests, not live use. Compare against
+Relay's `protocol/examples.json` and `protocol/reader.mjs` when the draft
+changes. No production transport, credentials or audio messages are implied.
+
+See [the voice draft](voice-draft1.md) for the corresponding synthetic
+capture/playback test. It uses Mbed TLS 3.6 Base64 and nlohmann/json on
+the host only. Unlike the desktop greeting target, it never opens audio.
 
 ## Optional desktop greetings
 
@@ -110,10 +129,12 @@ does not check the host's connection.
   clears to black; on hardware, verify backlight control and panel wake before
   enabling this feature. Never deep-sleep the controller or arm a wake mic.
 - Relay's Vox notes and draft 1 describe a text boundary, not a service for
-  audio or mood hints. No transport, address, pairing, credentials, ASR or TTS
-  placement is selected. Local tickets are process-only and not credentials.
+  audio or mood hints. Plan for [shared server-side STT and TTS](ecosystem.md);
+  engines, transport and Relay enrollment remain open. Local tickets are
+  process-only and not credentials.
   Future integration needs separate capture/playback authority, fresh session
-  binding across restart, and approved public output. Treat revocation as link
-  loss. Never retry an utterance, replay a snapshot or cancel chat on stop.
+  binding across restart, and approved public output. Link loss stops audio
+  but may allow text recovery; reader revocation also forbids recovery.
+  Never retry an utterance, replay audio from a snapshot or cancel chat on stop.
   Submit final text once at one trusted boundary. Speech is never approval.
   Keep audio transient, and credentials, recordings and transcripts out of logs.

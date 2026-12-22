@@ -22,7 +22,8 @@ void face(Canvas& screen, State state, uint32_t ms, int peak = 0,
     const bool sparkle = mood == Mood::Excited;
     const bool happy = mood == Mood::Joyful;
     const bool idle = state==State::Idle;
-    const bool privacy = sleep || lost || listen;
+    const bool wait = state==State::Settling;
+    const bool privacy = sleep || lost || listen || wait;
     const auto local = device && !privacy ? &device->local : nullptr;
     const auto fade = local ? device->fadeLeft() : 0;
     const auto dawn = local ? local->morning : 0;
@@ -34,10 +35,10 @@ void face(Canvas& screen, State state, uint32_t ms, int peak = 0,
                       local->daily.theme==2 ? rgb(255,192,103) : aqua;
     const int bounce = caring ? int(3*std::sin(2*t)) :
         std::lround((happy || sparkle ? 6 : speak ? 4 : 2)*std::sin((speak ? 10 : 3)*t));
-    const Color accent = sleep ? rose : lost ? rgb(255,192,103) :
+    const Color accent = sleep ? rose : (lost || wait) ? rgb(255,192,103) :
                          think ? violet : listen ? aqua : blue;
     const Color gold = rgb(255,192,103);
-    Color rim = listen ? aqua : rgb(20,115,119);
+    Color rim = wait ? gold : listen ? aqua : rgb(20,115,119);
     int inner = listen ? 113+int(2*breath) : 116;
     if (style.remaining && !fade && !dawn) {
         const Color colors[] = {aqua,violet,gold,blue};
@@ -224,7 +225,7 @@ void face(Canvas& screen, State state, uint32_t ms, int peak = 0,
         if (sky==Sky::Rain) for (int i=-1;i<=1;++i)
             oval(x+i*11,52+int((ms/45+4*(i+1))%10),1,3,aqua);
     }
-    const char* label = listen ? "LISTENING" : think ? "PROCESSING" :
+    const char* label = wait ? "WAIT" : listen ? "LISTENING" : think ? "PROCESSING" :
         speak ? "SPEAKING" : sleep ? "MUTED" : lost ? "DISCONNECTED" : "IDLE";
     if (fade) label = "GOOD NIGHT";
     else if (brief) {
@@ -268,7 +269,7 @@ void render(Canvas& screen, const Vox& device, uint32_t ms, int peak, bool wavef
         device.local.daily.idle.age>=30000 && !device.local.daily.ringing &&
         !device.local.morning && !device.fadeLeft()) level=20;
     if (device.fadeLeft()) level = level*std::min<uint32_t>(1400,device.fadeLeft())/1400;
-    if (device.state()==State::Listening) level = 100;
+    if (device.state()==State::Listening || device.state()==State::Settling) level = 100;
     struct Dim {
         Canvas& target;
         unsigned level;

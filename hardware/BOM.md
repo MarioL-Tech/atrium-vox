@@ -13,7 +13,7 @@ the design, **not** populated parts, electrical nets or revisions.
 | 1 | SPK 312815 3W | Matching reference and STEP | Rated nominal impedance in Ω, rated conditions, polarity and datasheet; 3 W is not impedance |
 | 1 proposed | MAX98357A I²S breakout shown in reference photo | No identified amplifier part | Confirm actual breakout, load, gain, supply, SD mode and clocks |
 | 1 proposed | USB-C to SuperMini only | USB-C geometry is not a power specification | Verify the board's 5V header output path, source, regulator limits, protection and simultaneous peak budget |
-| TBD | PTT and maintained mic mute required for real capture | No verified wiring | Verify available controls and independent fail-muted isolation before capture; no new sensors specified |
+| TBD | Maintained microphone mute | No verified wiring | Verify independent fail-muted isolation before capture. No user button or new sensors; PTT is simulated only. |
 
 Request front/back photos or supplier documentation of the board and display,
 the speaker label or datasheet, amplifier model and planned power source.

@@ -65,7 +65,7 @@ for (const mode of buttons) byId(mode).onclick=async()=>{
           if(value==="VOX:ERROR") return show("Could not confirm LAN state. Check firmware and retry.");
           if(mode==="disable" && value==="VOX:DISABLED:"+key) return show("LAN disabled. Access revoked.");
           const secure=/^VOX:SECURE:([A-F0-9]{64})$/.exec(value);
-          const invite=/^VOX:PAIR:([a-f0-9]{22}):([A-F0-9]{64})$/.exec(value);
+          const invite=/^VOX:PAIR:([a-f0-9]{22}):([A-F0-9]{64})(?::([0-9.]{7,15}))?$/.exec(value);
           const pairing=mode==="invite" && invite && invite[1]===key.slice(10);
           if((mode==="enable" && secure) || pairing) {
             byId("fingerprint").textContent=(pairing ? invite[2] : secure[1]).match(/../g).join(":");
@@ -74,6 +74,8 @@ for (const mode of buttons) byId(mode).onclick=async()=>{
             byId("token").textContent=pairing ? key.slice(0,10) : "";
             byId("access").hidden=false;
             conceal=setTimeout(forget,120000);
+            if(pairing && invite[3]) return show("Current address: https://"+invite[3]+
+              "/ — use only with a matching certificate. Otherwise use vox.local or the desktop launcher.");
             return show(pairing ? "Enter the code on the verified Studio page." :
               "Local HTTPS enabled. Verify the fingerprint before pairing.");
           }

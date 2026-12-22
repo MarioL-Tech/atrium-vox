@@ -2,6 +2,7 @@
 #include "../sim/audio_routes.hpp"
 #include "../firmware/display/face.hpp"
 #include "../firmware/display/strips.hpp"
+#include "../firmware/display/pairing.hpp"
 #include "../firmware/communication/retry.hpp"
 #include <cassert>
 #include <cstdio>
@@ -676,6 +677,17 @@ int main(int argc, char** argv) {
     if (argc==2 && std::string_view(argv[1])=="--demo") {
         demo();
         return 0;
+    }
+    {
+        Preview pair;
+        pairingScreen(pair,"192.0.2.1","A27C981E4B",92,true);
+        assert(pair.pixels[32][107]==aqua && pair.pixels[176][54]==mint);
+        auto file=std::fopen("build/pair-demo.ppm","wb");
+        assert(file);
+        pair.write(file);
+        std::fclose(file);
+        pairingScreen(pair,"192.0.2.1","A27C981E4B",0,true);
+        for(auto& row:pair.pixels) for(auto pixel:row) assert(!pixel);
     }
     stripChecks();
     controls();

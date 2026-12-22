@@ -10,4 +10,5 @@ vox.txt
 *.key
 *.cred
 *.vox
+ggml-*.bin
 __pycache__/

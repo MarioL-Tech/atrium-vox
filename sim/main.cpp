@@ -3,6 +3,7 @@
 #include "audio_routes.hpp"
 #include "../firmware/communication/retry.hpp"
 #include "../firmware/display/face.hpp"
+#include "../firmware/display/pairing.hpp"
 #include <cstdio>
 #include <ctime>
 #include "profile.hpp"
@@ -93,17 +94,26 @@ int main(int argc, char** argv) {
     Screen screen;
     uint32_t lastDraw = 0;
     bool wasOn = true;
+    bool pairing=false;
+    uint32_t shown=0;
     while (running) {
         auto now = SDL_GetTicks();
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) running = false;
             if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
+                pairing=false;
                 device.interrupt();
                 device.talk(false);
             }
             if (e.type == SDL_KEYUP && e.key.keysym.sym == SDLK_SPACE) device.talk(false);
             if (e.type != SDL_KEYDOWN || e.key.repeat) continue;
+            if(e.key.keysym.sym==SDLK_BACKSPACE) {
+                pairing=!pairing;
+                shown=now;
+                continue;
+            }
+            pairing=false;
             local.startup = 0;
             switch (e.key.keysym.sym) {
             case SDLK_0: mock.setPrivate(device,!mock.privacy); break;
@@ -240,7 +250,10 @@ int main(int argc, char** argv) {
             device.screenOn() ? "" : "Dark (L: wake)");
         if (std::string_view(SDL_GetWindowTitle(window)) != title)
             SDL_SetWindowTitle(window,title);
-        const bool on = device.screenOn();
+        if(device.state()==vox::State::Listening || device.state()==vox::State::Settling ||
+           daily.ringing) pairing=false;
+        if(pairing && now-shown>=120000) pairing=false;
+        const bool on = pairing || device.screenOn();
         const bool economize = daily.eco && device.state()==vox::State::Idle &&
             daily.idle.age>=30000 && !daily.ringing && !local.morning && !device.fadeLeft();
         if (wasOn==on && (!on || (economize && now-lastDraw<125))) {
@@ -250,7 +263,8 @@ int main(int argc, char** argv) {
         wasOn = on;
         lastDraw = now;
         if (on) {
-            vox::render(screen,device,now,meter.peak,local.waveform);
+            if(pairing) vox::pairingScreen(screen,"192.0.2.1","A27C981E4B",120-(now-shown)/1000,true);
+            else vox::render(screen,device,now,meter.peak,local.waveform);
             SDL_UpdateTexture(texture,nullptr,screen.pixels,sizeof screen.pixels[0]);
             SDL_RenderCopy(renderer,texture,nullptr,nullptr);
         } else {

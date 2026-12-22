@@ -1,0 +1,6 @@
+[
+  {"v":"atrium.draft1","type":"turn.submit","request_id":"example-01","message":"Was ist der nächste Schritt?"},
+  {"v":"atrium.draft1","type":"turn.delta","request_id":"example-01","sequence":1,"text":"Teste "},
+  {"v":"atrium.draft1","type":"turn.get","request_id":"example-01"},
+  {"v":"atrium.draft1","type":"turn.snapshot","request_id":"example-01","state":"succeeded","reply":"Teste die Fernbedienung."}
+]

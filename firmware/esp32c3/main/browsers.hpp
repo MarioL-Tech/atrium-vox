@@ -2,7 +2,7 @@
 #include "lan.hpp"
 
 namespace vox::setup::lan {
-// A physical USB request authorizes one redemption, never an ambient
+// USB or a paired administrator authorizes one redemption, never an ambient
 // "first browser wins" window. Only keep the short-lived proof in RAM.
 struct Invitation {
     char code[10]{};
@@ -26,6 +26,17 @@ struct Invitation {
         return ok;
     }
 };
+
+// Keep the full random value on the device. Only the ten-digit proof is
+// displayed. The response is never persisted or included in a URL.
+inline void randomHex(const unsigned char (&bytes)[16],char (&token)[33]) {
+    constexpr char alphabet[]="0123456789abcdef";
+    for (unsigned i=0;i<16;++i) {
+        token[2*i]=alphabet[bytes[i]>>4];
+        token[2*i+1]=alphabet[bytes[i]&15];
+    }
+    token[32]=0;
+}
 
 inline View cookieToken(View cookies) {
     constexpr View prefix="__Host-vox=";

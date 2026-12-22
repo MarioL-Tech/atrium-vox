@@ -1,0 +1,4 @@
+[
+  {"v":"atrium.voice.draft1","type":"playback.start","installation_id":"fixture","device_id":"vox-01","pairing_generation":1,"session_id":"session-01","request_id":"example-01","stream_generation":1,"format":"pcm_s16le_24000_mono"},
+  {"v":"atrium.voice.draft1","type":"playback.stop","installation_id":"fixture","device_id":"vox-01","pairing_generation":1,"session_id":"session-01","request_id":"example-01","stream_generation":1,"reason":"user"}
+]

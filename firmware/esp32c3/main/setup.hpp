@@ -6,6 +6,7 @@
 namespace vox::setup {
 using View = std::string_view;
 constexpr size_t maxBody=480;
+inline constexpr char setupSsid[]="Atrium-Vox-Setup";
 
 inline void wipe(void* data,size_t n) {
     auto p=static_cast<volatile uint8_t*>(data);

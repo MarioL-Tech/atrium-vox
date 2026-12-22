@@ -1,5 +1,6 @@
 #pragma once
 #include "setup.hpp"
+#include <cstdio>
 extern "C" {
 #include "mbedtls/constant_time.h"
 }
@@ -17,9 +18,18 @@ inline bool localPeer(uint32_t board,uint32_t mask,uint32_t peer) {
     return mask && privateAddress(board) && privateAddress(peer) &&
            (board&mask)==(peer&mask);
 }
-inline bool requestAllowed(View authority,View source,bool write) {
-    return (authority==host || authority=="vox.local:443") &&
-           (source==origin || (!write && source.empty()));
+inline void formatIp(uint32_t ip,char (&out)[16]) {
+    std::snprintf(out,sizeof out,"%u.%u.%u.%u",unsigned(ip>>24),unsigned(ip>>16&255),
+                  unsigned(ip>>8&255),unsigned(ip&255));
+}
+inline bool requestAllowed(View authority,View source,bool write,uint32_t ip=0) {
+    if (authority.size()>4 && authority.substr(authority.size()-4)==":443")
+        authority.remove_suffix(4);
+    char current[16]{};
+    formatIp(ip,current);
+    if (authority!=host && (!privateAddress(ip) || authority!=current)) return false;
+    return (!write && source.empty()) ||
+           (source.substr(0,8)=="https://" && source.substr(8)==authority);
 }
 
 // One NVS record, independent of the Wi-Fi and Studio profile. Never served.
@@ -55,8 +65,9 @@ inline bool tokenHash(View token,unsigned char (&digest)[32]) {
 // Only called on explicit USB provisioning. The platform supplies its secure
 // random source while the Wi-Fi radio is running. Nothing is compiled in.
 using Random=int(*)(void*,unsigned char*,size_t);
-inline bool issue(Identity& id,View token,Random random,void* context) {
+inline bool issue(Identity& id,View token,Random random,void* context,uint32_t ip) {
     id.clear();
+    if (!privateAddress(ip)) return false;
     mbedtls_pk_context pk;
     mbedtls_pk_init(&pk);
     mbedtls_x509write_cert crt;
@@ -76,6 +87,12 @@ inline bool issue(Identity& id,View token,Random random,void* context) {
         san.node.type=MBEDTLS_X509_SAN_DNS_NAME;
         san.node.san.unstructured_name.p=name;
         san.node.san.unstructured_name.len=sizeof name-1;
+        unsigned char bytes[]={uint8_t(ip>>24),uint8_t(ip>>16),uint8_t(ip>>8),uint8_t(ip)};
+        mbedtls_x509_san_list address{};
+        address.node.type=MBEDTLS_X509_SAN_IP_ADDRESS;
+        address.node.san.unstructured_name.p=bytes;
+        address.node.san.unstructured_name.len=sizeof bytes;
+        san.next=&address;
         if (mbedtls_x509write_crt_set_serial_raw(&crt,serial,sizeof serial) ||
             mbedtls_x509write_crt_set_subject_name(&crt,"CN=vox.local") ||
             mbedtls_x509write_crt_set_issuer_name(&crt,"CN=vox.local") ||

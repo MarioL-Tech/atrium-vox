@@ -28,7 +28,7 @@ async function run(result,mode="pair") {
       assert.equal(request[3],{edit:"2",check:"?",pair:"1",enable:"+",disable:"-",invite:"P"}[mode]);
       if(mode==="invite"){
         chunks.length=0;
-        chunks.push("VOX:PAIR:"+request.slice(15,-1)+":"+"A".repeat(55),"A".repeat(9)+"\n");
+        chunks.push("VOX:PAIR:"+request.slice(15,-1)+":"+"A".repeat(55),"A".repeat(9)+":10.1.2.3\n");
       }
       if(mode==="enable" || mode==="disable") {
         chunks.length=0;
@@ -54,6 +54,7 @@ async function run(result,mode="pair") {
     assert.equal(elements.token.textContent.length,mode==="enable" ? 0 : 10);
     assert.equal(elements.fingerprint.textContent.length,95);
     if(mode==="invite") assert(!elements.status.textContent.includes(elements.token.textContent));
+    if(mode==="invite") assert(elements.status.textContent.includes("https://10.1.2.3/"));
     elements.hide.onclick();
     assert(elements.access.hidden && elements.token.textContent==="");
     return;

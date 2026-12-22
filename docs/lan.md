@@ -20,8 +20,9 @@ forward ports or use it on an untrusted network.
    desktop choose **Pair with USB** to transfer a fresh code automatically.
    Only grant serial access to trusted pages. A new request replaces the
    previous invitation. Codes expire after two minutes or five failed attempts.
-4. Only pair private browsers: each can save preferences and, on OTA builds,
-   install signed updates. Reopening Studio signs you in automatically. Use
+4. Only pair private browsers: each can save preferences, invite other
+   browsers and, on OTA builds, install signed updates. Reopening Studio
+   signs you in automatically. Use
    **Forget this browser** to revoke this session before clearing cookies.
    Lost a device? **Disable LAN** via USB to stop HTTPS and revoke all sessions.
    Starting Wi-Fi setup also revokes LAN access, even if setup times out.
@@ -34,6 +35,51 @@ firmware can still accept a previous key after rollback; if one was disclosed,
 replace the LAN identity via USB and verify the new certificate. Use matching
 versions of the USB setup page and firmware.
 
+## Pairing without a connected PC (release 5)
+
+After one browser is paired, use **Pair another device → Show one-time code**
+on that browser. Compare the SHA-256 fingerprint in the second browser's
+certificate viewer before entering the code. If verification isn't possible,
+stop. Both devices must be on the local network. The new browser gets full
+Studio rights, including inviting other browsers. No account or PC relay is
+required. Bookmark the verified address on the new device. The ESP32 can
+run from a USB power supply instead of a computer on the same saved Wi-Fi.
+
+The invitation replaces any outstanding code. It expires on redemption,
+after five failures or two minutes, or when a paired browser is forgotten.
+Hiding the code clears the view, not the invitation. If all paired sessions
+are lost, USB is still needed. There is no open pairing network.
+
+In the main SDL simulator **Backspace** toggles an inert pairing illustration.
+It does not represent a hardware button. The separate [buttonless demo](onboarding.md)
+models first boot and a paired administrator requesting an invitation.
+Never put an authentication code in a URL.
+
+## Linux desktop access without browser mDNS
+
+With the board connected over USB, run `python3 web/vox_studio.py --enroll`
+from the repository. Requires Python 3, Linux serial access, NSS certutil
+and an existing user Chromium NSS database. The helper requests a new USB
+invitation (invalidating previous codes), compares the exact HTTPS leaf
+with the USB fingerprint, verifies the hostname and validity, then trusts
+that leaf as an SSL peer, **not** a CA. This affects browsers sharing the
+user database, not just the Studio profile. Remove obsolete entries named
+`Vox Studio USB …` in the browser's certificate manager after replacement.
+
+Run `python3 web/vox_studio.py` subsequently. A dedicated Helium/Chromium
+profile maps vox.local to the verified address without changing system DNS.
+The profile, address and pin live under ignored `private/studio/`. Use
+`--check` to skip launching. Close the window and repeat USB enrollment
+if the IP or certificate changes. Release 3 needs working OS mDNS only
+for enrollment. The newer USB reply supplies the IP directly.
+
+Newly issued firmware certificates include both vox.local and the current
+private IPv4 address. To use a numeric HTTPS URL after upgrading, replace
+the LAN identity once, repeat USB trust enrollment and pair again. The two
+origins have separate browser cookies. A DHCP reservation is recommended:
+if the address changes, the old certificate still works with the mapped
+hostname but not the new numeric URL. Never bypass a certificate warning.
+
 ## Boundaries
 
 - No LAN listener until explicit enrollment. The device retains its TLS
@@ -42,12 +88,12 @@ versions of the USB setup page and firmware.
   still unencrypted, including the TLS private key and Wi-Fi profile.
 - mDNS is discovery, not authentication. One device named `vox.local` per
   subnet; the client must support multicast DNS. Client isolation, VPNs and
-  name conflicts can prevent discovery. No IP or insecure HTTP fallback.
+  name conflicts can prevent discovery. No insecure HTTP fallback.
 - HTTPS port 443 serves a public static login shell and script. Both reads
   and writes of settings require a paired browser and a custom request header.
   Writes also require the exact HTTPS origin. LAN routes check hostname and
   private IPv4 subnet. These checks do not replace TLS identity verification.
-- A USB invitation authorizes one HTTPS exchange. The browser receives a
+- A USB or paired-browser invitation authorizes one HTTPS exchange. The browser receives a
   random 128-bit Secure, HttpOnly, SameSite=Strict, host-only cookie. Only
   hashes are retained on the board, in four rotating slots. The fifth
   pairing replaces the first. The browser expires the cookie after 30 days;
@@ -95,3 +141,17 @@ before reconnecting at roughly 90 seconds. Cause unknown. Isolated Chromium
 at 360 and 1280 pixels exercised both pairing paths, remembered access,
 diagnostics, settings, signed-upload UI and forgetting against a simulated
 HTTPS device, not the physical board.
+
+Release 4 on the physical board: after USB identity replacement, the leaf
+matched the USB fingerprint and contained both the hostname and current
+IPv4 address. A USB-paired HTTPS client read firmware and diagnostics at
+the numeric origin and revoked its temporary session. Clean-profile Helium
+loaded the pairing page at that address with normal TLS checks and no
+resolver override. This does not test the browser's physical USB chooser.
+
+Release 5 on the physical board: one USB-paired HTTPS test client invited
+a second client over Wi-Fi. The latter read the saved settings without
+USB. Unauthenticated invitations and reuse of the redeemed code were
+rejected. Both test sessions were revoked and access denied afterwards.
+Helium loaded the new pairing page by IP. The full browser interaction
+was tested against a simulated HTTPS device, not a physical phone.

@@ -21,6 +21,17 @@ application passed image and flash verification. After Wi-Fi reconnected,
 USB pairing invitations worked and readback confirmed sequence 3 valid in
 slot A and sequence 2 valid in slot B. This was not a rollback test.
 
+Release 4 was installed from release 3 over the authenticated HTTPS endpoint
+using a USB-paired client. The board accepted the 867,152-byte signed package
+(867,024-byte application), rebooted into slot B and reported trial true,
+then false. The saved Studio settings matched before and after the update.
+The bootloader and partition table were not reflashed.
+
+Release 5: the board accepted a 870,256-byte signed upload from release 4,
+booted the 870,128-byte application in slot A and cleared trial status.
+The authenticated settings response matched before and after the reboot.
+See [wireless pairing checks](lan.md) for the new invitation flow.
+
 The editor shows the running release. Select a newer signed `.vox` file and
 confirm **Install and restart**. The progress bar shows browser upload progress,
 not validation. A staged response means the boot partition was selected, not
