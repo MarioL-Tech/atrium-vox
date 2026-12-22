@@ -3,7 +3,7 @@
 set -euo pipefail
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET app server
 usage() {
-    echo 'Usage: bash tests/virtual-ui.sh [--small] [default|guided|silence|context|once|navigation|resize|minimum]'
+    echo 'Usage: bash tests/virtual-ui.sh [--small] [default|guided|silence|context|once|navigation|resize|minimum|activation]'
 }
 screen=960x620
 scale=80
@@ -15,7 +15,7 @@ esac
 walk=${1:-default}
 (( $# <= 1 )) || { usage >&2; exit 2; }
 case $walk in
-    default|guided|silence|context|once|navigation|resize|minimum) ;;
+    default|guided|silence|context|once|navigation|resize|minimum|activation) ;;
     *) usage >&2; exit 2 ;;
 esac
 for tool in Xvfb xdotool magick; do
@@ -96,6 +96,35 @@ xdotool getwindowgeometry --shell "$w" | awk -F= -v s="$scale" -v display="$scre
         g["X"]>=0 && g["Y"]>=0 && g["X"]+11*s<=d[1] && g["Y"]+7*s<=d[2])}'
 xdotool windowfocus "$w"
 click() { move "$1" "$2"; xdotool click 1; sleep .08; }
+if [[ $walk == activation ]]; then
+    # Queue two events together, well inside the stall watchdog. The
+    # changed pixels prove the first action was actually accepted.
+    batch() {
+        local crop=$1 before
+        before=$(pixels "$crop")
+        kill -STOP "$app"
+        xdotool key --delay 1 "$2" Return
+        kill -CONT "$app"
+        sleep .22
+        [[ $(pixels "$crop") != "$before" ]]
+        check "$3"
+    }
+    batch 374x38+30+19 g Ready
+    batch 370x22+454+136 Tab Ready
+    batch 414x40+434+358 3 Ready
+    batch 176x46+490+492 p Ready
+    key m; check Muted
+    batch 124x46+358+492 m Stopped
+    key Return; check Listening; check 'Complete | Final'
+    # Pointer down in the old batch must not finish on the new frame.
+    move 115 514
+    kill -STOP "$app"; xdotool key --delay 1 s mousedown 1; kill -CONT "$app"
+    sleep .18; xdotool mouseup 1; sleep .18; check Ready
+    click 115 514; check Listening; key x; check Stopped
+    key Escape; wait "$app"; unset app
+    echo 'PASS: fresh presentation after scenario, language, route, privacy and unmute'
+    exit
+fi
 if [[ $walk == minimum ]]; then
     xdotool windowsize --sync "$w" 549 350; check 'Enlarge window'
     key Return; check 'Enlarge window'

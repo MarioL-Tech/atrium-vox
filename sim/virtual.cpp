@@ -80,8 +80,7 @@ int main() {
     };
     auto pressed=Panel::None;
     Panel::Control shown=Panel::None;
-    std::string_view shownFollowUp;
-    bool directReady=true;
+    bool startShown=false;
     auto supersede=[&](Panel::Control control) {
         shown=Panel::None;
         // A shortcut supersedes an unfinished click. Preserve a pending
@@ -92,15 +91,17 @@ int main() {
     };
     auto action=[&](Panel::Control control,bool once) {
         supersede(control);
+        // A newly selected script, output or unmute needs a presentation
+        // of its own. Never reuse Start from an earlier event in the batch.
+        bool permitStart=startShown;
+        startShown=false;
         // Buffered input may still make things quieter, never unmute,
         // clear a held route, or grant a fresh listening epoch.
         if((!fresh() || !foreground()) && control!=Panel::Stop &&
            !(control==Panel::Mute && app.view().state()!=State::Muted)) return;
         switch(control) {
         case Panel::Start:
-            // A tick can settle the first answer after drawing. Do not
-            // treat input queued against that frame as follow-up consent.
-            if(shownFollowUp==app.nextQuestion()) app.begin(SDL_GetTicks());
+            if(permitStart && Panel::enabled(control,app)) app.begin(SDL_GetTicks());
             break;
         case Panel::DE: case Panel::EN:
             if((control==Panel::DE)!=de) {
@@ -135,7 +136,7 @@ int main() {
     bool pressOnce=false,shift=false;
     auto suspend=[&](VirtualVox::Halt reason=VirtualVox::Halt::Focus) {
         presented.reset();
-        shownFollowUp={};
+        startShown=false;
         shown=panel.cursor=Panel::None;
         pressed=panel.hover=Panel::None;
         shift=false;
@@ -167,7 +168,8 @@ int main() {
                e.button.button==SDL_BUTTON_LEFT) {
                 auto control=Panel::hit(e.button.x,e.button.y);
                 if(e.type==SDL_MOUSEBUTTONDOWN) {
-                    if(!Panel::enabled(control,app)) control=Panel::None;
+                    if(!Panel::enabled(control,app) || (control==Panel::Start && !startShown))
+                        control=Panel::None;
                     shown=panel.cursor=Panel::None;
                     if(!fresh() && control!=Panel::Stop &&
                        !(control==Panel::Mute && app.view().state()!=State::Muted)) control=Panel::None;
@@ -194,11 +196,11 @@ int main() {
                     panel.cursor=Panel::None;
                     panel.navigating=!panel.navigating;
                     if(panel.navigating) panel.navigate(app,true);
-                    else directReady=false; // no queued Enter fallback to Start
+                    else startShown=false; // no queued Enter fallback to Start
                 }
                 break;
             case SDLK_RETURN:
-                if(!panel.navigating && directReady) action(Panel::Start,false);
+                if(!panel.navigating) action(Panel::Start,false);
                 else if(shown==panel.cursor && Panel::enabled(shown,app)) {
                     action(shown,shift);
                 }
@@ -284,8 +286,9 @@ int main() {
         else {
             presented=Clock::now();
             shown=panel.cursor;
-            shownFollowUp=app.nextQuestion(); // only static fixture literals
-            directReady=true;
+            // Before tick: it can settle the reply and enable a follow-up
+            // that was not actually shown on this frame.
+            startShown=Panel::enabled(Panel::Start,app);
             if(epoch && !app.visible(epoch,now)) suspend(VirtualVox::Halt::Display);
         }
         if(now-last>=20) {

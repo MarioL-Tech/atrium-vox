@@ -42,8 +42,9 @@ is selected by a test result.
   one pixel below either minimum. This is not a low-vision usability study.
 - [x] Private walkthroughs have help and missing-tool diagnostics.
   Cleanup no longer inherits process targets from the calling shell.
-- [ ] Check that an idle mode change cannot reuse a buffered Start
-  intended for a different question. Preserve immediate Stop and mute.
+- [x] Reproduced a buffered Guided + Enter starting before the new
+  question appeared. Start now needs an enabled, presented control
+  after changes to mode, language, route, privacy or mute.
 - [ ] Give the desktop a clear way to clear settled synthetic text
   without reconnecting or altering the selected output.
 
