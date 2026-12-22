@@ -1,9 +1,82 @@
-#include "../sim/local_voice.hpp"
+#include "../sim/talk_audio.hpp"
 #include <thread>
+#include <sys/stat.h>
 using namespace vox::talk;
+
+static void callback() {
+    MicBuffer gate;
+    vox::CaptureBlock block{};
+    std::array<Uint8,1024> bytes{};
+    auto publish=[&] { gate.present(Clock::now()+1s); };
+    auto send=[&] { MicBuffer::collect(&gate,bytes.data(),bytes.size()); };
+    send(); // no indicator
+    publish();
+    assert(gate.take(block)<0);
+    gate.reset();
+    publish();
+    size_t read=0,written=0;
+    // Five real callback sizes yield eight detector blocks, with no
+    // duplicated or lost bytes at the 32 ms / 20 ms boundary.
+    for(unsigned n=0;n<50;++n) {
+        for(auto& b:bytes) b=Uint8(written++%251);
+        send();
+        int state;
+        while((state=gate.take(block))==1)
+            for(auto b:block) assert(b==Uint8(read++%251));
+        assert(state==0);
+    }
+    assert(read==written && read==80*640);
+    send();
+    gate.present(Clock::now());
+    publish();
+    assert(gate.take(block)<0);
+    gate.reset();
+    publish();
+    for(int n=0;n<5;++n) send();
+    assert(gate.take(block)<0);
+    gate.reset();
+    publish();
+    MicBuffer::collect(&gate,bytes.data(),511);
+    assert(gate.take(block)<0);
+    gate.reset();
+    publish();
+    assert(gate.take(block)==0);
+    bytes.fill(42);
+    send();
+    assert(gate.take(block)==1);
+    for(auto b:block) assert(b==42);
+    std::puts("PASS: SDL callback framing, stale indicator, overrun and reset");
+}
 
 int main(int argc,char** argv) try {
     assert(argc==2);
+    // SDL disk driver's virtual input. Only fixed generated speech to
+    // an anonymous test pipe; never read or write an audio file.
+    if(std::string_view(argv[1])=="--feed" || std::string_view(argv[1])=="--follow") {
+        struct stat info{};
+        if(fstat(1,&info) || !S_ISFIFO(info.st_mode) || !synthetic::tryInit()) return 2;
+        auto clip=synthetic::synth("en",155,std::string_view(argv[1])=="--feed" ?
+                                   "What is the weather today?" : "And tomorrow?");
+        clip.insert(clip.begin(),10,{});
+        clip.resize(clip.size()+70);
+        std::vector<float> pcm;
+        for(auto& b:clip) for(auto v:b) pcm.push_back(v/32768.f);
+        std::vector<float> data(3*pcm.size());
+        SRC_DATA conversion{};
+        conversion.data_in=pcm.data();
+        conversion.data_out=data.data();
+        conversion.input_frames=pcm.size();
+        conversion.output_frames=data.size();
+        conversion.src_ratio=44100./16000.;
+        assert(!src_simple(&conversion,SRC_SINC_FASTEST,1));
+        for(long i=0;i<conversion.output_frames_gen;++i) {
+            int16_t v=std::clamp(data[i]*32768.f,-32768.f,32767.f);
+            assert(std::fwrite(&v,sizeof v,1,stdout)==1);
+        }
+        espeak_Terminate();
+        return 0;
+    }
+    callback();
     LocalVoice voice(argv[1]);
     Endpoint endpoint;
     assert(endpoint.push({})==Endpoint::Reject);

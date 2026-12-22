@@ -128,6 +128,7 @@ tests/studio.cjs
 tests/synthetic_speech.hpp
 tests/talk.py
 tests/talk.sh
+tests/talk_owner.py
 tests/update.cpp
 tests/virtual-display.cpp
 tests/virtual-ui.sh

@@ -104,3 +104,30 @@ SDL dummy output and refuses provider mode. The test runs on a private
 display and isolated loopback. It uses actual local CPU recognition,
 not prefilled transcripts. It saves only synthetic window previews in
 `build/`. This is not a physical microphone, audibility or provider test.
+
+### Owner binary under isolation
+
+After building **both** `talk` and `talk-check`, run
+`bash tests/talk.sh --owner`. This check requires Linux with the SDL
+disk backend (tested with the SDL2 compatibility library over SDL3).
+It invokes unmodified copies of `talk.sh --offline` and the Python
+launcher. A temporary shim selects private X11 and SDL virtual audio,
+then executes the actual `build/vox-talk`. The check verifies the
+running executable, not just its window title. Two generated English
+questions in anonymous memory pass through SDL's capture callback.
+Synthesized output drains to a silent FIFO that checks for nonzero
+samples. No recording is retained. The test also checks missing input
+and output guidance, model startup failure and the readiness timeout
+branch (simulated expiry, not a 90-second wait). Never bypass the
+isolation wrapper if a dependency is unavailable.
+
+### Where to look if startup fails
+
+Before a window opens, the terminal distinguishes missing files, display
+or font problems, Relay readiness and local speech initialization.
+**Relay ready** means the scoped process answered, not that the
+microphone is on. The 30-second budget includes model loading. After
+launch the footer explains input and playback failures. No output
+selection means text only. If the selected device cannot open, the
+session ends instead of switching speakers. Diagnostics do not quote
+child errors, filesystem paths, transcript text or device names.

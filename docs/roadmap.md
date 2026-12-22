@@ -176,11 +176,16 @@ No protocol version, model, transport or product timeout is selected by a test r
   EN first questions and follow-ups through offline Relay retained the
   first question and produced two dummy outputs after one Start.
   The earlier trial remains a known-transcript comparison.
-- [ ] Check the actual SDL input callback against generated PCM,
-  including stalled presentation, overflow and fresh rearm.
-- [ ] Owner only: try the microphone and named output offline first.
-  ChatGPT confirmation, audible routing, latency and ambient rejection
-  require separate real-world checks.
+- [x] Generated callback input: 512-sample SDL chunks become contiguous
+  320-sample detector frames. Expired display credit, overflow and
+  incomplete samples fail closed; explicit reset discards old bytes.
+- [x] [Owner binary under isolation](talk.md#owner-binary-under-isolation):
+  unmodified offline launcher and real executable, private SDL virtual
+  input and silent FIFO. English question and follow-up used one chat.
+  Verified model and device error guidance and simulated readiness
+  expiry. This does not identify any particular prior startup failure.
+- [ ] Physical routing, audibility, live account confirmation, latency
+  and real-room recognition remain unverified, owner-only boundaries.
 - [x] On 560×364 the old launch margins left only 517×329. Prefer a
   550×350 client when it fits. Check exact fit, first Start, refusal
   one pixel short on either axis and fresh activation after resize.

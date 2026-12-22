@@ -54,7 +54,10 @@ public:
     void choose() {
         if(stage==Stage::Setup) {
             publicOutput=false;
-            sound.choose();
+            if(!sound.choose()) {
+                notice="No playback device. Check system sound or continue with text.";
+                return;
+            }
             notice=output().empty() ? "Text only. No output selected." :
                 "Check the selected device. Speech needs a separate public-session opt-in.";
         }
@@ -84,7 +87,7 @@ public:
     bool begin(Time now) {
         if(!consent || stage!=Stage::Setup || now>=limit()) return false;
         loud=publicOutput && !output().empty();
-        if(loud && !sound.bindOutput()) { stop("Could not open that output. No fallback."); return false; }
+        if(loud && !sound.bindOutput()) { stop("Output unavailable. Check system sound or relaunch in text mode."); return false; }
         listen();
         return true;
     }
@@ -97,7 +100,7 @@ public:
     void advance(Time presented,Stage shown) {
         if(stage==Stage::Closed) return;
         auto now=Clock::now();
-        if(now>=limit()) { stop("Session expired. Mic off."); return; }
+        if(now>=limit()) { stop("Session expired. Mic off. Relaunch for a new session."); return; }
         if(loud && !sound.bound()) { stop("Output unavailable. Mic off."); return; }
         auto result=relay.receive(reply);
         if(result==Channel::Lost) { stop("Relay closed. No retry. Delivery may be unknown."); return; }
@@ -128,7 +131,11 @@ public:
         switch(stage) {
         case Stage::Listening: {
             auto until=std::min(limit(),presented+120ms);
-            if(now>=until || !sound.listen(de,until)) { stop("Mic unavailable or display stalled."); return; }
+            if(now>=until || !sound.listen(de,until)) {
+                stop(sound.openedMic() ? "Mic start stalled. Check system audio and display load." :
+                     "Cannot open mic. Check default input and microphone permission.");
+                return;
+            }
             for(int i=0;i<6;++i) {
                 CaptureBlock frame{};
                 int status=sound.read(frame);

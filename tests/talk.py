@@ -125,9 +125,14 @@ with sp.Popen(["Xvfb", "-screen", "0", "1100x760x24", "-nolisten", "tcp", "-disp
             import select
             assert select.select([number], [], [], 5)[0]
             os.environ["DISPLAY"] = ":" + str(int(number.readline(16)))
-        for language in sys.argv[1:] or ("de", "en", "private", "mute", "focus"):
-            assert language in ("de", "en", "private", "mute", "focus")
-            walk(language)
+        if sys.argv[1:] == ["--owner"]:
+            sys.path.insert(0, str(Path("tests").resolve()))
+            import talk_owner
+            talk_owner.run()
+        else:
+            for language in sys.argv[1:] or ("de", "en", "private", "mute", "focus"):
+                assert language in ("de", "en", "private", "mute", "focus")
+                walk(language)
     except Exception as error:
         print("Offline speech test failed:", type(error).__name__)
         sys.exit(1)

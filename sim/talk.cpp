@@ -106,20 +106,24 @@ struct Canvas {
 int run(const char* model,const char* font,bool live,Time ready) {
     Channel pipe;
     if(!pipe.connect()) return 2;
-    LocalVoice voice(model);
-    Session s(voice,pipe,ready);
+    std::unique_ptr<LocalVoice> voice;
+    try { voice=std::make_unique<LocalVoice>(model); }
+    catch(...) { return 13; }
+    if(Clock::now()>=ready+30s) return 14;
+    Session s(*voice,pipe,ready);
     std::unique_ptr<SDL_Window,decltype(&SDL_DestroyWindow)> win(
         SDL_CreateWindow("Virtual Vox",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,width,height,0),
         SDL_DestroyWindow);
-    if(!win) return 1;
+    if(!win) return 12;
     std::unique_ptr<SDL_Renderer,decltype(&SDL_DestroyRenderer)> renderer(
         SDL_CreateRenderer(win.get(),-1,SDL_RENDERER_SOFTWARE),SDL_DestroyRenderer);
-    if(!renderer) return 1;
+    if(!renderer) return 12;
     std::unique_ptr<SDL_Texture,decltype(&SDL_DestroyTexture)> eyes(
         SDL_CreateTexture(renderer.get(),SDL_PIXELFORMAT_RGB565,SDL_TEXTUREACCESS_STREAMING,240,240),SDL_DestroyTexture);
     std::unique_ptr<TTF_Font,decltype(&TTF_CloseFont)> body(TTF_OpenFont(font,18),TTF_CloseFont),
         heading(TTF_OpenFont(font,28),TTF_CloseFont);
-    if(!body || !heading || !eyes) return 1;
+    if(!body || !heading) return 11;
+    if(!eyes) return 12;
     Canvas ui{renderer.get(),eyes.get(),body.get(),heading.get()};
     auto front=[&] {
         auto flags=SDL_GetWindowFlags(win.get());
@@ -183,18 +187,20 @@ int run(const char* model,const char* font,bool live,Time ready) {
         if(!running) break;
         auto stage=s.stage;
         if(stage==Stage::Decoding) scroll=0;
-#ifdef VOX_TALK_CHECK
         // State only; never put the reply, transcript or device name into a title.
         static constexpr const char* names[]={"Setup","Listening","Decoding","Waiting",
             "Synthesis","Speaking","Quiet","Closed"};
+#ifdef VOX_TALK_CHECK
         std::string title=std::string("Vox check | ")+names[int(stage)];
         if(s.consent) title+=" | Consent";
         if(s.publicOutput) title+=" | Public";
         if(s.ignored) title+=" | Ignored";
         if(!s.reply.empty() && !s.publicOutput) title+=" | Text";
         if(s.reply.find("Previous: ")!=std::string::npos) title+=" | Context";
-        if(title!=SDL_GetWindowTitle(win.get())) SDL_SetWindowTitle(win.get(),title.c_str());
+#else
+        std::string title=std::string("Virtual Vox | ")+names[int(stage)];
 #endif
+        if(title!=SDL_GetWindowTitle(win.get())) SDL_SetWindowTitle(win.get(),title.c_str());
         auto paint=Clock::now();
         ui.paint(s,live,paint,scroll);
         SDL_RenderPresent(renderer.get());
@@ -225,7 +231,8 @@ int main(int argc,char** argv) try {
 #endif
     SDL_SetMainReady();
     SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION,"0");
-    if(SDL_Init(SDL_INIT_VIDEO) || TTF_Init()) throw std::runtime_error("desktop");
+    if(SDL_Init(SDL_INIT_VIDEO)) return 10;
+    if(TTF_Init()) return 11;
     auto ready=Time(std::chrono::nanoseconds(std::stoll(argv[4])));
     int code=run(argv[2],argv[3],live,ready);
     TTF_Quit();

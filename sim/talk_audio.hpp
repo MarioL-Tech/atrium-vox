@@ -5,26 +5,46 @@
 namespace vox::talk {
 // Main-thread owner. The SDL mic callback has only a short-lived gate and
 // a fixed staging buffer. It neither performs inference nor calls Relay.
-class Sound {
-    SDL_AudioDeviceID mic=0,out=0;
+class MicBuffer {
     std::array<Uint8,4096> input{};
     unsigned size=0;
-    bool overflow=false;
+    bool fault=false;
     Clock::time_point visibleUntil{};
+public:
+    void reset() { size=0; fault=false; visibleUntil={}; input.fill(0); }
+    void present(Clock::time_point until) {
+        // A late redraw cannot revive audio accepted under an old frame.
+        if(visibleUntil!=Clock::time_point{} && Clock::now()>=visibleUntil) fault=true;
+        visibleUntil=until;
+    }
+    static void collect(void* ctx,Uint8* bytes,int n) {
+        auto& self=*static_cast<MicBuffer*>(ctx);
+        if(self.fault || !bytes || n<=0 || n%2 || size_t(n)>self.input.size()-self.size ||
+           Clock::now()>=self.visibleUntil) {
+            self.fault=true;
+            return;
+        }
+        std::memcpy(self.input.data()+self.size,bytes,n);
+        self.size+=unsigned(n);
+    }
+    int take(CaptureBlock& block) {
+        if(fault || Clock::now()>=visibleUntil) return -1;
+        if(size<block.size()) return 0;
+        std::memcpy(block.data(),input.data(),block.size());
+        size-=block.size();
+        std::memmove(input.data(),input.data()+block.size(),size);
+        return 1;
+    }
+};
+
+class Sound {
+    SDL_AudioDeviceID mic=0,out=0;
+    MicBuffer buffer;
     std::string chosen;
     bool initialized=false;
     bool init() {
         if(!initialized) initialized=SDL_InitSubSystem(SDL_INIT_AUDIO)==0;
         return initialized;
-    }
-    static void collect(void* ctx,Uint8* bytes,int n) {
-        auto& self=*static_cast<Sound*>(ctx);
-        if(n<0 || self.size+size_t(n)>self.input.size() || Clock::now()>=self.visibleUntil) {
-            self.overflow=true;
-            return;
-        }
-        std::memcpy(self.input.data()+self.size,bytes,n);
-        self.size+=unsigned(n);
     }
     bool unique() const {
         int count=0;
@@ -44,18 +64,19 @@ public:
     ~Sound() { stop(); }
     const std::string& output() const { return chosen; }
     // Explicit cycling, including Text. Never select a replacement device.
-    void choose() {
-        if(!init()) return;
+    bool choose() {
+        if(!init() || SDL_GetNumAudioDevices(0)<=0) return false;
         bool found=chosen.empty();
         for(int i=0,n=SDL_GetNumAudioDevices(0);i<n;++i) {
             auto name=SDL_GetAudioDeviceName(i,0);
             if(!name) continue;
             if(found) {
                 chosen=name;
-                if(unique()) return;
+                if(unique()) return true;
             } else if(chosen==name) found=true;
         }
         chosen.clear();
+        return true;
     }
     bool bindOutput() {
         if(chosen.empty() || !unique()) return false;
@@ -68,12 +89,11 @@ public:
         return out!=0;
     }
     bool bound() const { return out && SDL_GetAudioDeviceStatus(out)!=SDL_AUDIO_STOPPED; }
+    bool openedMic() const { return mic!=0; }
     void closeMic() {
         if(mic) SDL_CloseAudioDevice(mic);
         mic=0;
-        size=0;
-        overflow=false;
-        input.fill(0);
+        buffer.reset();
 #ifdef VOX_TALK_CHECK
         generated.clear();
 #endif
@@ -95,6 +115,7 @@ public:
     // Called only after a freshly presented Listening indicator.
     bool listen(bool de,Clock::time_point until) {
 #ifdef VOX_TALK_CHECK
+        buffer.present(until);
         if(generated.empty()) {
             if(turn>=2) return true;
             espeak_ng_SetRandSeed(123);
@@ -121,15 +142,15 @@ public:
             want.format=AUDIO_S16LSB;
             want.channels=1;
             want.samples=512;
-            want.userdata=this;
-            want.callback=collect;
+            want.userdata=&buffer;
+            want.callback=MicBuffer::collect;
             mic=SDL_OpenAudioDevice(nullptr,1,&want,nullptr,0);
             if(!mic || Clock::now()>=until) return false;
-            visibleUntil=until;
+            buffer.present(until);
             SDL_PauseAudioDevice(mic,0);
         } else {
             SDL_LockAudioDevice(mic);
-            visibleUntil=until;
+            buffer.present(until);
             SDL_UnlockAudioDevice(mic);
         }
         return SDL_GetAudioDeviceStatus(mic)==SDL_AUDIO_PLAYING;
@@ -137,19 +158,23 @@ public:
     }
     int read(CaptureBlock& block) {
 #ifdef VOX_TALK_CHECK
-        if(index>=generated.size() || Clock::now()<next) return 0;
-        std::memcpy(block.data(),generated[index++].data(),block.size());
-        next+=20ms;
-        return 1;
+        // Feed the same 512-sample callback as a desktop device, not
+        // the convenient 320-sample shape consumed by the detector.
+        if(index<generated.size()*320 && Clock::now()>=next) {
+            std::array<Uint8,1024> bytes{};
+            for(unsigned i=0;i<512 && index<generated.size()*320;++i,++index) {
+                uint16_t sample=generated[index/320][index%320];
+                bytes[2*i]=Uint8(sample);
+                bytes[2*i+1]=Uint8(sample>>8);
+            }
+            MicBuffer::collect(&buffer,bytes.data(),bytes.size());
+            next+=32ms;
+        }
+        return buffer.take(block);
 #else
         if(!mic) return -1;
         SDL_LockAudioDevice(mic);
-        int state=overflow ? -1 : size>=block.size() ? 1 : 0;
-        if(state==1) {
-            std::memcpy(block.data(),input.data(),block.size());
-            size-=block.size();
-            std::memmove(input.data(),input.data()+block.size(),size);
-        }
+        int state=buffer.take(block);
         SDL_UnlockAudioDevice(mic);
         return state;
 #endif
