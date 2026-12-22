@@ -99,6 +99,48 @@ static void exercise(SDL_Window* window,Panel& panel,Recovery recovery,const cha
     assert(!app.sink().blocks && !app.sink(true).blocks);
 }
 
+static void guided(SDL_Window* window,Panel& panel,bool de) {
+    FixturePeer peer;
+    VirtualVox app(peer);
+    assert(app.scenario(true,de) && app.select(VirtualVox::Out::Text));
+    uint32_t now=0;
+    auto draw=[&] {
+        assert(panel.draw(window,app,peer,now));
+        if(app.epoch()) {
+            SDL_RenderPresent(panel.renderer);
+            assert(app.visible(app.epoch(),now));
+        }
+    };
+    auto advance=[&] {
+        draw();
+        now+=20;
+        app.tick(now);
+    };
+    auto mask=[&](int x,int y,unsigned ink) {
+        SDL_Rect area{x,y,240,14};
+        std::array<uint32_t,240*14> image{};
+        assert(SDL_RenderReadPixels(panel.renderer,&area,SDL_PIXELFORMAT_RGB888,image.data(),240*4)==0);
+        for(auto& pixel:image) pixel=(pixel&0xffffff)==ink;
+        return image;
+    };
+    assert(app.begin(now));
+    while(app.active() && now<8000) advance();
+    assert(app.followReady());
+    draw();
+    verify(panel.renderer,de ? "ER LIEGT AM SEE." : "IT IS BY THE LAKE.");
+    auto prior=mask(454,254,Panel::white);
+    assert(app.begin(now));
+    while((!app.text() || app.text()->provisional().empty()) && now<16000) advance();
+    draw();
+    assert(mask(538,164,Panel::mint)==prior);
+    verify(panel.renderer,de ? "EIN FUCHS" : "A FOX");
+    app.reconnect();
+    while(app.waiting() && now<18000) advance();
+    draw();
+    assert(app.finishedGuide() && mask(538,164,Panel::mint)==prior);
+    verify(panel.renderer,de ? "EIN FUCHS BRACHTE IHN ZUM SEE." : "A FOX LEFT IT BY THE LAKE.");
+}
+
 int main() {
     SDL_SetMainReady();
     SDL_setenv("SDL_AUDIODRIVER","dummy",1);
@@ -111,6 +153,8 @@ int main() {
     assert(texture);
     synthetic::init();
     Panel panel{renderer,texture};
+    guided(window,panel,true);
+    guided(window,panel,false);
     for(auto recover:{Recovery::None,Recovery::Disconnect,Recovery::Gap,Recovery::Overflow}) {
         exercise(window,panel,recover,"succeeded",nullptr);
         exercise(window,panel,recover,"cancelled","CANCELLED");

@@ -12,8 +12,8 @@ bash build.sh virtual
 
 The build first runs a deterministic controller test. The desktop opens
 idle. It does not open a sound device. All audio is synthetic, stays in
-memory and goes to dummy sinks. The two example questions and answers
-are fixed; this is neither speech recognition nor an actual assistant.
+memory and goes to dummy sinks. The questions and answers are prepared;
+this is neither speech recognition nor an actual assistant.
 
 Click **DE** or **EN**, choose an output, then click **Start one turn**.
 The bright output button shows the effective destination. **Stop** and
@@ -24,9 +24,23 @@ Shift-click an output for one reply without clearing a persistent hold.
 Releasing Shift before the pointer cannot make the change permanent.
 The controls are desktop-only; the round display has not changed.
 
+**Single** is still the default. Choose **Guided**, then DE or EN for a
+fictional two-part story. In English, start “Where is the blue kite?”
+and wait for “It is by the lake.” Nothing listens again automatically.
+Click **Start follow up** to ask “Who left it there?” The prior answer
+stays above the new draft and final. This is scripted context, not memory
+or inference. Choose **Guided** again to reset, or **Single** to leave.
+Changing language resets the story. These choices do not start a turn.
+
+Try **Reconnect** during a draft. The saved answer returns without
+speech. Stop before submission leaves that question available for a
+fresh try. Stop after submission does not cancel the text. Each start
+has its own request ID, even after an interrupted attempt.
+
 | Keyboard alternative | Action |
 | --- | --- |
 | Enter | Opt into **one** simulated turn. No automatic follow-up. |
+| S / G | Select Single or reset Guided while idle. |
 | Tab | Switch between the German and English scenarios while idle. |
 | X | Stop input or output. A submitted question can still get final text. |
 | M | Toggle simulated mute. Unmuting does not start listening. |
@@ -117,6 +131,8 @@ and input after a deliberate stall are checked separately.
 
 Run `bash tests/virtual-ui.sh` and `bash tests/virtual-ui.sh --small`
 after building with Xvfb, xdotool and ImageMagick 7 installed.
+For the guided walkthrough use `bash tests/virtual-ui.sh "" guided`
+or `bash tests/virtual-ui.sh --small guided`.
 Each creates a separate display and compares
 synthetic pixel regions in memory. It does not inspect your desktop.
 The separate display test uses a fixed fictional T1 projection with a
@@ -147,8 +163,19 @@ permissions are implied.
 
 For a separate trusted text projection, pipe the same decoded
 `readers` suite shape as `tests/relay.cpp` to `./build/virtual-test --t1`.
-Each case starts one text-only German controller turn with request ID
-`example-01`. Use `receive`, `observe` and optional `disconnect` steps;
+Normally each case starts one independent text-only German controller
+turn with request ID `example-01`. Exactly two cases ordered
+`example-01`, `example-02` instead exercise the same controller with
+the original German and English **Single** examples in sequence. This
+history comparison is separate from the guided kite script and V1.
+In an independent disposable offline Relay run the second submission
+included the first question as context. Two ordered rows survived restart
+and four reverse-order reads. The controller matched 20 observations
+including delayed first-turn events during the second wait, duplicate
+finals and competing success. Orphan, reversed and wrong-final cases
+were refused. This checks projected history, not conversational inference.
+
+Use `receive`, `observe` and optional `disconnect` steps;
 the latter immediately requests recovery. Compare the expected preview,
 final snapshot and recovery at each observation. A running snapshot
 after a get keeps the view pending with an empty draft. A sequence gap

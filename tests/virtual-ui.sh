@@ -68,6 +68,34 @@ xdotool getwindowgeometry --shell "$w" | awk -F= -v s="$scale" -v display="$scre
     END {split(display,d,"x"); exit !(g["WIDTH"]==11*s && g["HEIGHT"]==7*s &&
         g["X"]>=0 && g["Y"]>=0 && g["X"]+11*s<=d[1] && g["Y"]+7*s<=d[2])}'
 xdotool windowfocus "$w"
+click() { move "$1" "$2"; xdotool click 1; sleep .08; }
+if [[ ${2:-} == guided ]]; then
+    prior() { pixels 370x20+454+162; }
+    click 198 38
+    click 112 516; check Listening; check 'Processing | Draft'
+    key Return; check 'Speaking | Final'; key x; check 'Stopped | Final'
+    first=$(answer)
+    key m Return; check Muted; key m; check Stopped
+    [[ $(answer) == "$first" ]]
+    click 112 516; check Listening
+    history=$(prior)
+    check 'Processing | Draft'
+    draft=$(answer)
+    [[ $(prior) == "$history" ]]
+    key r; check 'Stopped | Final'
+    [[ $(prior) == "$history" && $(answer) != "$draft" && $(answer) != "$first" ]]
+    key Return; sleep .2; check 'Stopped | Final'
+    key Tab 3 Return; check Listening; check 'Complete | Final'
+    key Return; check Listening; check 'Processing | Draft'
+    [[ $(prior) != "$history" ]]
+    check 'Complete | Final'
+    key g 1 Return; check 'Processing | Draft'; key r; check 'Stopped | Final'
+    key Return; check 'Speaking | Final'; key x; check 'Stopped | Final'
+    key s; check Ready
+    key Escape; wait "$app"; unset app
+    echo 'PASS: guided DE/EN prior, draft and final pixels, mute, Stop, recovery and text only'
+    exit
+fi
 idle=$(eyes)
 sleep .42
 [[ -n $idle && $(eyes) != "$idle" ]] || { echo 'idle face did not move'; exit 1; }
@@ -98,7 +126,6 @@ check 'Processing | Draft'; check 'Complete | Final'
 key p 1 Return; check Listening; key m; check Muted; key Return; check Muted
 key m; check Stopped
 # The main flow must also work without memorizing shortcuts.
-click() { move "$1" "$2"; xdotool click 1; sleep .08; }
 click 733 110
 click 113 516; check Listening; check 'Speaking | Final'
 [[ $(answer) == "$final" ]]

@@ -12,12 +12,14 @@ struct Panel {
     Color pixels[240][240]{};
     std::string lastTitle{};
     static constexpr unsigned mint=0x5de4d1,white=0xe6edf9,dim=0x9cadc6,pink=0xff87a2;
-    enum Control { DE, EN, Local, Phones, Text, Link, Start, Stop, Mute, Privacy, Reconnect, None };
+    enum Control { DE, EN, Local, Phones, Text, Link, Start, Stop, Mute, Privacy, Reconnect,
+                   Single, Guided, None };
     static constexpr SDL_Rect buttons[]={
         {702,91,62,34},{772,91,62,34},
         {434,359,78,38},{520,359,170,38},{698,359,150,38},
         {434,439,414,34},
-        {30,492,206,46},{244,492,106,46},{358,492,124,46},{490,492,176,46},{674,492,174,46}
+        {30,492,206,46},{244,492,106,46},{358,492,124,46},{490,492,176,46},{674,492,174,46},
+        {30,19,108,38},{146,19,120,38}
     };
     static Control hit(int x,int y) {
         SDL_Point p{x,y};
@@ -103,7 +105,9 @@ struct Panel {
             lastTitle=title;
         }
         box(0,0,880,560,0x0a0e1f);
-        label(32,28,"VIRTUAL VOX",mint,3);
+        bool ready=!app.active() && !app.waiting();
+        button(Single,"S SINGLE",!app.guided(),ready);
+        button(Guided,"G GUIDED",app.guided(),ready);
         label(434,32,"SIMULATION   NO MIC OR SPEAKERS",dim);
         render(*this,app.view(),now,app.sink().peak);
         SDL_Rect face{25,74,370,370};
@@ -111,12 +115,14 @@ struct Panel {
            SDL_RenderCopy(renderer,texture,nullptr,&face)) return false;
         box(434,82,414,106,0x151f36);
         bool de=peer.script.language==std::string_view("de");
-        bool ready=!app.active() && !app.waiting();
         bool muted=state==State::Muted;
-        label(454,102,"SAMPLE LANGUAGE",mint);
+        label(454,102,!app.guided() ? "SAMPLE LANGUAGE" :
+              app.priorAnswer().empty() ? "SCRIPT 1 OF 2" : "SCRIPT 2 OF 2",mint);
         button(DE,"DE",de,ready);
         button(EN,"EN",!de,ready);
-        label(454,144,peer.script.question);
+        label(454,139,peer.script.question);
+        if(!app.priorAnswer().empty()) label(454,164,"PRIOR: "+app.priorAnswer(),mint);
+        else if(app.followReady()) label(454,164,"NEXT: START FOLLOW UP",mint);
         box(434,202,414,112,0x151f36);
         label(454,224,!text ? "ACTUARIUS   MOCK" : recovering ? "ACTUARIUS   RECOVERING" :
               draft ? "ACTUARIUS   DRAFT" : app.waiting() ? "ACTUARIUS   PENDING" :
@@ -145,7 +151,9 @@ struct Panel {
         button(Link,online ? "9  SIMULATE HEADPHONE LOSS" : "9  RESTORE HEADPHONE LINK",
                false,routes.selected()==Out::Headphones);
         label(210-int(std::strlen(status))*9,450,status,epoch ? pink : mint,3);
-        button(Start,"START ONE TURN",ready && !muted,ready && !muted);
+        bool start=ready && !muted && !app.finishedGuide();
+        button(Start,app.finishedGuide() ? "RESET VIA GUIDED" :
+               app.followReady() ? "START FOLLOW UP" : "START ONE TURN",start,start);
         button(Stop,"X STOP",app.active(),app.active(),pink);
         button(Mute,muted ? "M UNMUTE" : "M MUTE",muted,true,pink);
         button(Privacy,routes.privacy ? "P PRIVATE ON" : "P PRIVATE OFF",routes.privacy);

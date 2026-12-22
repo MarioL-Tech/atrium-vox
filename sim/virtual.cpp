@@ -63,8 +63,9 @@ int main() {
         switch(control) {
         case Panel::Start: app.begin(SDL_GetTicks()); break;
         case Panel::DE: case Panel::EN:
-            if((control==Panel::DE)!=de && app.choose(de ? english : german)) de=!de;
+            if((control==Panel::DE)!=de && app.scenario(app.guided(),!de)) de=!de;
             break;
+        case Panel::Single: case Panel::Guided: app.scenario(control==Panel::Guided,de); break;
         case Panel::Stop: if(app.active()) app.stop(); break;
         case Panel::Mute: app.mute(); break;
         case Panel::Reconnect: app.reconnect(); break;
@@ -110,7 +111,8 @@ int main() {
                     bool ready=fresh() && !app.active() && !app.waiting();
                     if(control==Panel::Start && (!ready || app.view().state()==State::Muted))
                         control=Panel::None;
-                    if((control==Panel::DE || control==Panel::EN) && !ready) control=Panel::None;
+                    if((control==Panel::DE || control==Panel::EN || control==Panel::Single ||
+                        control==Panel::Guided) && !ready) control=Panel::None;
                     if(!fresh() && control!=Panel::Stop &&
                        !(control==Panel::Mute && app.view().state()!=State::Muted)) control=Panel::None;
                     pressed=control;
@@ -125,6 +127,8 @@ int main() {
             switch(key) {
             case SDLK_ESCAPE: running=false; break;
             case SDLK_RETURN: action(Panel::Start,false); break;
+            case SDLK_s: action(Panel::Single,false); break;
+            case SDLK_g: action(Panel::Guided,false); break;
             case SDLK_TAB: action(de ? Panel::EN : Panel::DE,false); break;
             case SDLK_x: action(Panel::Stop,false); break;
             case SDLK_m: action(Panel::Mute,false); break;

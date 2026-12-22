@@ -4,6 +4,18 @@ Only synthetic local tests are enabled here. The board does not run this
 conversation stack. No protocol version, model, transport or product timeout
 is selected by a test result.
 
+## Desktop queue
+
+- [x] [Guided DE/EN pair](virtual.md): previous answer stays visible
+  through the separately started follow-up. Checked interruption,
+  read-only recovery, mute, private loss, text and small displays.
+- [ ] Silence examples: generated unrelated speech, acknowledgment and
+  ambiguous speech with scripted ignore decisions, no submission or audio reply.
+- [x] Independent Relay offline comparison: two ordered rows unchanged
+  across restart, four repeated reads, 20 sequential T1 observations,
+  no reply audio. Separate V1 pipes passed. Not the guided UI script.
+- [ ] Check pointer-only one-reply routing without relying on Shift.
+
 ## Verified host checkpoints
 
 - [x] [Virtual Vox](virtual.md): one opt-in runs one generated German

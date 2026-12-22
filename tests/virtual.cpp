@@ -94,14 +94,20 @@ static void emit(bool interrupt) {
 // Pause the scripted clock at submit; only supplied T1 callbacks may settle.
 static bool readers(const Json& cases) {
     if(!cases.is_array() || cases.empty() || cases.size()>16) return false;
+    const bool pair=cases.size()==2 && cases.at(0).at("request_id")=="example-01" &&
+                    cases.at(1).at("request_id")=="example-02";
+    std::optional<Run> session;
     for(const auto& item:cases) {
-        Run run;
+        bool second=pair && session.has_value();
+        if(!second) session.emplace();
+        auto& run=*session;
         auto& app=run.app;
-        if(item.at("request_id")!="example-01" || !app.select(Out::Text)) return false;
+        if(second && !app.choose(english)) return false;
+        if(!app.select(Out::Text)) return false;
         run.begin();
         for(unsigned n=0;n<400 && !app.text();++n) run.step();
         auto* turn=app.text();
-        if(!turn || turn->lastRequest().at("message")!=german.question ||
+        if(!turn || turn->lastRequest().at("message")!=run.peer.script.question ||
            turn->lastRequest().at("request_id")!=item.at("request_id") ||
            app.audio().current!=Out::Text || !turn->provisional().empty()) return false;
         Json observations=Json::array();
@@ -121,7 +127,7 @@ static bool readers(const Json& cases) {
            turn->state()!=RelayTurn::Phase::Complete || !turn->provisional().empty()) return false;
         run.step();
         if(app.active() || app.epoch() || app.view().pending() || app.sink().blocks ||
-           app.sink(true).blocks || turn->submissions()!=1 || app.audio().submissions!=1 ||
+           app.sink(true).blocks || turn->submissions()!=1 || app.audio().submissions!=(second ? 2u : 1u) ||
            app.audio().producing || !run.peer.answer.empty() || trace.empty() ||
            trace.back().at("type")!="capture.end" ||
            (turn->lastRequest().at("type")=="turn.submit" && turn->stops())) return false;
@@ -309,6 +315,82 @@ static void playbackClock() {
     std::puts("PASS: bounded 32-bit wrap, stale bindings, grant edges, queues and new opt-in");
 }
 
+static void guidedTurns() {
+    // Aborting before dispatch never consumes a question or its route.
+    {
+        Run run;
+        auto& app=run.app;
+        assert(app.scenario(true,true) && app.select(Out::Text,true));
+        run.begin();
+        run.step();
+        app.stop();
+        assert(!app.text() && !app.audio().submissions && !app.followReady());
+        run.preview();
+        run.finish();
+        assert(!app.sink().blocks && app.followReady());
+        run.begin();
+        run.step();
+        app.mute();
+        assert(!app.active() && app.priorAnswer()==kiteDE[0].answer && !app.text());
+        app.mute();
+        run.preview();
+        assert(app.text()->lastRequest().at("request_id")=="example-04");
+        run.finish();
+        assert(app.sink().blocks && app.finishedGuide() && app.audio().submissions==2);
+    }
+    enum Path { Spoken,StopFirst,StopSecond,ReadFirst,ReadSecond,PrivateLoss,Silent };
+    for(bool de:{false,true}) for(auto path:{Spoken,StopFirst,StopSecond,ReadFirst,ReadSecond,PrivateLoss,Silent}) {
+        Run run;
+        auto& app=run.app;
+        const auto* lines=de ? kiteDE : kiteEN;
+        assert(!app.guided() && app.scenario(true,de));
+        if(path==Silent) assert(app.select(Out::Text));
+        if(path==PrivateLoss) { app.privacy(); assert(app.select(Out::Headphones)); }
+        Json old;
+        for(unsigned i=0;i<2;++i) {
+            run.preview();
+            const char* id=i ? "example-02" : "example-01";
+            assert(!app.scenario(false,de) && !app.begin(run.now));
+            assert(app.text()->lastRequest().at("request_id")==id);
+            assert(app.text()->lastRequest().at("message")==lines[i].question);
+            assert(app.priorAnswer()==(i ? lines[0].answer : ""));
+            if(i) assert(!app.receiveText(old));
+            bool read=i ? path==ReadSecond : path==ReadFirst;
+            bool stop=i ? path==StopSecond : path==StopFirst;
+            unsigned before=app.sink().blocks;
+            if(read) {
+                app.reconnect();
+                assert(app.text()->snapshotRequests()==1 && app.text()->lastRequest().at("request_id")==id);
+                assert(!app.active() && app.text()->provisional().empty());
+            } else if(stop) {
+                run.signal(false);
+                app.stop();
+                before=app.sink().blocks;
+            } else if(!i && path==PrivateLoss) {
+                run.signal(true);
+                app.availability();
+                app.availability();
+                assert(app.audio().needsSelection());
+            }
+            run.finish();
+            if(read || stop || path==Silent || path==PrivateLoss) assert(app.sink().blocks==before);
+            else assert(app.sink().blocks>before);
+            if(read || path==Silent || (i && path==PrivateLoss)) assert(run.peer.answer.empty());
+            assert(app.text()->reply()==lines[i].answer && app.audio().submissions==i+1);
+            old=app.text()->finalSnapshot();
+            auto blocks=app.sink(true).blocks;
+            run.step();
+            assert(!app.active() && app.sink(true).blocks==blocks && app.followReady()==!i);
+            app.mute();
+            assert(!app.begin(run.now));
+            app.mute();
+        }
+        assert(app.finishedGuide() && !app.begin(run.now) && app.audio().submissions==2);
+        assert(app.scenario(false,de) && !app.guided() && !app.text());
+    }
+    std::puts("PASS: scripted pair, explicit follow-up, two IDs, interruption and read-only recovery");
+}
+
 static bool callbacks() {
     try {
         std::string input(1024*1024+1,'\0');
@@ -355,6 +437,17 @@ static void projectedAnswers() {
         expected.push_back({{"preview",""},{"final",saved},{"recovery",nullptr}});
         Json suite=Json::array({{{"request_id","example-01"},{"steps",steps},{"expected",expected}}});
         assert(readers(suite));
+        if(std::string_view(state)=="succeeded" && !disconnect) {
+            Json second=suite.front();
+            second["request_id"]="example-02";
+            auto other=saved;
+            other["request_id"]="example-02";
+            other["reply"]="Second answer.";
+            second["steps"]=Json::array({steps.at(2),Json{{"op","receive"},{"event",other}},see});
+            second["expected"]=Json::array({{{"preview",""},{"final",other},{"recovery",nullptr}}});
+            assert(readers(Json::array({suite.front(),second})));
+            assert(!readers(Json::array({second})) && !readers(Json::array({second,suite.front()})));
+        }
         suite.at(0)["expected"].back()["final"]["reply"]="Different answer.";
         assert(!readers(suite));
     }
@@ -378,6 +471,7 @@ int main(int argc,char** argv) {
         return 0;
     }
     projectedAnswers();
+    guidedTurns();
     brokenPreview();
     firstBlock();
     playbackClock();

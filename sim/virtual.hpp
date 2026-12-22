@@ -15,6 +15,14 @@ struct Script {
 };
 inline constexpr Script german{"de","Was ist der nächste Schritt?","Teste ","Teste die Fernbedienung."};
 inline constexpr Script english{"en","What should I check first?","Check ","Check the display first."};
+inline constexpr Script kiteDE[]={
+    {"de","Wo ist der blaue Drachen?","Er liegt ","Er liegt am See."},
+    {"de","Wer hat ihn dort gelassen?","Ein Fuchs ","Ein Fuchs brachte ihn zum See."}
+};
+inline constexpr Script kiteEN[]={
+    {"en","Where is the blue kite?","It is ","It is by the lake."},
+    {"en","Who left it there?","A fox ","A fox left it by the lake."}
+};
 
 struct FixturePeer {
     Script script=german;
@@ -59,6 +67,12 @@ private:
     using Result=VoiceDraft::Result;
     using Phase=RelayTurn::Phase;
     FixturePeer& peer;
+    struct FollowUp {
+        Script line;
+        synthetic::Clip question;
+    };
+    std::optional<FollowUp> next;
+    std::string previous;
     synthetic::Input input;
     DesktopRoutes routes;
     BusProbe local,phones;
@@ -136,15 +150,41 @@ public:
     bool stopped() const { return interrupted; }
     bool remotePlaying() const { return bool(headphones); }
     unsigned buffered() const { return view().pending()+headphoneQueue.pending(); }
+    bool guided() const { return next || !previous.empty(); }
+    const std::string& priorAnswer() const { return previous; }
+    bool followReady() const {
+        return next && !active() && !waiting() && text() && text()->reply()==peer.script.answer;
+    }
+    bool finishedGuide() const { return guided() && text() && !waiting() && !active() && !followReady(); }
+    bool scenario(bool guide,bool de) {
+        const auto* pair=de ? kiteDE : kiteEN;
+        if(!choose(guide ? pair[0] : de ? german : english)) return false;
+        if(guide) {
+            espeak_ng_SetRandSeed(123);
+            next.emplace(FollowUp{pair[1],synthetic::synth(pair[1].language,165,pair[1].question)});
+        }
+        return true;
+    }
     bool choose(Script line) {
         if(active() || waiting()) return false;
+        previous.clear();
+        next.reset();
         routes.text.reset();
         interrupted=false;
         peer.prepare(line);
         return true;
     }
     bool begin(uint32_t now) {
-        if(active() || waiting() || muted || !mode.ownerEnable(now,true)) return false;
+        if(active() || waiting() || muted || finishedGuide()) return false;
+        bool follow=followReady();
+        if(!mode.ownerEnable(now,true)) return false;
+        if(follow) {
+            previous=text()->reply();
+            peer.script=next->line;
+            peer.question=std::move(next->question);
+            peer.answer.clear();
+            next.reset();
+        }
         routes.text.reset();
         ++serial;
         auto id=std::string("example-")+(serial<10 ? "0" : "")+std::to_string(serial);
