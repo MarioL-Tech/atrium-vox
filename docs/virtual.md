@@ -374,6 +374,18 @@ and closes the trial without retry. A missing reply does not establish
 whether Relay saved a turn. These pipes are a single-use test adapter,
 not a product transport or a change to either draft.
 
+To see Stop after submission, run a separate disposable trial:
+
+```sh
+bash tests/relay-trial.sh /absolute/path/to/atrium-relay --stop-draft
+```
+
+The runner presses X after the first draft is visible but before
+delivering the saved reply to that window. **Wait for text** means
+the local turn stopped, not that Relay cancelled the chat. The final
+frame keeps the saved answer. This tests a delayed return, not
+interruption of a live model: the harness has already read the row.
+
 ### Standalone display checks
 
 For a terminal-only run after building, use the same dummy video path

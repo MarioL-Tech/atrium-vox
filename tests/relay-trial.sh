@@ -5,7 +5,8 @@ umask 077
 ulimit -c 0
 unset DISPLAY WAYLAND_SOCKET WAYLAND_DISPLAY XAUTHORITY
 cd "$(dirname "$0")/.."
-[[ $EUID != 0 && $# == 1 && $1 == /* && -x "$1/target/debug/atrium-relay" ]] ||
+[[ $EUID != 0 && ( $# == 1 || ( $# == 2 && $2 == --stop-draft ) ) &&
+   $1 == /* && -x "$1/target/debug/atrium-relay" ]] ||
     { echo 'Pass the absolute path of a trusted built offline Relay checkout.' >&2; exit 2; }
 for tool in Xvfb xdotool magick unshare setpriv ip python3; do
     command -v "$tool" >/dev/null || { echo "Missing trial tool: $tool" >&2; exit 2; }
@@ -19,5 +20,5 @@ env -i HOME="$scratch/home" TMPDIR="$scratch/tmp" XDG_RUNTIME_DIR="$scratch/runt
     PATH="$PATH" LANG=C.UTF-8 ATRIUM_DEMO_WORKER=fake \
     unshare --user --map-current-user --net --keep-caps bash -ec '
         ip link set lo up
-        exec setpriv --inh-caps=-all --ambient-caps=-all -- python3 -IB tests/relay-trial.py "$1"
-    ' trial "$1" </dev/null
+        exec setpriv --inh-caps=-all --ambient-caps=-all -- python3 -IB tests/relay-trial.py "$@"
+    ' trial "$@" </dev/null

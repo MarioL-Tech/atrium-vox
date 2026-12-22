@@ -276,10 +276,13 @@ struct Panel {
                    app.trialFailed() ? "NO VERIFIED REPLY. NO RETRY." :
                    text ? "..." : app.active() ? "PREPARING SAMPLE." :
                    app.used() ? "STOPPED BEFORE SUBMISSION." : "START SENDS ONE SAMPLE TO A TEMPORARY TEST CHAT.",6);
-            label(454,396,"TEXT ONLY   NO REPLAY",dim);
+            label(454,396,pendingOnly ? "STOPPED   TEXT STILL PENDING" :
+                  done && app.stopped() ? "STOP KEPT THE TEXT REPLY" :
+                  app.waiting() ? "STOP DOES NOT CANCEL CHAT" : "TEXT ONLY   NO REPLAY",dim);
             label(210-int(std::strlen(status))*9,450,status,epoch ? pink : mint,3);
             bool start=enabled(Start,app);
-            button(Start,start ? "START ONE TURN" : app.used() ? "ONE TURN ONLY" : "START OFF",start,start);
+            button(Start,start ? "START ONE TURN" : pendingOnly ? "WAIT FOR TEXT" :
+                   app.used() ? "ONE TURN ONLY" : "START OFF",start,start);
             button(Stop,"X STOP",app.active(),app.active(),pink);
             button(Mute,muted ? "M UNMUTE" : "M MUTE",muted,true,pink);
             label(528,508,"ESC   CLOSE TEST CHAT",dim);

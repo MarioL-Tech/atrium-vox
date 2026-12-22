@@ -92,7 +92,7 @@ class Window:
     def image(self, fmt):
         return self.cmd("magick", "import", "-window", self.window, "-depth", "8", fmt + ":-")
 
-    def verify(self, text):
+    def verify(self, text, hint=None):
         # Independent 880x560 X11 pixel oracle, no title or controller echo.
         rgb = self.image("rgb")
         assert len(rgb) == 880*560*3
@@ -123,6 +123,12 @@ class Window:
         actual = {(x, y) for y in range(250, 382) for x in range(454, 826)
                   if rgb[(y*880+x)*3:(y*880+x)*3+3] == bytes.fromhex("e6edf9")}
         assert actual == {(x+a, y+b) for x, y in expected for a in range(2) for b in range(2)}
+        if hint:
+            points = {(454+i*12+col*2, 396+bit*2) for i, c in enumerate(hint)
+                      for col, bits in enumerate(glyphs[c]) for bit in range(7) if bits & 1 << bit}
+            actual = {(x, y) for y in range(396, 410) for x in range(454, 826)
+                      if rgb[(y*880+x)*3:(y*880+x)*3+3] == bytes.fromhex("9cadc6")}
+            assert actual == {(x+a, y+b) for x, y in points for a in range(2) for b in range(2)}
         return rgb
 
     def preview(self, frames):
@@ -241,13 +247,23 @@ def run(root):
                     assert TEXT["de"] in saved["reply"]
                     ui.send(delta)
                     ui.expect("Processing | Draft")
-                    frames.append(ui.verify(delta["text"]))
+                    stopped = sys.argv[2:] == ["--stop-draft"]
+                    if stopped:
+                        ui.key("x")
+                        ui.expect("Stopped | Draft")
+                        ui.key("Return", "r", "Return")
+                        ui.expect("Stopped | Draft")
+                        assert history() == [row]
+                    frames.append(ui.verify(delta["text"], "STOPPED   TEXT STILL PENDING" if stopped
+                                            else "STOP DOES NOT CANCEL CHAT"))
                     ui.send(saved)
                     app.stdin.close()
-                    ui.expect("Complete | Final | NO AUDIO")
-                    frames.append(ui.verify(saved["reply"]))
+                    final = ("Stopped" if stopped else "Complete") + " | Final | NO AUDIO"
+                    ui.expect(final)
+                    frames.append(ui.verify(saved["reply"], "STOP KEPT THE TEXT REPLY" if stopped
+                                            else "TEXT ONLY   NO REPLAY"))
                     ui.key("Return", "r", "1", "Return")
-                    ui.expect("Complete | Final | NO AUDIO")
+                    ui.expect(final)
                     assert history() == [row]
                     ui.preview(frames)
                 ui.key("Escape")

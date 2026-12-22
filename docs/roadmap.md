@@ -160,8 +160,11 @@ is selected by a test result.
   no fallback on mismatched ID, timeout or EOF. No live token stream.
 - [x] The trial PNG shows Listening, first draft fragment and saved
   reply from one window. Each text region is checked before export.
-- [ ] Check stopping after the trial has submitted: preserve the saved
-  text without offering a second Start or suggesting a cancelled chat.
+- [x] In a separate one-turn trial, Stop during the draft leaves text
+  pending. The same saved answer arrives without a new submission.
+  Repeat Start and reconnect remain inert before and after the final.
+- [ ] Check the private trial's visible mute and pointer path. Unmute
+  alone must leave the disposable history empty until a fresh Start.
 - [x] On 560×364 the old launch margins left only 517×329. Prefer a
   550×350 client when it fits. Check exact fit, first Start, refusal
   one pixel short on either axis and fresh activation after resize.
