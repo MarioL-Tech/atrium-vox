@@ -130,9 +130,11 @@ is selected by a test result.
 - [x] Rapid P then P used to remove Private before it appeared. The
   next explicit sample reached mock Vox. Require a presented Private
   state before clearing it by key or pointer.
-- [ ] Check selection feedback when a pending one-shot hides a held
-  preference. A returning Text label should distinguish an explicit
-  text choice from a hold that reconnect cannot clear.
+- [x] A pending one-shot over held headphones used the same return
+  hint as an explicit Text preference. Show Held Text through playback
+  and preserve the underlying hold on Undo once and Stop.
+- [ ] Distinguish an explicit Text choice from privacy suppression
+  on both sides of the one-shot hint, without covering the level meter.
 - [x] On 560×364 the old launch margins left only 517×329. Prefer a
   550×350 client when it fits. Check exact fit, first Start, refusal
   one pixel short on either axis and fresh activation after resize.

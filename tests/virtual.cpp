@@ -628,6 +628,7 @@ static void cancelOverride() {
         assert(!app.undoOnce());
         for(auto choice:{Out::Vox,Out::Headphones,Out::Text}) {
             assert(app.select(choice,true));
+            assert(app.audio().persistentHeld()==held && !app.audio().needsSelection());
             run.begin();
             assert(!app.undoOnce() && app.active());
             app.stop();
@@ -643,6 +644,7 @@ static void cancelOverride() {
         assert(!app.undoOnce());
         run.signal(true);
         assert(!app.undoOnce() && app.remotePlaying());
+        assert(app.audio().persistentHeld()==held && !app.audio().needsSelection());
         run.finish();
         assert(!app.canUndoOnce() && app.audio().resolve()==original);
         run.preview();

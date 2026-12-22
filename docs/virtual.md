@@ -100,9 +100,11 @@ next submission. The numbered buttons below set the ongoing preference.
 The bright button shows the effective output, so a private or unavailable
 choice can light up Text once instead. **Vox then Text** means the next
 reply uses the Vox dummy sink, then returns to text if nothing changes.
+**Vox then Held Text** means the ongoing speaker choice is still on
+hold. The one-reply override does not clear it, even after reconnect.
 The override stays pending through language or script changes and silent
-examples. A held output stays held after a one-reply choice. While that
-choice is pending you can also replace it by selecting another output.
+examples. While that choice is pending you can also replace it by
+selecting another output.
 To discard the pending choice without changing your preference, choose
 **Undo once** while idle. The previous preference takes effect subject to
 privacy and any existing hold. This does not start a turn. After submission

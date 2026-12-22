@@ -302,8 +302,8 @@ struct Panel {
             std::string hint=routes.needsSelection() ? "HELD TEXT" :
                 routes.privacy && target==Out::Text ? "PRIVATE TEXT" : AudioRoutes::names[unsigned(target)];
             hint+=" THEN ";
-            hint+=AudioRoutes::names[unsigned(routes.persistentOutput())];
-            label(434,410,hint,routes.needsSelection() ? pink : mint);
+            hint+=routes.persistentHeld() ? "HELD TEXT" : AudioRoutes::names[unsigned(routes.persistentOutput())];
+            label(434,410,hint,routes.needsSelection() || routes.persistentHeld() ? pink : mint);
             if(app.active()) {
                 auto peak=app.sink(app.remotePlaying()).peak;
                 box(778,414,70,6,0x273753);

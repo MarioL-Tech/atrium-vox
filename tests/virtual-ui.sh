@@ -586,6 +586,8 @@ if [[ $walk == once ]]; then
     click 81 38; click 735 108; click 115 514; check 'Complete | Final | NO AUDIO'
     [[ $(hint) != "$textOnce" ]]
     settled=$(receipt); next=$(hint)
+    click 781 374; click 481 335
+    explicitText=$(hint)
     click 603 378
     [[ $(receipt) == "$settled" && $(hint) != "$next" ]]
     click 620 455; click 620 455
@@ -596,7 +598,7 @@ if [[ $walk == once ]]; then
     [[ $(hint) == "$held" ]]
     click 481 335
     temporary=$(hint)
-    [[ $temporary != "$held" ]]
+    [[ $temporary != "$held" && $temporary != "$explicitText" ]]
     click 114 516; check Listening; check 'Speaking | Final'
     [[ $(hint) == "$temporary" ]]
     click 289 515; check 'Stopped | Final | MOCK VOX'
