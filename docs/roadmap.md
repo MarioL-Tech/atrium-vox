@@ -45,8 +45,13 @@ is selected by a test result.
 - [x] Reproduced a buffered Guided + Enter starting before the new
   question appeared. Start now needs an enabled, presented control
   after changes to mode, language, route, privacy or mute.
-- [ ] Give the desktop a clear way to clear settled synthetic text
-  without reconnecting or altering the selected output.
+- [x] Both desktop sizes: buffered activation checks across all scripts,
+  persistent and temporary outputs, loss/restoration, privacy and mute.
+  Clear View removes settled results without reconnecting or changing
+  output. Pending refusal, late events and a new explicit turn checked.
+- [ ] Make fixed interrupted, failed, cancelled and recovered text
+  examples selectable without submission or playback.
+- [ ] Review first-run controls, legibility and offline startup errors.
 
 ## Verified host checkpoints
 

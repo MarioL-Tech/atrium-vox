@@ -204,6 +204,19 @@ public:
     }
     std::string_view nextQuestion() const { return followReady() ? next->line.question : ""; }
     bool finishedGuide() const { return guided() && text() && !waiting() && !active() && !followReady(); }
+    bool canClear() const { return !active() && !waiting() && (text() || !previous.empty()); }
+    // Drop the settled desktop view only. No chat cancellation, connection
+    // change, output selection, request counter reset or new listening epoch.
+    bool clearView() {
+        if(!canClear()) return false;
+        bool de=std::string_view(peer.script.language)=="de";
+        if(weather) return silence(Quiet::Ambiguous,de);
+        if(!previous.empty()) return scenario(true,de);
+        routes.text.reset();
+        peer.answer.clear();
+        interruption=Halt::None;
+        return true;
+    }
     bool scenario(bool guide,bool de) {
         const auto* pair=de ? kiteDE : kiteEN;
         if(!choose(guide ? pair[0] : de ? german : english)) return false;

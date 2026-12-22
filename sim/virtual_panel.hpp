@@ -29,7 +29,7 @@ struct Panel {
     static constexpr unsigned mint=0x5de4d1,white=0xe6edf9,dim=0x9cadc6,pink=0xff87a2;
     enum Control { DE, EN, Local, Phones, Text, Link, Start, Stop, Mute, Privacy, Reconnect,
                    Single, Guided, Silence, Unrelated, Thanks, Ambiguous,
-                   OnceLocal, OncePhones, OnceText, Weather, None };
+                   OnceLocal, OncePhones, OnceText, Weather, Clear, None };
     static constexpr SDL_Rect buttons[]={
         {702,91,62,34},{772,91,62,34},
         {434,359,78,38},{520,359,170,38},{698,359,150,38},
@@ -38,11 +38,13 @@ struct Panel {
         {30,19,108,38},{146,19,120,38},{274,19,130,38},
         {442,210,136,36},{586,210,108,36},{702,210,138,36},
         {434,320,104,33},{544,320,184,33},{734,320,114,33},
-        {642,250,198,30}
+        {642,250,198,30},{700,210,140,32}
     };
-    static Control hit(int x,int y) {
+    static Control hit(int x,int y,const VirtualVox& app) {
         SDL_Point p{x,y};
-        for(unsigned i=0;i<None;++i) if(SDL_PointInRect(&p,&buttons[i])) return Control(i);
+        // Clear shares space with the Ambiguous fixture in a different mode.
+        for(unsigned i=0;i<None;++i)
+            if(SDL_PointInRect(&p,&buttons[i]) && enabled(Control(i),app)) return Control(i);
         return None;
     }
     Control hover=None;
@@ -55,6 +57,7 @@ struct Panel {
         case Unrelated: case Thanks: case Ambiguous:
             return ready && app.silenceCase()!=Quiet::Off;
         case Weather: return app.canCompare();
+        case Clear: return app.canClear();
         case Start: return ready && app.view().state()!=State::Muted && !app.finishedGuide();
         case Stop: return app.active();
         case Link: return app.audio().selected()==Out::Headphones;
@@ -63,7 +66,7 @@ struct Panel {
         }
     }
     void navigate(const VirtualVox& app,bool forward) {
-        static constexpr Control order[]={Single,Guided,Silence,DE,EN,Unrelated,Thanks,Ambiguous,Weather,
+        static constexpr Control order[]={Single,Guided,Silence,DE,EN,Unrelated,Thanks,Ambiguous,Weather,Clear,
             OnceLocal,OncePhones,OnceText,Local,Phones,Text,Link,Start,Stop,Mute,Privacy,Reconnect};
         static_assert(std::size(order)==None);
         navigating=true;
@@ -207,6 +210,7 @@ struct Panel {
                   outcome ? "ACTUARIUS   STATUS" : "ACTUARIUS   FINAL",app.waiting() || outcome ? pink : mint);
             if(outcome) answer(outcome);
             else answer(draft ? text->provisional() : !text || app.waiting() ? "..." : text->reply());
+            if(app.canClear()) button(Clear,"CLEAR VIEW");
         }
         auto target=routes.producing ? routes.current : routes.resolve();
         bool once=routes.oneShot();

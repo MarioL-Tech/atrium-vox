@@ -162,6 +162,16 @@ static void guided(SDL_Window* window,Panel& panel,bool de,bool weather=false) {
     assert(app.finishedGuide() && mask(538,164,Panel::mint,300)==prior);
     if(weather) verify(panel.renderer,de ? "MORGEN WERDEN ES ACHT GRAD." : "TOMORROW WILL BE CLOUDY.");
     else verify(panel.renderer,de ? "EIN FUCHS BRACHTE IHN ZUM SEE." : "A FOX LEFT IT BY THE LAKE.");
+    assert(Panel::hit(760,225,app)==Panel::Clear && app.clearView());
+    draw();
+    assert(!app.text() && app.priorAnswer().empty() && !app.active());
+    if(weather) {
+        assert(app.silenceCase()==VirtualVox::Quiet::Ambiguous && Panel::hit(760,225,app)==Panel::Ambiguous);
+    } else {
+        verify(panel.renderer,"...");
+        auto empty=mask(454,164,Panel::mint,380);
+        assert(!std::count(empty.begin(),empty.end(),1) && Panel::hit(760,225,app)==Panel::None);
+    }
 }
 
 static void navigation(Panel& panel) {

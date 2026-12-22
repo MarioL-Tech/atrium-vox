@@ -3,7 +3,7 @@
 set -euo pipefail
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET app server
 usage() {
-    echo 'Usage: bash tests/virtual-ui.sh [--small] [default|guided|silence|context|once|navigation|resize|minimum|activation]'
+    echo 'Usage: bash tests/virtual-ui.sh [--small] [default|guided|silence|context|once|navigation|resize|minimum|activation|clear]'
 }
 screen=960x620
 scale=80
@@ -15,7 +15,7 @@ esac
 walk=${1:-default}
 (( $# <= 1 )) || { usage >&2; exit 2; }
 case $walk in
-    default|guided|silence|context|once|navigation|resize|minimum|activation) ;;
+    default|guided|silence|context|once|navigation|resize|minimum|activation|clear) ;;
     *) usage >&2; exit 2 ;;
 esac
 for tool in Xvfb xdotool magick; do
@@ -96,6 +96,24 @@ xdotool getwindowgeometry --shell "$w" | awk -F= -v s="$scale" -v display="$scre
         g["X"]>=0 && g["Y"]>=0 && g["X"]+11*s<=d[1] && g["Y"]+7*s<=d[2])}'
 xdotool windowfocus "$w"
 click() { move "$1" "$2"; xdotool click 1; sleep .08; }
+if [[ $walk == clear ]]; then
+    click 198 38; click 779 377
+    original=$(pixels 414x232+434+82)
+    click 115 514; check Listening; check 'Processing | Draft'
+    key Delete; check 'Complete | Final'
+    [[ $(pixels 414x232+434+82) != "$original" ]]
+    click 115 514; check Listening; check 'Processing | Draft'
+    key r; check 'Stopped | Final'
+    click 765 226; check Ready
+    [[ $(pixels 414x232+434+82) == "$original" ]]
+    key Return; check Listening; check 'Complete | Final'
+    key m; check Muted; key Delete; check Muted
+    [[ $(pixels 414x232+434+82) == "$original" ]]
+    key Return; check Muted; key m; check Ready
+    key Escape; wait "$app"; unset app
+    echo 'PASS: settled view reset, pending refusal, mute and retained text route'
+    exit
+fi
 if [[ $walk == activation ]]; then
     # Queue two events together, well inside the stall watchdog. The
     # changed pixels prove the first action was actually accepted.
@@ -111,11 +129,27 @@ if [[ $walk == activation ]]; then
     }
     batch 374x38+30+19 g Ready
     batch 370x22+454+136 Tab Ready
-    batch 414x40+434+358 3 Ready
+    batch 374x38+30+19 s Ready
+    batch 374x38+30+19 q Ready
+    for sample in t u a; do batch 370x22+454+136 "$sample" Ready; done
+    key Return; check 'Silent | Offline'
+    batch 370x22+454+136 w Ready
+    for output in 2 9 9 1 3 shift+1 shift+2 shift+3; do
+        batch 414x154+434+320 "$output" Ready
+    done
+    for x in 481 625 790; do
+        before=$(pixels 414x154+434+320)
+        move "$x" 335; sleep .1
+        kill -STOP "$app"; xdotool mousedown 1 mouseup 1 key --delay 1 Return; kill -CONT "$app"
+        sleep .22; check Ready
+        [[ $(pixels 414x154+434+320) != "$before" ]]
+    done
     batch 176x46+490+492 p Ready
     key m; check Muted
     batch 124x46+358+492 m Stopped
     key Return; check Listening; check 'Complete | Final'
+    batch 414x112+434+202 Delete Ready
+    key g; check Ready
     # Pointer down in the old batch must not finish on the new frame.
     move 115 514
     kill -STOP "$app"; xdotool key --delay 1 s mousedown 1; kill -CONT "$app"

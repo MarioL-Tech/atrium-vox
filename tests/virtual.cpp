@@ -513,6 +513,42 @@ static void samePhrase() {
     std::puts("PASS: identical synthetic phrase, no topic vs scripted weather, distinct grants and IDs");
 }
 
+static void clearSettled() {
+    for(bool guided:{false,true}) for(bool second:{false,true}) {
+        Run run;
+        auto& app=run.app;
+        assert(app.scenario(guided,false) && !app.clearView());
+        app.privacy();
+        assert(app.select(Out::Headphones));
+        if(second) {
+            run.preview();
+            run.signal(true);
+            assert(!app.clearView());
+            run.finish();
+        }
+        run.preview();
+        assert(!app.clearView());
+        app.reconnect();
+        assert(!app.clearView());
+        run.finish();
+        auto old=app.text()->finalSnapshot();
+        auto count=app.audio().submissions;
+        auto played=app.sink(true).blocks;
+        assert(app.audio().needsSelection() && app.select(Out::Text,true));
+        app.mute();
+        assert(app.clearView() && !app.text() && !app.clearView());
+        assert(!app.receiveText(old) && app.priorAnswer().empty() && app.nextQuestion().empty());
+        assert(!app.begin(run.now) && !app.epoch() && !app.active() && app.guided()==guided);
+        assert(app.audio().submissions==count && app.audio().oneShot() && app.audio().privacy);
+        assert(app.audio().persistentOutput()==Out::Text && run.peer.answer.empty());
+        app.mute();
+        run.preview();
+        assert(app.text()->lastRequest().at("request_id")!=old.at("request_id") && !app.receiveText(old));
+        run.finish();
+        assert(app.audio().needsSelection() && app.sink(true).blocks==played && !app.sink().blocks);
+    }
+}
+
 static bool callbacks() {
     try {
         std::string input(1024*1024+1,'\0');
@@ -596,6 +632,7 @@ int main(int argc,char** argv) {
     guidedTurns();
     silentExamples();
     samePhrase();
+    clearSettled();
     brokenPreview();
     firstBlock();
     playbackClock();

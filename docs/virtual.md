@@ -22,6 +22,11 @@ Click **DE** or **EN**, choose an output, then click **Start one turn**.
 Wait for the new selection to appear first. Enter or a Start press in
 the same input batch as a mode, language, route or mute change cannot
 opt in using the previous frame.
+
+After settlement, **Clear View** (Delete) removes the displayed result,
+not any chat history. Guided returns to its first question; the weather
+comparison returns to Ambiguous. It keeps mute, privacy, the selected
+output and any pending one-turn choice. It never starts another turn.
 The bright output button shows the effective destination. **Stop** and
 **Mute** are separate. **Private** allows only verified mock headphones
 or text. A pink **Text held** message means that reconnecting alone will
@@ -214,6 +219,7 @@ Use `resize` for window size, pending gestures and letterbox margins.
 Use `minimum` to check refusal one pixel below either minimum and
 exercise the 550×350 controls, animated eyes and draft/final text.
 Use `activation` for combined input batches and a separate fresh Start.
+Use `clear` for pending refusal, recovered text and clearing while muted.
 Each creates a separate display and compares
 synthetic pixel regions in memory. It does not inspect your desktop.
 The separate display test uses a fixed fictional T1 projection with a

@@ -80,7 +80,7 @@ int main() {
     };
     auto pressed=Panel::None;
     Panel::Control shown=Panel::None;
-    bool startShown=false;
+    bool startShown=false,clearShown=false;
     auto supersede=[&](Panel::Control control) {
         shown=Panel::None;
         // A shortcut supersedes an unfinished click. Preserve a pending
@@ -94,7 +94,8 @@ int main() {
         // A newly selected script, output or unmute needs a presentation
         // of its own. Never reuse Start from an earlier event in the batch.
         bool permitStart=startShown;
-        startShown=false;
+        bool permitClear=clearShown;
+        startShown=clearShown=false;
         // Buffered input may still make things quieter, never unmute,
         // clear a held route, or grant a fresh listening epoch.
         if((!fresh() || !foreground()) && control!=Panel::Stop &&
@@ -110,6 +111,7 @@ int main() {
             }
             break;
         case Panel::Weather: app.compareWeather(); break;
+        case Panel::Clear: if(permitClear) app.clearView(); break;
         case Panel::Single: case Panel::Guided: app.scenario(control==Panel::Guided,de); break;
         case Panel::Silence: app.silence(Quiet::Unrelated,de); break;
         case Panel::Unrelated: case Panel::Thanks: case Panel::Ambiguous:
@@ -136,7 +138,7 @@ int main() {
     bool pressOnce=false,shift=false;
     auto suspend=[&](VirtualVox::Halt reason=VirtualVox::Halt::Focus) {
         presented.reset();
-        startShown=false;
+        startShown=clearShown=false;
         shown=panel.cursor=Panel::None;
         pressed=panel.hover=Panel::None;
         shift=false;
@@ -163,13 +165,13 @@ int main() {
             // Read modifiers in event order, even if a key release is
             // already queued by the time we handle a pointer press.
             if(e.type==SDL_KEYDOWN || e.type==SDL_KEYUP) shift=e.key.keysym.mod&KMOD_SHIFT;
-            if(e.type==SDL_MOUSEMOTION) panel.hover=Panel::hit(e.motion.x,e.motion.y);
+            if(e.type==SDL_MOUSEMOTION) panel.hover=Panel::hit(e.motion.x,e.motion.y,app);
             if((e.type==SDL_MOUSEBUTTONDOWN || e.type==SDL_MOUSEBUTTONUP) &&
                e.button.button==SDL_BUTTON_LEFT) {
-                auto control=Panel::hit(e.button.x,e.button.y);
+                auto control=Panel::hit(e.button.x,e.button.y,app);
                 if(e.type==SDL_MOUSEBUTTONDOWN) {
-                    if(!Panel::enabled(control,app) || (control==Panel::Start && !startShown))
-                        control=Panel::None;
+                    if((control==Panel::Start && !startShown) ||
+                       (control==Panel::Clear && !clearShown)) control=Panel::None;
                     shown=panel.cursor=Panel::None;
                     if(!fresh() && control!=Panel::Stop &&
                        !(control==Panel::Mute && app.view().state()!=State::Muted)) control=Panel::None;
@@ -209,6 +211,7 @@ int main() {
             case SDLK_g: action(Panel::Guided,false); break;
             case SDLK_q: action(Panel::Silence,false); break;
             case SDLK_w: action(Panel::Weather,false); break;
+            case SDLK_DELETE: action(Panel::Clear,false); break;
             case SDLK_u: action(Panel::Unrelated,false); break;
             case SDLK_t: action(Panel::Thanks,false); break;
             case SDLK_a: action(Panel::Ambiguous,false); break;
@@ -289,6 +292,7 @@ int main() {
             // Before tick: it can settle the reply and enable a follow-up
             // that was not actually shown on this frame.
             startShown=Panel::enabled(Panel::Start,app);
+            clearShown=app.canClear();
             if(epoch && !app.visible(epoch,now)) suspend(VirtualVox::Halt::Display);
         }
         if(now-last>=20) {
