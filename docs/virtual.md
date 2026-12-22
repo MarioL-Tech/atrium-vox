@@ -238,6 +238,9 @@ original zero origin; no wire format or product timeout is implied.
 
 The panel fits inside smaller usable desktops without enlarging the
 simulated hardware. On an 800×480 virtual desktop it occupies 704×448.
+When the usual margins would make the panel too small, it requests
+550×350 if the reported usable area can fit it. A window manager may
+still give it less room; the actual client area controls activation.
 The host draws the complete panel before scaling, so neighboring letter
 strokes stay connected. SDL maps pointer events to the original controls.
 
@@ -291,6 +294,8 @@ Use `context` for the ambiguous phrase and weather comparison.
 Use `resize` for window size, pending gestures and letterbox margins.
 Use `minimum` to check refusal one pixel below either minimum and
 exercise the 550×350 controls, animated eyes and draft/final text.
+Use `compact` for first launch on 560×364 (550×350 with `--small`),
+or `tiny` for a desktop one pixel too narrow (too short with `--small`).
 Use `activation` for combined input batches and a separate fresh Start.
 Use `clear` for pending refusal, recovered text and clearing while muted.
 Use `recovery` for the four illustrated endings and return to the demo.

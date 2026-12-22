@@ -38,7 +38,10 @@ int main(int argc,char** argv) {
     auto fit=[](int display) {
         SDL_Rect desktop{};
         if(SDL_GetDisplayUsableBounds(display,&desktop)!=0) return 80;
-        return std::max(1,std::min({80,(desktop.w-16)/11,(desktop.h-32)/7}));
+        // Sacrifice optional margins before denying a usable first frame.
+        // The actual client area and indicator bounds are still checked.
+        int floor=desktop.w>=550 && desktop.h>=350 ? 50 : 1;
+        return std::max(floor,std::min({80,(desktop.w-16)/11,(desktop.h-32)/7}));
     };
     int unit=fit(0);
     auto window=SDL_CreateWindow("Virtual Vox",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,

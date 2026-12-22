@@ -94,8 +94,11 @@ is selected by a test result.
   panel, Silence, guided replies and the illustration.
 - [ ] Offer a sequential private walkthrough suite for the documented
   desktop checks. Stop at the first failure without retrying.
-- [ ] Check tiny desktop startup, including the refusal path before
-  the Ready screen and a fresh opt-in after enlarging the window.
+- [x] On 560×364 the old launch margins left only 517×329. Prefer a
+  550×350 client when it fits. Check exact fit, first Start, refusal
+  one pixel short on either axis and fresh activation after resize.
+- [ ] Check pending keyboard and pointer modifiers across idle display
+  stalls. A Shift click must not become a persistent speaker choice.
 
 ## Verified host checkpoints
 

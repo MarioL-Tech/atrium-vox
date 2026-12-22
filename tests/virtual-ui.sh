@@ -3,7 +3,7 @@
 set -euo pipefail
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET app server
 usage() {
-    echo 'Usage: bash tests/virtual-ui.sh [--small] [default|guided|silence|context|once|navigation|resize|minimum|activation|clear|recovery|reconnect]'
+    echo 'Usage: bash tests/virtual-ui.sh [--small] [default|guided|silence|context|once|navigation|resize|minimum|compact|tiny|activation|clear|recovery|reconnect]'
 }
 screen=960x620
 scale=80
@@ -14,7 +14,14 @@ case ${1:-} in
 esac
 walk=${1:-default}
 (( $# <= 1 )) || { usage >&2; exit 2; }
+initial=Ready
 case $walk in
+    compact)
+        if (( scale == 80 )); then screen=560x364; else screen=550x350; fi
+        scale=50 ;;
+    tiny)
+        if (( scale == 80 )); then screen=549x350; else screen=550x349; fi
+        initial='Enlarge window to 550 x 350' ;;
     default|guided|silence|context|once|navigation|resize|minimum|activation|clear|recovery|reconnect) ;;
     *) usage >&2; exit 2 ;;
 esac
@@ -57,14 +64,14 @@ w=
 for i in {1..120}; do
     kill -0 "$app" 2>/dev/null || { echo 'Desktop exited before Ready' >&2; exit 1; }
     for candidate in $(xdotool search --onlyvisible --pid "$app" 2>/dev/null || :); do
-        if [[ $(xdotool getwindowname "$candidate" 2>/dev/null) == "Virtual Vox | Ready"* ]]; then
+        if [[ $(xdotool getwindowname "$candidate" 2>/dev/null) == "Virtual Vox | $initial"* ]]; then
             w=$candidate
             break 2
         fi
     done
     sleep .05
 done
-[[ -n $w ]] || { echo 'No visible Ready window for this launch' >&2; exit 1; }
+[[ -n $w ]] || { echo "No visible $initial window for this launch" >&2; exit 1; }
 report() {
     # Only report a known synthetic status, never arbitrary window text.
     local state=unknown title candidate stage reason
@@ -110,6 +117,13 @@ pixels() {
 }
 eyes() { pixels 280x130+70+165; }
 answer() { pixels 400x44+440+250; }
+if [[ $walk == tiny ]]; then
+    xdotool windowfocus "$w"
+    key Return; sleep .2; check "$initial"
+    key Escape; wait "$app"; unset app
+    echo 'PASS: undersized startup stays inactive and can exit'
+    exit
+fi
 check Ready
 xdotool getwindowgeometry --shell "$w" | awk -F= -v s="$scale" -v display="$screen" '
     {g[$1]=$2}
@@ -309,7 +323,12 @@ if [[ $walk == activation ]]; then
     echo 'PASS: fresh presentation after scenario, language, route, privacy and unmute'
     exit
 fi
-if [[ $walk == minimum ]]; then
+if [[ $walk == minimum || $walk == compact ]]; then
+    if [[ $walk == compact ]]; then
+        # Verify the original client, before any manual resize.
+        key Return; check Listening; key x; check Stopped
+        key s; check Ready
+    fi
     xdotool windowsize --sync "$w" 549 350; check 'Enlarge window to 550 x 350'
     key Return; check 'Enlarge window'
     xdotool windowsize --sync "$w" 550 349; sleep .2; check 'Enlarge window to 550 x 350'
