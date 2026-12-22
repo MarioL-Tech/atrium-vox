@@ -76,10 +76,15 @@ is selected by a test result.
   Reconnect during draft recovers text without spending a second turn.
   Checked all nine persistent/one-shot combinations at both boundaries.
 - [x] Distinguish idle text-only replies from a disabled muted Start.
-- [ ] Correct the end-of-weather reset hint: Guided selects the kite
-  story, while Clear View returns to Ambiguous.
-- [ ] Test explicit keyboard exit from a completed comparison and
-  ensure that a stale click cannot start the next script.
+- [x] Clear View returns from weather to the original Ambiguous question.
+  Retry follow up preserves the previous answer. Tested Delete, arrow
+  navigation and refusal of a stale Start release.
+- [x] The private display's symbolic F6 injected Alt as well. Verified
+  unmodified F6 separately from the rejected desktop shortcut.
+- [ ] Distinguish an interrupted Silence example from a completed
+  ignore after mute or reconnect. Explain when to retry.
+- [ ] Warn before an active output change on pointer hover and keyboard
+  focus, including one-shot and held destinations.
 
 ## Verified host checkpoints
 

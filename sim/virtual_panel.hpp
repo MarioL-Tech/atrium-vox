@@ -261,7 +261,8 @@ struct Panel {
                   "NO ANSWER NEEDED" : "NO PRIOR TOPIC",dim);
             if(app.canCompare()) button(Weather,"W TRY WEATHER");
             label(454,284,app.stayedSilent() ? "0 SUBMITS   0 REPLIES PLAYED" :
-                  app.active() ? "RUNNING SCRIPT" : "START TO TRY THIS EXAMPLE",mint);
+                  app.active() ? "RUNNING SCRIPT" : muted ? "MUTED. START IS OFF." :
+                  "START TO TRY THIS EXAMPLE",mint);
         } else {
             if(receipt) label(454,224,std::string("FINAL: ")+receipt,mint);
             else label(454,224,!text ? "ACTUARIUS   MOCK" : recovering ? "ACTUARIUS   RECOVERING" :
@@ -318,7 +319,8 @@ struct Panel {
             label(210-6*7,467,"STOPPED",dim);
         } else label(210-int(std::strlen(status))*9,450,status,epoch ? pink : mint,3);
         bool start=enabled(Start,app);
-        button(Start,app.finishedGuide() ? "RESET VIA GUIDED" :
+        bool retryFollow=!app.active() && !text && !app.priorAnswer().empty();
+        button(Start,app.finishedGuide() ? "USE CLEAR VIEW" : retryFollow ? "RETRY FOLLOW UP" :
                app.followReady() ? "START FOLLOW UP" : "START ONE TURN",start,start);
         button(Stop,"X STOP",app.active(),app.active(),pink);
         button(Mute,muted ? "M UNMUTE" : "M MUTE",muted,true,pink);

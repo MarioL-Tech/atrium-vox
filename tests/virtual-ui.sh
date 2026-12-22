@@ -95,7 +95,12 @@ check() {
     done
     report "Missing simulated state: $1" "${BASH_LINENO[0]}"
 }
-key() { xdotool key --delay 55 "$@"; }
+key() {
+    # On the private Xvfb keymap, xdotool's symbolic F6 also presses
+    # Alt. Send plain F6 (keycode 72) without relaxing the chord guard.
+    if [[ $# == 1 && $1 == F6 ]]; then set -- 72; fi
+    xdotool key --delay 55 "$@"
+}
 move() { xdotool mousemove --window "$w" "$(($1*scale/80))" "$(($2*scale/80))"; }
 pixels() {
     local width height x y
@@ -345,12 +350,36 @@ if [[ $walk == context ]]; then
         click 114 516; check Listening; check 'Silent | Offline'
         click 725 264; check Ready
         [[ $(phrase) != "$original" ]]
+        weather=$(phrase)
         click 784 375; click 114 516; check Listening; check 'Complete | Final'
         today=$(answer)
+        move 420 385; sleep .1
+        firstStart=$(pixels 206x46+30+492)
+        click 114 516; check Listening
+        click 292 516; check 'Stopped | Offline'
+        [[ $(phrase) == "$original" && $(pixels 206x46+30+492) != "$firstStart" ]]
         click 114 516; check Listening
         [[ $(phrase) == "$original" ]]
         check 'Processing | Draft'; check 'Complete | Final'
         [[ $(answer) != "$today" ]]
+        key Return; sleep .15; check 'Complete | Final'
+        if [[ $language == 734 ]]; then
+            move 115 514; xdotool mousedown 1
+            key Delete; check Ready
+            xdotool mouseup 1; sleep .16; check Ready
+        else
+            key Right Right Right Right Right Right; check Complete
+            key Return; check Ready
+            key Return; sleep .16; check Ready
+            key alt+F6; key Return; sleep .16; check Ready
+            key F6; check Ready
+        fi
+        [[ $(phrase) == "$original" ]]
+        key Return; check Listening; check 'Silent | Offline'
+        key w; check Ready
+        [[ $(phrase) == "$weather" ]]
+        key g; check Ready
+        [[ $(phrase) != "$weather" && $(phrase) != "$original" ]]
     done
     key Escape; wait "$app"; unset app
     echo 'PASS: ambiguous sample compared with weather context, both languages'

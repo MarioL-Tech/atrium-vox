@@ -100,8 +100,10 @@ even if the selected destination comes back. After the draft appears
 that choice has already been consumed. The next explicit turn uses your
 effective ongoing preference unless you make another choice.
 
-Stop before submission leaves that question available for a
-fresh try. Stop after submission does not cancel the text. Each start
+If you stop a follow-up before submission, **Retry follow up** repeats
+the question with a fresh opt-in and keeps the first answer visible.
+**Clear View** resets the pair instead. Stop after submission does not
+cancel the text. Each start
 has its own request ID, even after an interrupted attempt.
 
 **Silence** demonstrates when not to answer. Pick **Unrelated**,
@@ -127,6 +129,10 @@ even with the same seed. The test compares every gated capture payload
 in memory, not just the text or duration. No captured buffer or output is
 replayed. Only the prepared scenario changes the decision. Changing
 language here returns to Ambiguous for a fresh comparison.
+Once both weather replies have settled, **Clear View** (Delete) goes
+back to the same Ambiguous question. You must start it again before
+**Try weather** becomes available. **Guided** starts the kite story
+instead. Neither switch listens automatically.
 
 | Keyboard alternative | Action |
 | --- | --- |
