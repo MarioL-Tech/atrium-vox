@@ -3,7 +3,23 @@
 #include "../firmware/src/vox.hpp"
 #include "audio_routes.hpp"
 
-namespace vox::sim { class ConversationPlayback; }
+namespace vox::sim {
+class ConversationPlayback;
+
+// Trusted host fixture only, not a wire timestamp. Existing HF1 absolute
+// expiry values use origin zero. A bounded local window may cross one
+// uint32_t wrap; the caller must separately detect unbounded stalls.
+class GrantWindow {
+    uint32_t start,length;
+public:
+    GrantWindow(uint32_t until):start(0),length(until) {}
+    GrantWindow(uint32_t opened,uint32_t duration):start(opened),length(duration) {}
+    uint32_t remaining(uint32_t now) const {
+        uint32_t elapsed=now-start;
+        return elapsed<length ? length-elapsed : 0;
+    }
+};
+}
 
 namespace vox::demo {
 // Synthetic Relay decisions, not a local keyword or intent classifier.

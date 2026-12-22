@@ -169,6 +169,83 @@ static void brokenPreview() {
     }
 }
 
+// Compare the same bounded grant at ordinary uptime, crossing the counter
+// after expiry, while still valid, and before the grant even opens.
+static void playbackClock() {
+    // Measure the synthetic question length rather than assuming a
+    // particular synthesizer version will always open at the same tick.
+    auto open=[](Run& run,uint32_t base,bool remote) {
+        run.now=base;
+        if(remote) {
+            run.app.privacy();
+            assert(run.app.select(Out::Headphones));
+        }
+        run.preview();
+        for(unsigned n=0;n<50 && run.app.waiting();++n) run.step();
+        assert(run.app.active() && run.app.remotePlaying()==remote);
+        assert(trace.back().at("type")=="playback.frame");
+        return run.now;
+    };
+    Run calibration;
+    const auto delay=open(calibration,0,false);
+    calibration.app.stop();
+    const uint32_t starts[]={delay,0u-12000u,0u-10000u,0u-5000u,0u-1u,0u};
+    for(auto opened:starts)
+    for(bool remote:{false,true}) for(bool queued:{false,true})
+    for(unsigned age:{9999u,10000u,10001u,13000u}) {
+        Run run;
+        auto& app=run.app;
+        assert(open(run,opened-delay,remote)==opened);
+        auto frame=trace.back();
+        frame["sequence"]=1;
+        auto stale=frame;
+        stale["session_id"]="different";
+        assert(app.receive(stale,opened+13000)==Result::Ignore && app.active());
+        const auto before=app.sink(remote).blocks;
+        if(queued) {
+            assert(app.receive(frame,opened+9998)==Result::Frame);
+            assert(app.buffered()==(remote ? 1u : 2u));
+            frame["sequence"]=2;
+        }
+        auto result=app.receive(frame,opened+age);
+        assert(result==(age<10000 ? Result::Frame : Result::Ignore));
+        assert(app.active()==(age<10000));
+        run.now=opened+std::max(age,10000u);
+        app.tick(run.now);
+        assert(!app.active() && !app.epoch() && !app.buffered());
+        assert(!app.sink(remote).peak && app.sink(remote).blocks==before && !app.sink(remote).tails);
+        assert(app.receive(frame,run.now)==Result::Ignore && app.text()->reply()==german.answer);
+        assert(app.audio().submissions==1);
+        if(!queued && age==10000) {
+            run.preview();
+            run.signal(remote);
+            run.finish();
+        }
+    }
+    // Keep feeding the driver until 9980 so a stale queue entry's 60 ms
+    // cutoff cannot mask a broken grant check on the boundary tick.
+    for(auto opened:starts)
+    for(bool remote:{false,true}) for(unsigned age:{9999u,10000u,10001u,13000u}) {
+        Run run;
+        auto& app=run.app;
+        assert(open(run,opened-delay,remote)==opened);
+        run.peer.answer.resize(502);
+        for(unsigned n=0;n<499;++n) run.step();
+        assert(app.active() && run.now-opened==9980 && app.buffered()==unsigned(!remote));
+        auto played=app.sink(remote).blocks;
+        app.tick(opened+age);
+        if(age==9999) {
+            assert(app.active() && app.sink(remote).blocks==played+1);
+            ++played;
+            app.tick(opened+10000);
+        }
+        assert(!app.active() && !app.epoch() && !app.buffered());
+        assert(app.sink(remote).blocks==played && !app.sink(remote).peak);
+        assert(app.text()->reply()==german.answer && app.audio().submissions==1);
+    }
+    std::puts("PASS: bounded 32-bit wrap, stale bindings, grant edges, queues and new opt-in");
+}
+
 static bool callbacks() {
     try {
         std::string input(1024*1024+1,'\0');
@@ -239,6 +316,7 @@ int main(int argc,char** argv) {
     }
     projectedAnswers();
     brokenPreview();
+    playbackClock();
     Run run;
     auto& a=run.app;
     assert(!a.active() && !a.epoch());

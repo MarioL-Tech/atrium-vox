@@ -1,5 +1,6 @@
 #define SDL_MAIN_HANDLED
 #include "virtual_panel.hpp"
+#include <chrono>
 
 using namespace vox;
 using namespace vox::sim;
@@ -41,9 +42,12 @@ int main() {
                !(flags&(SDL_WINDOW_MINIMIZED|SDL_WINDOW_HIDDEN));
     };
     focused=foreground();
-    std::optional<uint32_t> presented;
+    // A long event-loop stall must not look like a recent presentation
+    // merely because the simulated 32-bit device tick wrapped back around.
+    using Clock=std::chrono::steady_clock;
+    std::optional<Clock::time_point> presented;
     auto fresh=[&] {
-        return presented && SDL_GetTicks()-*presented<VirtualVox::presentationMs;
+        return presented && Clock::now()-*presented<std::chrono::milliseconds(VirtualVox::presentationMs);
     };
     auto action=[&](Panel::Control control,bool once) {
         // Buffered input may still make things quieter, never unmute,
@@ -154,7 +158,7 @@ int main() {
         // Drain buffered presses against an invalid frame first.
         if(!focused || !foreground() || (presented && !fresh())) suspend();
         else {
-            presented=now;
+            presented=Clock::now();
             if(epoch && !app.visible(epoch,now)) suspend();
         }
         if(now-last>=20) {

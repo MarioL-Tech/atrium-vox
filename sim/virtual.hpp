@@ -68,7 +68,8 @@ private:
     std::optional<VoiceDraft> headphones;
     VoiceGrant grant;
     Ticket ticket=0;
-    uint32_t endpoint=0,sequence=0,position=0,expires=0;
+    uint32_t endpoint=0,sequence=0,position=0;
+    GrantWindow playbackWindow{0};
     unsigned serial=0;
     bool muted=false,previewed=false,interrupted=false;
     void observe(const Json& e) { if(input.observe) input.observe(e); }
@@ -83,14 +84,14 @@ private:
         grant.capture=false;
         grant.playback=true;
         ++grant.stream;
-        expires=now+10000;
+        playbackWindow={now,10000};
         if(routes.current==Out::Headphones) {
             grant.device="headphones-01";
             grant.session="session-02";
             grant.privateSink=true;
             headphones.emplace(grant,VoiceDraft::Direction::Playback,routes.privacy);
         } else if(routes.current==Out::Vox && !routes.privacy) {
-            speaker.emplace(mode,ticket,input.grant,grant,false,expires);
+            speaker.emplace(mode,ticket,input.grant,grant,false,playbackWindow);
         } else return false;
         auto start=synthetic::event(grant,"playback.start");
         start["format"]="pcm_s16le_24000_mono";
@@ -102,7 +103,7 @@ private:
         return true;
     }
     void play(uint32_t now) {
-        if(now>=expires) { stop(); return; }
+        if(!playbackWindow.remaining(now)) { stop(); return; }
         if(position<peer.answer.size()) {
             auto frame=synthetic::playbackFrame(grant,position,peer.answer[position]);
             if(receive(frame,now)!=Result::Frame ||
@@ -134,6 +135,7 @@ public:
     bool active() const { return mode.on(); }
     bool stopped() const { return interrupted; }
     bool remotePlaying() const { return bool(headphones); }
+    unsigned buffered() const { return view().pending()+headphoneQueue.pending(); }
     bool choose(Script line) {
         if(active() || waiting()) return false;
         routes.text.reset();
@@ -206,14 +208,16 @@ public:
         // Reject old bindings before considering their callback clock.
         if(headphones) {
             if(!headphones->matches(e)) return Result::Ignore;
-            if(now>=expires) { stop(); return Result::Ignore; }
+            if(!playbackWindow.remaining(now)) { stop(); return Result::Ignore; }
         }
         observe(e);
         auto result=speaker ? speaker->receive(e,now) :
             headphones->receivePlayback(e,[&](uint32_t n,const Block& b) {
             return headphoneQueue.push(n,b,now);
         });
-        if(result==Result::Fault || result==Result::Stop) stop();
+        // The local bridge may have retired its grant during receive().
+        // Release that bridge too, so it cannot block a later opt-in.
+        if(!active() || result==Result::Fault || result==Result::Stop) stop();
         return result;
     }
     // Single serialized 20 ms host step. Never catch up by replaying input.
@@ -246,7 +250,7 @@ public:
             if(!input.ended || input.pcm.empty()) { stop(); return; }
             input.clear();
             routes.text.emplace(input.grant.request,peer.script.question);
-            Candidate admission(mode,input.grant,endpoint+5000);
+            Candidate admission(mode,input.grant,GrantWindow{endpoint,5000});
             if(!admission.resolve(ticket,input.grant,demo::Context::SpokenAnswer,now)) {
                 routes.text.reset();
                 stop();

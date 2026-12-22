@@ -11,16 +11,16 @@ class Candidate {
     demo::Conversation& mode;
     const Ticket ticket;
     const VoiceGrant binding;
-    const std::optional<uint32_t> grantUntil;
+    const std::optional<GrantWindow> grant;
 public:
     Candidate(demo::Conversation& device,const VoiceGrant& capture,
-              std::optional<uint32_t> expires)
-        :mode(device),ticket(device.candidate()),binding(capture),grantUntil(expires) {}
+              std::optional<GrantWindow> expires)
+        :mode(device),ticket(device.candidate()),binding(capture),grant(expires) {}
     Candidate(const Candidate&)=delete;
 
     bool resolve(Ticket id,const VoiceGrant& current,demo::Context context,uint32_t now) {
         if(!ticket || id!=ticket || mode.candidate()!=ticket) return false;
-        if(!grantUntil || now>=*grantUntil || !current.capture ||
+        if(!grant || !grant->remaining(now) || !current.capture ||
            VoiceDraft(binding,VoiceDraft::Direction::Capture).retired() ||
            current.installation!=binding.installation || current.device!=binding.device ||
            current.session!=binding.session || current.request!=binding.request ||

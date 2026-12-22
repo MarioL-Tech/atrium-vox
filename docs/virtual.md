@@ -61,6 +61,22 @@ Private output moves only the headphone meter. No chat cancellation,
 transfer or replay follows Stop. Changing speaker or privacy during a turn
 interrupts it. This is a desktop simulation, not physical scanout proof.
 
+## Clock boundaries
+
+The desktop measures a 5 s candidate window from the endpoint and a
+10 s playback window from the grant, not from the latest frame. Both
+dummy sinks reject playback at equality and discard queued blocks.
+The host test checks callbacks and driver ticks at 9999, 10000, 10001
+and 13000 ms, including grants that open or expire at counter zero.
+An unrelated callback cannot expire the current grant.
+
+Unsigned elapsed time handles one boundary crossing **only when actual
+elapsed time is less than a full 32-bit millisecond cycle**. A complete
+cycle can look like no delay. The SDL presentation watchdog therefore
+uses a separate host steady clock. This is not a suspend-time guarantee
+or a way to compare remote clocks. HF1 fixture deadlines still use their
+original zero origin; no wire format or product timeout is implied.
+
 ## Desktop rendering
 
 The panel fits inside smaller usable desktops without enlarging the

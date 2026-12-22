@@ -12,7 +12,7 @@ class ConversationPlayback {
     const Ticket ticket;
     VoiceDraft output;
     // Synthetic common clock only. Not a network timestamp.
-    const std::optional<uint32_t> until;
+    const std::optional<GrantWindow> window;
     bool started=false,draining=false;
 
     void cancel() {
@@ -23,7 +23,7 @@ class ConversationPlayback {
     // Local mute/stop can retire the ticket without a network event.
     // Check ownership before using a delayed callback's clock.
     bool current(uint32_t now) {
-        if((until && now>=*until) ||
+        if((window && !window->remaining(now)) ||
            (started && (mode.reply!=ticket || !mode.granted || !mode.check(now)))) {
             cancel();
             return false;
@@ -33,8 +33,8 @@ class ConversationPlayback {
 public:
     ConversationPlayback(demo::Conversation& conversation,Ticket id,
                          const VoiceGrant& candidate,const VoiceGrant& grant,
-                         bool privateReply,std::optional<uint32_t> expires=std::nullopt)
-        :mode(conversation),ticket(id),output(grant,VoiceDraft::Direction::Playback),until(expires) {
+                         bool privateReply,std::optional<GrantWindow> expires=std::nullopt)
+        :mode(conversation),ticket(id),output(grant,VoiceDraft::Direction::Playback),window(expires) {
         // Match the independently bound local capture session and request.
         // Capture and playback stream generations are direction-specific.
         if(!id || !candidate.capture || privateReply || grant.privateSink ||
@@ -50,7 +50,7 @@ public:
             return started && mode.playback(ticket,seq,block,now);
         });
         if(result==Result::Start) {
-            if(!mode.startLocal(ticket,false,now,until ? *until-now : 0)) {
+            if(!mode.startLocal(ticket,false,now,window ? window->remaining(now) : 0)) {
                 output.retire();
                 return Result::Ignore;
             }

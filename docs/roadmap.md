@@ -56,6 +56,10 @@ is selected by a test result.
   observations) individually, including gap-and-read. The aggregate
   case passes with a terminal snapshot appended in memory. Incomplete
   and revoked traces remain tests for the separate decoded reader.
+- [x] Desktop grant timing: wrapping a deadline could reject fresh
+  playback or let a late headphone block through. Checked bounded
+  counter wrap on both simulated sinks, queued and direct callbacks,
+  driver ticks, stale bindings and fresh opt-in. See [limits](virtual.md#clock-boundaries).
 - [x] Tested delayed stream end and driver completion after mute, expiry,
   disconnect, stop and revocation. Ten queue/driver cases preserve late
   text and the new opt-in. A retired bridge now ignores even playback.end.
