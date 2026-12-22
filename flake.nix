@@ -51,10 +51,17 @@
             nativeBuildInputs = [ pkgs.pkg-config ];
             buildInputs = desktop;
           };
+          talkShell = pkgs.mkShell {
+            nativeBuildInputs = [ pkgs.pkg-config pkgs.python3 pkgs.fontconfig ];
+            buildInputs = desktop ++ [ pkgs.SDL2_ttf pkgs.whisper-cpp ];
+          };
         });
     in {
       packages = each (s: targets.${s}.packages);
       checks = each (s: targets.${s}.checks);
-      devShells = each (s: { default = targets.${s}.shell; });
+      devShells = each (s: {
+        default = targets.${s}.shell;
+        talk = targets.${s}.talkShell;
+      });
     };
 }

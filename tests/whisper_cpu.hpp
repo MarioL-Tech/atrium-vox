@@ -2,6 +2,7 @@
 #include <whisper.h>
 #include <ggml-backend.h>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <memory>
 #include <stdexcept>
@@ -16,14 +17,16 @@ struct DecodeWindow {
     using Clock=std::chrono::steady_clock;
     Clock::time_point deadline;
     unsigned checks=0;
-    bool expired() const { return Clock::now()>=deadline; }
+    const std::atomic<bool>* cancelled=nullptr;
+    bool expired() const { return (cancelled && cancelled->load()) || Clock::now()>=deadline; }
     static bool abort(void* data) {
         auto& self=*static_cast<DecodeWindow*>(data);
         ++self.checks;
         return self.expired();
     }
 };
-// Host-only, fixed synthetic clips. One context, sequential CPU decodes.
+// Host-only. One context, sequential CPU decodes. Desktop sessions use
+// baseline=true to avoid the synthetic German regression prompt.
 // Do not cache prompts, append prior turns or print recognizer output.
 class Recognizer {
     std::unique_ptr<whisper_context,decltype(&whisper_free)> ctx{nullptr,whisper_free};

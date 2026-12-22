@@ -66,6 +66,11 @@ See [Studio instructions](docs/studio.md) and [SuperMini memory budget](docs/cap
 
 ## Virtual Vox: offline conversation demos
 
+For **real microphone input** see [Voice conversation](docs/talk.md).
+The separate owner-operated app uses local CPU recognition, a scoped
+Actuarius session and optional local speech. It starts with the mic off.
+The demos below remain synthetic.
+
 With the [desktop dependencies](docs/virtual.md), run:
 
 ```sh

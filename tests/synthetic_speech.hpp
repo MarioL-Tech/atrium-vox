@@ -40,15 +40,20 @@ static auto packSpeech(const std::vector<float>& output,long count,double expect
     return clip;
 }
 
-// Fixed text only. Synchronous callback, no sound device or file output.
+// Synchronous plain text, no markup, sound device or file output.
+// A caller may additionally cap the buffered duration of a spoken reply.
+static size_t limitSamples=0;
+static bool truncated=false;
 template<unsigned Hz>
-static auto tryGenerate(const char* voice,int speed,const char* text) {
+static auto tryGenerate(const char* voice,int speed,const char* text,unsigned maxSeconds=0) {
     using Blocks=std::vector<std::array<int16_t,Hz/50>>;
     std::vector<float> input;
+    truncated=false;
+    limitSamples=size_t(rate)*maxSeconds;
     if(rate<16000 || espeak_SetVoiceByName(voice)!=EE_OK ||
        espeak_SetParameter(espeakRATE,speed,0)!=EE_OK ||
        espeak_Synth(text,std::strlen(text)+1,0,POS_CHARACTER,0,espeakCHARS_UTF8,
-                    nullptr,&input)!=EE_OK || input.empty()) return Blocks{};
+                    nullptr,&input)!=EE_OK || input.empty() || truncated) return Blocks{};
     std::vector<float> output(input.size()*2);
     SRC_DATA src{};
     src.data_in=input.data();
@@ -79,6 +84,10 @@ static bool tryInit() {
     espeak_SetSynthCallback([](short* pcm,int n,espeak_EVENT* events)->int {
         if(pcm && n>0) {
             auto& out=*static_cast<std::vector<float>*>(events->user_data);
+            if(limitSamples && out.size()+size_t(n)>limitSamples) {
+                truncated=true;
+                return 1;
+            }
             for(int i=0;i<n;++i) out.push_back(pcm[i]/32768.f);
         }
         return 0;

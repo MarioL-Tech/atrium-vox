@@ -47,6 +47,12 @@ original checkout. Check targets: simulator compilation, core, and voice
 (including text recovery, voice contract and HF1). No speech weights or
 external services are needed.
 
+The separate `nix develop "$ref#talk"` shell adds SDL2_ttf,
+whisper.cpp, fontconfig and Python for the owner-operated
+[conversation app](talk.md). Run its build and launcher in the original
+Vox checkout, not the temporary export. The shell includes no model,
+Relay checkout, account or automatic device access.
+
 For disconnected work use only verified local inputs. With the locked
 nixpkgs source already present, evaluate without building:
 

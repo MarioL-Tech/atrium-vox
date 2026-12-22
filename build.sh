@@ -4,9 +4,25 @@ cd "$(dirname "$0")"
 mkdir -p build
 compile=("${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -pedantic -O2)
 case "${1:-all}" in
-  all|test|sim|voice|studio|relay|voice-contract|onboarding|wake-probe|conversation|pipeline|virtual|virtual-trial) ;;
-  *) echo 'Usage: bash build.sh [all|test|sim|voice|studio|relay|voice-contract|onboarding|wake-probe|conversation|pipeline|virtual|virtual-trial]' >&2; exit 2 ;;
+  all|test|sim|voice|studio|relay|voice-contract|onboarding|wake-probe|conversation|pipeline|virtual|virtual-trial|talk|talk-check) ;;
+  *) echo 'Usage: bash build.sh [all|test|sim|voice|studio|relay|voice-contract|onboarding|wake-probe|conversation|pipeline|virtual|virtual-trial|talk|talk-check]' >&2; exit 2 ;;
 esac
+if [[ ${1:-all} == talk || ${1:-all} == talk-check ]]; then
+  modules=(whisper espeak-ng samplerate nlohmann_json sdl2 SDL2_ttf)
+  pkg-config --exists "${modules[@]}" || { echo "Check development packages: ${modules[*]}" >&2; exit 2; }
+  flags=$(pkg-config --cflags --libs "${modules[@]}")
+  libdir=$(pkg-config --variable=libdir whisper)
+  compile+=(-pthread -DVOX_GGML_LIBDIR="\"$libdir\"")
+  if [[ $1 == talk-check ]]; then
+    "${compile[@]}" tests/local_voice.cpp $flags -o build/local-voice
+    "${compile[@]}" -DVOX_TALK_CHECK sim/talk.cpp $flags -o build/vox-talk-check
+    echo 'Synthetic only: bash tests/talk.sh'
+  else
+    "${compile[@]}" sim/talk.cpp $flags -o build/vox-talk
+    echo 'Owner only: see docs/talk.md before running bash talk.sh --offline'
+  fi
+  exit
+fi
 if [[ ${1:-all} == virtual || ${1:-all} == virtual-trial ]]; then
   command -v "${compile[0]}" >/dev/null 2>&1 ||
     { echo 'Virtual Vox needs a C++17 compiler. Check CXX or c++ on PATH.' >&2; exit 2; }

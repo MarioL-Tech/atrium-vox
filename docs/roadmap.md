@@ -1,8 +1,9 @@
 # Vox offline integration roadmap
 
-Only synthetic local tests are enabled here. The board does not run this
-conversation stack. No protocol version, model, transport or product timeout
-is selected by a test result.
+The [owner-operated conversation preview](talk.md) is a separate
+desktop target. Automated checks use generated speech, private displays,
+offline Relay and silent outputs only. The board does not run this stack.
+No protocol version, model, transport or product timeout is selected by a test result.
 
 ## Desktop queue
 
@@ -169,9 +170,17 @@ is selected by a test result.
 - [x] Early Stop sends nothing. In the lost-final walkthrough Relay
   saves one row but the window never receives the final. The draft
   clears, delivery is unconfirmed and no retry occurs.
-- [ ] Decision needed before a manual trial: only the owner should
-  press Start in a visible test window. The private display runner
-  supplies its own input and is not an owner-operated desktop demo.
+- [x] Separate `talk` app: explicit listening and text sharing, local
+  Whisper CPU recognition, one scoped Actuarius session and opt-in
+  local eSpeak output. No automatic input on launch. Generated DE and
+  EN first questions and follow-ups through offline Relay retained the
+  first question and produced two dummy outputs after one Start.
+  The earlier trial remains a known-transcript comparison.
+- [ ] Check the actual SDL input callback against generated PCM,
+  including stalled presentation, overflow and fresh rearm.
+- [ ] Owner only: try the microphone and named output offline first.
+  ChatGPT confirmation, audible routing, latency and ambient rejection
+  require separate real-world checks.
 - [x] On 560×364 the old launch margins left only 517×329. Prefer a
   550×350 client when it fits. Check exact fit, first Start, refusal
   one pixel short on either axis and fresh activation after resize.

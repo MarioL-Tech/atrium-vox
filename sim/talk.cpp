@@ -1,0 +1,237 @@
+#define SDL_MAIN_HANDLED
+#include "talk_session.hpp"
+#include "../firmware/display/face.hpp"
+#include <SDL_ttf.h>
+#include <memory>
+
+namespace vt=vox::talk;
+using namespace vt;
+namespace {
+constexpr SDL_Color ink{10,14,31,255},paper{233,241,252,255},sub{170,190,218,255},
+                    mint{93,228,209,255},pink{255,135,162,255},card{23,34,58,255};
+constexpr int width=960,height=640;
+enum Action { None, Language, Consent, Destination, Public, Start, Stop, Mute, Exit };
+struct Button { Action action; SDL_Rect box; };
+constexpr Button buttons[]={
+    {Language,{386,106,210,47}}, {Consent,{386,326,544,48}},
+    {Destination,{386,390,544,48}}, {Public,{386,449,544,48}},
+    {Start,{28,556,282,57}}, {Stop,{324,556,181,57}},
+    {Mute,{518,556,206,57}}, {Exit,{738,556,192,57}}
+};
+Action hit(int x,int y) {
+    SDL_Point p{x,y};
+    for(auto b:buttons) if(SDL_PointInRect(&p,&b.box)) return b.action;
+    return None;
+}
+struct Canvas {
+    SDL_Renderer* r;
+    SDL_Texture* eyes;
+    TTF_Font *body,*heading;
+    vox::Color pixels[240][240]{};
+    void span(int x,int y,int n,vox::Color c) { std::fill_n(&pixels[y][x],n,c); }
+    void box(SDL_Rect b,SDL_Color c) {
+        if(SDL_SetRenderDrawColor(r,c.r,c.g,c.b,255) || SDL_RenderFillRect(r,&b))
+            throw std::runtime_error("paint");
+    }
+    void text(SDL_Rect b,const std::string& line,SDL_Color c=paper,bool large=false,int scroll=0) {
+        if(line.empty()) return;
+        auto font=large ? heading : body;
+        std::unique_ptr<SDL_Surface,decltype(&SDL_FreeSurface)> s(
+            TTF_RenderUTF8_Blended_Wrapped(font,line.c_str(),c,b.w),SDL_FreeSurface);
+        if(!s) throw std::runtime_error("text");
+        std::unique_ptr<SDL_Texture,decltype(&SDL_DestroyTexture)> t(
+            SDL_CreateTextureFromSurface(r,s.get()),SDL_DestroyTexture);
+        SDL_Rect src{0,std::clamp(scroll,0,std::max(0,s->h-b.h)),std::min(b.w,s->w),std::min(b.h,s->h)};
+        b.w=src.w; b.h=src.h;
+        if(!t || SDL_RenderCopy(r,t.get(),&src,&b)) throw std::runtime_error("label");
+    }
+    void button(Action a,const std::string& title,bool on=false,bool enabled=true) {
+        for(auto b:buttons) if(b.action==a) {
+            box(b.box,!enabled ? SDL_Color{18,25,42,255} : on ? (a==Stop ? pink : mint) : card);
+            text({b.box.x+12,b.box.y+11,b.box.w-22,b.box.h-12},title,!enabled ? sub : on ? ink : paper);
+        }
+    }
+    void paint(Session& s,bool live,Time now,int scroll) {
+        const bool setup=s.stage==Stage::Setup,closed=s.stage==Stage::Closed;
+        auto state=closed ? vox::State::Muted : setup ? vox::State::Idle :
+            s.stage==Stage::Listening ? vox::State::Listening :
+            s.stage==Stage::Quiet ? vox::State::Settling :
+            s.stage==Stage::Speaking ? vox::State::Speaking : vox::State::Processing;
+        const char* status=closed ? "Session ended" : setup ? "Mic off" :
+            s.stage==Stage::Listening ? "Listening" : s.stage==Stage::Decoding ? "Local recognition" :
+            s.stage==Stage::Waiting ? "Waiting for Relay" : s.stage==Stage::Synthesis ? "Local synthesis" :
+            s.stage==Stage::Speaking ? "Speaking" : "Mic off · pause";
+        box({0,0,width,height},ink);
+        text({28,23,340,46},"Virtual Vox",mint,true);
+        text({386,25,548,42},live ? "Actuarius  /  ChatGPT" : "Actuarius  /  Offline Relay",paper,true);
+        std::memset(pixels,0,sizeof pixels);
+        vox::face(*this,state,SDL_GetTicks());
+        SDL_Rect dst{26,86,320,320};
+        if(SDL_UpdateTexture(eyes,nullptr,pixels,sizeof pixels[0]) || SDL_RenderCopy(r,eyes,nullptr,&dst))
+            throw std::runtime_error("eyes");
+        text({28,422,348,42},status,s.stage==Stage::Listening ? pink : mint,true);
+        text({28,470,335,59},closed ? "Mic off · no replay" :
+             std::to_string(s.seconds(now))+"s left · 5 min maximum\n"+(s.de ? "Deutsch" : "English"),sub);
+        if(setup) {
+            button(Language,s.de ? "DE  /  Switch to EN" : "EN  /  Switch to DE");
+            text({610,115,319,35},"One speaker · quiet room",mint);
+            text({386,170,545,149},live ?
+                "Audio stays here. Relay checks final transcripts locally. Eligible text and this session’s context go to OpenAI. No tools or approvals. Listening resumes after replies. Stop ends the session." :
+                "Local mic and recognition. Final text goes to disposable offline Relay, not a provider. No tools or approvals. Listening resumes after replies. Stop ends the session.");
+            button(Consent,s.consent ? "✓  I agree to this listening and text sharing" :
+                                       "C   Allow listening and text sharing",s.consent);
+            button(Destination,s.output().empty() ? "O   Private · text only    /    choose output" :
+                   "O   "+s.output());
+            button(Public,s.publicOutput ? "✓  Public conversation · speech enabled" :
+                   "P   Allow speech for non-private answers",s.publicOutput,!s.output().empty());
+        } else {
+            box({381,90,553,105},card);
+            text({398,101,520,26},"YOU   /   local transcript",mint);
+            text({398,131,520,58},s.heard.empty() ? "—" : s.heard);
+            box({381,208,553,246},card);
+            text({398,220,520,27},"ACTUARIUS   /   scroll with wheel or arrows",mint);
+            text({398,255,520,183},s.ignored ? "No reply · ignored by local Relay" :
+                 s.reply.empty() ? "—" : s.reply,paper,false,scroll);
+            text({388,465,541,40},closed ? "Output off" : s.publicOutput ?
+                 "Speech  /  "+s.output() : "Text only  /  no playback",sub);
+        }
+        text({28,514,910,37},s.notice,closed ? pink : sub);
+        button(Start,setup ? "Enter   Begin session" : "One session",setup && s.consent,setup && s.consent);
+        button(Stop,"X   Stop",s.running(),!closed);
+        button(Mute,"M   Mute & end",false,!closed);
+        button(Exit,"Esc   Close");
+    }
+};
+
+int run(const char* model,const char* font,bool live,Time ready) {
+    Channel pipe;
+    if(!pipe.connect()) return 2;
+    LocalVoice voice(model);
+    Session s(voice,pipe,ready);
+    std::unique_ptr<SDL_Window,decltype(&SDL_DestroyWindow)> win(
+        SDL_CreateWindow("Virtual Vox",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,width,height,0),
+        SDL_DestroyWindow);
+    if(!win) return 1;
+    std::unique_ptr<SDL_Renderer,decltype(&SDL_DestroyRenderer)> renderer(
+        SDL_CreateRenderer(win.get(),-1,SDL_RENDERER_SOFTWARE),SDL_DestroyRenderer);
+    if(!renderer) return 1;
+    std::unique_ptr<SDL_Texture,decltype(&SDL_DestroyTexture)> eyes(
+        SDL_CreateTexture(renderer.get(),SDL_PIXELFORMAT_RGB565,SDL_TEXTUREACCESS_STREAMING,240,240),SDL_DestroyTexture);
+    std::unique_ptr<TTF_Font,decltype(&TTF_CloseFont)> body(TTF_OpenFont(font,18),TTF_CloseFont),
+        heading(TTF_OpenFont(font,28),TTF_CloseFont);
+    if(!body || !heading || !eyes) return 1;
+    Canvas ui{renderer.get(),eyes.get(),body.get(),heading.get()};
+    auto front=[&] {
+        auto flags=SDL_GetWindowFlags(win.get());
+        return SDL_GetKeyboardFocus()==win.get() && (flags&SDL_WINDOW_SHOWN) &&
+               !(flags&(SDL_WINDOW_MINIMIZED|SDL_WINDOW_HIDDEN));
+    };
+    bool running=true;
+    Time shown{};
+    Action pressed=None;
+    int scroll=0;
+    auto fresh=[&] { return front() && Clock::now()-shown<120ms; };
+    auto dispatch=[&](Action action) {
+        if(action==Exit) { running=false; return; }
+        if(action==Mute || action==Stop) { s.stop("Session ended locally. No retry or replay."); return; }
+        if(!fresh() || s.stage!=Stage::Setup) return;
+        shown={};
+        if(action==Consent) s.consent=!s.consent;
+        if(action==Language) s.de=!s.de;
+        if(action==Destination) s.choose();
+        if(action==Public && !s.output().empty()) s.publicOutput=!s.publicOutput;
+        if(action==Start) s.begin(Clock::now());
+    };
+    while(running) {
+        if(s.running() && !fresh()) s.stop("Focus lost or display stalled. Mic off.");
+        SDL_Event e;
+        while(running && SDL_PollEvent(&e)) {
+            if(e.type==SDL_QUIT || (e.type==SDL_WINDOWEVENT && e.window.event==SDL_WINDOWEVENT_CLOSE))
+                { running=false; break; }
+            if(e.type==SDL_WINDOWEVENT && (e.window.event==SDL_WINDOWEVENT_FOCUS_LOST ||
+               e.window.event==SDL_WINDOWEVENT_MINIMIZED || e.window.event==SDL_WINDOWEVENT_HIDDEN ||
+               e.window.event==SDL_WINDOWEVENT_MOVED || e.window.event==SDL_WINDOWEVENT_SIZE_CHANGED)) {
+                if(s.running()) s.stop("Window changed. Mic off.");
+                shown={}; pressed=None;
+            }
+            if(e.type==SDL_AUDIODEVICEREMOVED) s.deviceLost(e.adevice);
+            if(e.type==SDL_MOUSEWHEEL) scroll=std::clamp(scroll-e.wheel.y*60,0,200000);
+            if((e.type==SDL_MOUSEBUTTONDOWN || e.type==SDL_MOUSEBUTTONUP) && e.button.button==SDL_BUTTON_LEFT) {
+                auto a=hit(e.button.x,e.button.y);
+                bool quiet=a==Stop || a==Mute || a==Exit;
+                bool modified=SDL_GetModState()&(KMOD_CTRL|KMOD_GUI|KMOD_ALT|KMOD_MODE);
+                if(e.type==SDL_MOUSEBUTTONDOWN) pressed=quiet || (fresh() && !modified) ? a : None;
+                else {
+                    if(a==pressed && (quiet || !modified)) dispatch(a);
+                    pressed=None;
+                }
+            }
+            if(e.type!=SDL_KEYDOWN || e.key.repeat) continue;
+            pressed=None;
+            auto k=e.key.keysym.sym;
+            if(k==SDLK_ESCAPE) dispatch(Exit);
+            if(k==SDLK_x || k==SDLK_m) dispatch(Stop);
+            if(e.key.keysym.mod&(KMOD_CTRL|KMOD_GUI|KMOD_ALT|KMOD_MODE)) continue;
+            if(k==SDLK_UP) scroll=std::max(0,scroll-60);
+            if(k==SDLK_DOWN) scroll=std::min(200000,scroll+60);
+            if(k==SDLK_c) dispatch(Consent);
+            if(k==SDLK_o) dispatch(Destination);
+            if(k==SDLK_p) dispatch(Public);
+            if(k==SDLK_TAB) dispatch(Language);
+            if(k==SDLK_RETURN || k==SDLK_KP_ENTER) dispatch(Start);
+        }
+        if(!running) break;
+        auto stage=s.stage;
+        if(stage==Stage::Decoding) scroll=0;
+#ifdef VOX_TALK_CHECK
+        // State only; never put the reply, transcript or device name into a title.
+        static constexpr const char* names[]={"Setup","Listening","Decoding","Waiting",
+            "Synthesis","Speaking","Quiet","Closed"};
+        std::string title=std::string("Vox check | ")+names[int(stage)];
+        if(s.consent) title+=" | Consent";
+        if(s.publicOutput) title+=" | Public";
+        if(s.ignored) title+=" | Ignored";
+        if(!s.reply.empty() && !s.publicOutput) title+=" | Text";
+        if(s.reply.find("Previous: ")!=std::string::npos) title+=" | Context";
+        if(title!=SDL_GetWindowTitle(win.get())) SDL_SetWindowTitle(win.get(),title.c_str());
+#endif
+        auto paint=Clock::now();
+        ui.paint(s,live,paint,scroll);
+        SDL_RenderPresent(renderer.get());
+        SDL_PumpEvents();
+        auto now=Clock::now();
+        if(s.running() && (!front() || now-paint>=120ms || (shown!=Time{} && now-shown>=120ms)))
+            s.stop("Display not current. Mic off.");
+        shown=front() ? now : Time{};
+        // A focus or Stop event queued during rendering wins over the
+        // next microphone open, transcript submission or output write.
+        if(now>=s.limit() || !(SDL_HasEvent(SDL_QUIT) || SDL_HasEvent(SDL_WINDOWEVENT) ||
+           SDL_HasEvent(SDL_AUDIODEVICEREMOVED) || SDL_HasEvent(SDL_KEYDOWN) ||
+           SDL_HasEvent(SDL_MOUSEBUTTONDOWN) || SDL_HasEvent(SDL_MOUSEBUTTONUP))) s.advance(now,stage);
+        SDL_WaitEventTimeout(nullptr,s.running() ? 12 : 32);
+    }
+    s.stop("Closed");
+    return 0;
+}
+}
+
+int main(int argc,char** argv) try {
+    if(argc!=5) return 2;
+    bool live=std::string_view(argv[1])=="--chatgpt";
+    if(!live && std::string_view(argv[1])!="--offline") return 2;
+#ifdef VOX_TALK_CHECK
+    if(live) return 2;
+    SDL_setenv("SDL_AUDIODRIVER","dummy",1);
+#endif
+    SDL_SetMainReady();
+    SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION,"0");
+    if(SDL_Init(SDL_INIT_VIDEO) || TTF_Init()) throw std::runtime_error("desktop");
+    auto ready=Time(std::chrono::nanoseconds(std::stoll(argv[4])));
+    int code=run(argv[2],argv[3],live,ready);
+    TTF_Quit();
+    SDL_Quit();
+    return code;
+} catch(...) {
+    std::fputs("Virtual Vox: check local multilingual model, font, voices and graphical session.\n",stderr);
+    return 1;
+}
