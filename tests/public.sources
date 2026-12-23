@@ -45,6 +45,7 @@ firmware/esp32c3/check.py
 firmware/esp32c3/local_sign.py
 firmware/esp32c3/main/CMakeLists.txt
 firmware/esp32c3/main/browsers.hpp
+firmware/esp32c3/main/display_first.hpp
 firmware/esp32c3/main/lan.hpp
 firmware/esp32c3/main/lan_server.hpp
 firmware/esp32c3/main/main.cpp
@@ -104,6 +105,7 @@ tests/bus_probe.hpp
 tests/capture16.cpp
 tests/check.cpp
 tests/conversation.cpp
+tests/display_first.cpp
 tests/dual_speech.cpp
 tests/german_score.hpp
 tests/greetings.cpp

@@ -5,6 +5,25 @@ desktop target. Automated checks use generated speech, private displays,
 offline Relay and silent outputs only. The board does not run this stack.
 No protocol version, model, transport or product timeout is selected by a test result.
 
+## Native display preparation
+
+The last documented signed installation is release 5, not a live slot
+check. The desktop conversation and optional dual-input experiments do
+not run in that application. Do not increment the release to reinstall it.
+
+- [x] `bash build-c3.sh display-test` checks the idle eyes and ring against
+  the full renderer. A synchronous fake panel receives 30 eight-row RGB565
+  strips. No commands before readiness, no further transfer after a fault.
+  The prepared writer in `firmware/esp32c3/main/display_first.hpp` has no
+  production caller. An offline C3 object check compiled it alongside the
+  rollback application with unresolved panel and release symbols, not a
+  linked, signed or installable firmware image.
+- [ ] Confirm controller, 240×240 addressing, color order, supply, signal
+  mapping and backlight circuit before implementing the board adapter.
+  Do not treat successful SPI writes as evidence that the panel is visible.
+  Keep audio disabled. Preserve the existing profile, update trust, A/B
+  checks and station/HTTPS health interval; verify recovery before updating.
+
 ## Desktop queue
 
 - [x] [Guided DE/EN pair](virtual.md): previous answer stays visible

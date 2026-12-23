@@ -1,0 +1,40 @@
+#pragma once
+#include "../../display/face.hpp"
+#include <cstring>
+
+namespace vox {
+// One idle face for a 240x240, zero-offset DCS panel already configured
+// for RGB565. No pin selection, controller initialization or backlight.
+// Keep this object off the task stack. The sink must finish each command
+// and its data synchronously; reject the frame on the first failure.
+class DisplayFirst {
+    uint8_t bytes[8][240][2]{};
+    int top=0;
+    bool attempted=false;
+public:
+    void span(int x,int y,int n,Color c) {
+        if (y<top || y>=top+8) return;
+        for (int i=std::max(0,x); i<std::min(240,x+n); ++i) {
+            auto& pixel=bytes[y-top][i];
+            pixel[0]=uint8_t(c>>8);
+            pixel[1]=uint8_t(c);
+        }
+    }
+
+    template<class Panel>
+    bool show(Panel& panel) {
+        if (attempted || !panel.ready()) return false;
+        attempted=true;
+        const uint8_t columns[]={0,0,0,239};
+        for (top=0;top<240;top+=8) {
+            std::memset(bytes,0,sizeof bytes);
+            face(*this,State::Idle,0);
+            const uint8_t rows[]={0,uint8_t(top),0,uint8_t(top+7)};
+            if (!panel.send(0x2a,columns,sizeof columns) ||
+                !panel.send(0x2b,rows,sizeof rows) ||
+                !panel.send(0x2c,bytes,sizeof bytes)) return false;
+        }
+        return true;
+    }
+};
+}

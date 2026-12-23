@@ -33,6 +33,11 @@ fi
 mkdir -p "$out"
 python3 "$src/check.py"
 case "${1:-build}" in
+  display-test)
+    "${CXX:-c++}" -std=c++17 -Os -Wall -Wextra -Werror -fno-exceptions -fno-rtti \
+      tests/display_first.cpp -o "$out/host-display-first"
+    "$out/host-display-first"
+    exit ;;
   ota-test)
     "${CXX:-c++}" -std=c++17 -Os -Wall -Wextra -Werror tests/update.cpp \
       $(pkg-config --cflags --libs mbedx509 mbedcrypto) -o "$out/host-update"
@@ -54,7 +59,7 @@ case "${1:-build}" in
     node tests/pair.cjs
     exit ;;
   build|setup|lan|ota) ;;
-  *) echo 'Usage: bash build-c3.sh [test|lan-test|ota-test|build|setup|lan|ota]' >&2; exit 2 ;;
+  *) echo 'Usage: bash build-c3.sh [test|display-test|lan-test|ota-test|build|setup|lan|ota]' >&2; exit 2 ;;
 esac
 if ! command -v idf.py >/dev/null || ! command -v riscv32-esp-elf-g++ >/dev/null; then
   echo 'Activate ESP-IDF with the ESP32-C3 toolchain first. No native image built.' >&2
