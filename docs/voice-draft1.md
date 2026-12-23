@@ -83,11 +83,12 @@ restart speech. See [the text-turn checkpoint](ecosystem.md).
 ## Synthetic microphone and push-to-talk path
 
 [Capture16](../firmware/audio/capture16.hpp) consumes one complete logical
-stereo bus block at a time. Select left **or** right explicitly. It treats
+stereo bus block at a time. Single-slot callers select left **or** right explicitly. It treats
 the top 24 bits of each selected slot as a signed sample, ignores the low
 byte, rounds to nearest (ties away from zero), saturates, and sends 640
-PCM16LE bytes to a synchronous fixture receiver. No stereo mix, speech
-recognition or microphone driver is implied.
+PCM16LE bytes to a synchronous fixture receiver. The separate opt-in
+[calibrated pair](dual16.md) produces exactly the same mono format.
+It is not enabled on any device or by default.
 
 With the optional capture gate attached, PTT requests the listening display.
 The listening state alone is not permission to read audio. Only the local

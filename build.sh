@@ -4,8 +4,8 @@ cd "$(dirname "$0")"
 mkdir -p build
 compile=("${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -pedantic -O2)
 case "${1:-all}" in
-  all|test|sim|voice|studio|relay|voice-contract|onboarding|wake-probe|conversation|pipeline|virtual|virtual-trial|talk|talk-check) ;;
-  *) echo 'Usage: bash build.sh [all|test|sim|voice|studio|relay|voice-contract|onboarding|wake-probe|conversation|pipeline|virtual|virtual-trial|talk|talk-check]' >&2; exit 2 ;;
+  all|test|sim|voice|studio|relay|voice-contract|onboarding|wake-probe|conversation|pipeline|dual-speech|virtual|virtual-trial|talk|talk-check) ;;
+  *) echo 'Usage: bash build.sh [all|test|sim|voice|studio|relay|voice-contract|onboarding|wake-probe|conversation|pipeline|dual-speech|virtual|virtual-trial|talk|talk-check]' >&2; exit 2 ;;
 esac
 if [[ ${1:-all} == talk || ${1:-all} == talk-check ]]; then
   modules=(whisper espeak-ng samplerate nlohmann_json sdl2 SDL2_ttf)
@@ -51,14 +51,20 @@ if [[ ${1:-all} == virtual || ${1:-all} == virtual-trial ]]; then
   echo 'Ready: ./build/virtual-vox (offline demo) or ./build/virtual-vox --help'
   exit
 fi
-if [[ ${1:-all} == pipeline ]]; then
+if [[ ${1:-all} == pipeline || ${1:-all} == dual-speech ]]; then
   if [[ ! -f ${VOX_WHISPER_MODEL:-} ]]; then
     echo 'Set VOX_WHISPER_MODEL to a trusted local multilingual whisper.cpp model file.' >&2
     exit 2
   fi
   ulimit -c 0
-  flags=$(pkg-config --cflags --libs whisper espeak-ng samplerate nlohmann_json mbedcrypto)
   libdir=$(pkg-config --variable=libdir whisper)
+  if [[ $1 == dual-speech ]]; then
+    flags=$(pkg-config --cflags --libs whisper espeak-ng samplerate)
+    "${compile[@]}" -DVOX_GGML_LIBDIR="\"$libdir\"" tests/dual_speech.cpp $flags -o build/dual-speech
+    ./build/dual-speech "$VOX_WHISPER_MODEL"
+    exit
+  fi
+  flags=$(pkg-config --cflags --libs whisper espeak-ng samplerate nlohmann_json mbedcrypto)
   "${compile[@]}" -DVOX_GGML_LIBDIR="\"$libdir\"" tests/pipeline.cpp $flags -o build/pipeline
   ./build/pipeline "$VOX_WHISPER_MODEL" "${@:2}"
   exit

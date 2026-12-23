@@ -2,6 +2,7 @@ build.sh
 firmware/audio/activity16.hpp
 firmware/audio/bus16.hpp
 firmware/audio/capture16.hpp
+firmware/audio/dual16.hpp
 firmware/audio/output.hpp
 firmware/audio/playback16.hpp
 firmware/communication/mock.hpp
@@ -38,6 +39,8 @@ tests/bus_probe.hpp
 tests/capture16.cpp
 tests/check.cpp
 tests/conversation.cpp
+tests/dual_speech.cpp
+tests/german_score.hpp
 tests/hf1.cpp
 tests/holdout.hpp
 tests/local_voice.cpp

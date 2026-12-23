@@ -3,6 +3,8 @@
 #include "bus_probe.hpp"
 #include <cassert>
 #include <cstdio>
+#include <chrono>
+#include <random>
 
 using namespace vox;
 
@@ -219,7 +221,141 @@ static void cancelGuard(int mode) {
     assert(!mic.ready() && port.aborts==1 && port.frames==unsigned(mode==3) && !relay.submissions);
 }
 
+using Path=Dual16::Path;
+
+static int pcm(const CaptureBlock& b,int i) {
+    int x=b[2*i]+256*b[2*i+1];
+    return x>=32768 ? x-65536 : x;
+}
+
+static Stereo16Bus shifted(int lag,int sign=1) {
+    std::mt19937 rng(309);
+    int noise[336];
+    for(auto& x:noise) x=2*(int(rng()%8000)-4000);
+    Stereo16Bus bus;
+    for(int i=0;i<320;++i)
+        bus[i]={uint32_t(noise[i+8])<<16,uint32_t(sign*noise[i+8-lag])<<16};
+    return bus;
+}
+
+static void dualTiming() {
+    for(int skew:{-2,0,2}) for(int delay=-5;delay<=5;++delay) {
+        Probe port;
+        Dual16 pair({80,skew,8192,true,true});
+        Capture16 mic(port,pair);
+        Mock relay;
+        Meter speaker;
+        Vox d(relay,speaker,&mic);
+        d.link(true);
+        d.mute(false);
+        d.talk(true);
+        auto id=mic.press();
+        int lag=skew+delay;
+        auto bus=shifted(lag,-1);
+        for(auto& x:bus) x[1]=uint32_t(slot16(x[1])/2)<<16;
+        assert(!d.micFrame(id,0,bus) && pair.last().path==Path::Idle);
+        assert(d.indicator(id,true));
+        // Independent, known perturbations survive at half amplitude.
+        bus[80][0]+=400u<<16;
+        bus[180+lag][1]-=300u<<16;
+        for(int n=0;n<2;++n) {
+            assert(d.micFrame(id,n,bus));
+            const auto peak=pair.last();
+            if(std::abs(delay)>4) {
+                assert(peak.path==Path::Outside);
+                assert(pcm(port.received,86)==slot16(bus[80][0]));
+                continue;
+            }
+            assert(peak.path==Path::Aligned && peak.delay==delay && peak.score>=990);
+            for(int i=0;i<320;++i) {
+                int j=i-6,k=j+lag;
+                int left=n || j>=0 ? slot16(bus[(j+320)%320][0]) : 0;
+                int right=n || k>=0 ? -2*slot16(bus[(k+320)%320][1]) : 0;
+                assert(pcm(port.received,i)==(left+right)/2);
+            }
+        }
+        d.talk(false);
+        assert(port.ends==1 && pair.last().path==Path::Idle);
+    }
+}
+
+static void dualSafety() {
+    Probe port;
+    Mock relay;
+    Meter speaker;
+    for(auto c:{Dual16::Calibration{}, {80,0,4096,false,false},{81,0,4096,false,true},
+                {60,3,4096,false,true},{40,0,8193,false,true}}) {
+        Dual16 bad(c);
+        Capture16 mic(port,bad);
+        Vox d(relay,speaker,&mic);
+        d.link(true); d.mute(false); d.talk(true);
+        assert(!mic.press() && !port.starts);
+    }
+    Dual16 pair({60,0,4096,false,true});
+    Capture16 mic(port,pair),duplicate(port,pair);
+    Vox other(relay,speaker,&duplicate);
+    other.link(true); other.mute(false); other.talk(true);
+    assert(!duplicate.press());
+    Vox d(relay,speaker,&mic);
+    d.link(true); d.mute(false); d.talk(true);
+    auto id=mic.press();
+    assert(d.indicator(id,true));
+    auto check=[&](const Stereo16Bus& b,Path expected) {
+        auto n=port.frames;
+        assert(d.micFrame(id,n,b) && pair.last().path==expected);
+        assert(!d.micFrame(id,n,b) && port.frames==n+1);
+        if(expected!=Path::Aligned)
+            for(int i=6;i<320;++i)
+                assert(pcm(port.received,i)==slot16(b[i-6][expected==Path::RightOnly]));
+    };
+    check({},Path::Quiet);
+    check(shifted(2,-1),Path::Inverted);
+    auto periodic=shifted(0);
+    for(int i=0;i<320;++i) periodic[i].fill(uint32_t(i%4<2 ? 2000 : -2000)<<16);
+    check(periodic,Path::Uncertain);
+    for(int s=0;s<2;++s) {
+        auto bad=shifted(0);
+        auto remaining=s ? Path::LeftOnly : Path::RightOnly;
+        for(auto& x:bad) x[s]=0;
+        check(bad,remaining);
+        for(auto& x:bad) x[s]=123u<<16;
+        check(bad,remaining);
+        bad=shifted(0);
+        bad[31][s]=s ? 0x7fffffffu : 0x80000000u;
+        check(bad,remaining);
+    }
+    auto fresh=shifted(0);
+    check(fresh,Path::Aligned);
+    for(int fault=0;fault<6;++fault) {
+        auto old=id;
+        switch(fault) {
+        case 0: d.mute(true); d.mute(false); break;
+        case 1: d.interrupt(); break;
+        case 2: assert(!d.indicator(id,false)); break;
+        case 3: assert(!d.micFrame(id,port.frames+1,fresh)); break;
+        case 4: port.grant=false; d.tick(100); port.grant=true; break;
+        case 5: {
+            auto bad=fresh;
+            bad[0].fill(0x80000000u);
+            assert(!d.micFrame(id,port.frames,bad));
+        }}
+        assert(!mic.press() && pair.last().path==Path::Idle && port.aborts==unsigned(fault+1));
+        d.talk(false); d.talk(true);
+        id=mic.press();
+        assert(id!=old && d.indicator(id,true) && !d.micFrame(old,0,fresh));
+        check(fresh,Path::Aligned);
+        for(int i=0;i<6;++i) assert(!pcm(port.received,i));
+    }
+    const auto start=std::chrono::steady_clock::now();
+    for(int i=0;i<1000;++i) assert(d.micFrame(id,port.frames,fresh));
+    auto elapsed=std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-start);
+    std::printf("PASS: dual aperture, fallback, clipping and retirement; pair %zu B; host %.2f us/block\n",
+                sizeof(pair),elapsed.count()/1000);
+}
+
 int main() {
+    dualTiming();
+    dualSafety();
     speakerGuard(false,0);
     speakerGuard(true,UINT32_MAX-470);
     for(int i=0;i<4;++i) cancelGuard(i);

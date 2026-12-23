@@ -285,6 +285,11 @@ No protocol version, model, transport or product timeout is selected by a test r
   nonzero block at 2383 ms (DE) and 2164 ms (EN) after endpoint. Mock
   stop took 380 / 360 ns respectively. Both discarded three queued
   blocks without replay or chat loss. Neither is acoustic latency.
+- [x] [Dual-slot capture](dual16.md): explicit synthetic calibration,
+  bounded time alignment, single-channel fallback and matched offline
+  speech comparisons. No default change, hardware driver or duplex mode.
+- [ ] Check calibration feasibility and failure rejection with synthetic
+  broadside probes before any separately authorized hardware evaluation.
 - [ ] Review any proposed new protocol behavior jointly before integrating.
   Raw test metadata is not authenticated. Decoded events alone cannot
   prove byte limits, duplicate handling, sender identity or permissions.

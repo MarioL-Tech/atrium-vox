@@ -1,9 +1,8 @@
 #pragma once
-#include "bus16.hpp"
+#include "dual16.hpp"
 
 namespace vox {
-using CaptureBlock = std::array<uint8_t,640>; // 320 mono PCM16LE samples
-enum class MicSlot { Left, Right };
+enum class MicSlot { Left, Right, Invalid };
 
 // Synchronous, non-reentrant fixture boundary. The receiver checks the
 // current grant. No pointer to a block may outlive frame(). No retries.
@@ -20,6 +19,7 @@ struct CapturePort {
 class Capture16 {
     CapturePort& port;
     const MicSlot slot;
+    Dual16* const pair;
     uint64_t serial=0,epoch=0;
     uint32_t next=0;
     bool started=false;
@@ -28,18 +28,16 @@ class Capture16 {
     bool settling=false,timing=false;
     uint32_t quietSince=0;
 
-    // Proposed INMP441 format: signed 24-bit sample in the high bits.
-    // Ignore the eight unused low bits, round to nearest (ties away from
-    // zero) and clip before encoding. Do not mix unverified mic channels.
-    static uint16_t convert(uint32_t word) {
-        const int32_t raw=int32_t(word>>8);
-        const int32_t sample=raw>=0x800000 ? raw-0x1000000 : raw;
-        const int32_t rounded=(sample+(sample<0 ? -128 : 128))/256;
-        return uint16_t(rounded>32767 ? 32767 : rounded);
-    }
 public:
     static constexpr uint32_t settleMs=120; // synthetic starting point only
-    Capture16(CapturePort& target,MicSlot channel):port(target),slot(channel) {}
+    Capture16(CapturePort& target,MicSlot channel):port(target),slot(channel),pair(nullptr) {}
+    // One exclusive processor for the lifetime of this gate. No global
+    // stereo buffer or implicit pairing for existing single-slot callers.
+    Capture16(CapturePort& target,Dual16& processor)
+        :port(target),slot(processor.claimed ? MicSlot::Invalid : MicSlot::Left),
+         pair(processor.claimed ? nullptr : &processor) { if(pair) pair->claimed=true; }
+    Capture16(const Capture16&)=delete;
+    ~Capture16() { if(pair) { pair->reset(); pair->claimed=false; } }
     uint64_t press() const { return epoch; }
     bool ready() const { return started && port.allowed(); }
 private:
@@ -61,11 +59,12 @@ private:
         epoch=0;
         next=0;
         started=false;
+        if(pair) pair->reset();
         if(notify) port.abort();
     }
     bool prepare() {
         cancel();
-        if(!port.allowed() || serial==UINT64_MAX ||
+        if(!port.allowed() || serial==UINT64_MAX || (pair && !pair->valid()) ||
            (slot!=MicSlot::Left && slot!=MicSlot::Right)) return false;
         // Only issue a display token once the output is quiet. A WAIT
         // frame's confirmation can never authorize a later listening frame.
@@ -88,12 +87,14 @@ private:
             return false;
         }
         CaptureBlock pcm;
-        for(unsigned i=0;i<input.size();++i) {
-            auto value=convert(input[i][unsigned(slot)]);
+        if(pair) {
+            if(!pair->process(input,pcm)) { cancel(); return false; }
+        } else for(unsigned i=0;i<input.size();++i) {
+            auto value=uint16_t(slot16(input[i][unsigned(slot)]));
             pcm[2*i]=uint8_t(value);
             pcm[2*i+1]=uint8_t(value>>8);
         }
-        bool accepted=port.frame(next,pcm);
+        bool accepted=port.allowed() && port.frame(next,pcm);
         volatile uint8_t* clear=pcm.data();
         for(unsigned i=0;i<pcm.size();++i) clear[i]=0;
         if(!accepted) { cancel(); return false; }
