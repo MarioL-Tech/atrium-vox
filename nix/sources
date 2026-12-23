@@ -35,6 +35,7 @@ sim/virtual.hpp
 sim/virtual_panel.hpp
 sim/voice_draft.hpp
 tests/activity16.cpp
+tests/aperture.cpp
 tests/bus_probe.hpp
 tests/capture16.cpp
 tests/check.cpp

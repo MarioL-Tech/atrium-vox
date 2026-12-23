@@ -122,3 +122,60 @@ the pair the best recognizer input. In the competing scenes 425 of
 573 aligned blocks chose a lag other than the desired source, including
 non-speech intervals. Do not equate spatial coherence with voice.
 This sample is too small to select a default or predict room performance.
+
+## Can an apparently good calibration be misleading?
+
+Yes. The [synthetic residual check](../tests/aperture.cpp) in
+`bash build.sh test` independently injects a 60 mm example with one
+sample of skew, opposite polarity and 2/3 sensitivity on the right.
+The proposed inverse correction is tested on seven independent
+broadband bursts: equidistant and both opposite endfire directions.
+The test rejects a rail anywhere, inadequate reference energy or
+residual energy over 1% in any burst. These are digital test criteria,
+not room acceptance thresholds. No profile is saved or enabled.
+
+An artificial copy of one slot with the expected skew and gain
+**passes the broadside check alone**. Direction reversal exposes it.
+The combined check rejects this copy, swapped channels, drifting skew,
+a fractional shift, polarity and gain errors, reflection, clipping,
+missing signal and unrelated data, plus four incorrect corrections.
+It cannot distinguish 60 from 65 mm here: both round to three samples.
+Physical spacing, slot identity, electrical release and independent
+mute still need separate checks. The paired gate also passes synthetic
+speaker interruption, normal drain, busy-driver and clock-wrap tests.
+
+## Why not steer only on speech-like frames?
+
+`bash build.sh dual-speech --signal-only` uses the same development
+libraries, but requires no model and performs no decode. The known
+clean source splits the data into active (RMS ≥160 PCM counts) and weak
+blocks for analysis only. A second counter tests retaining an alignment
+only if summed first-difference energy across both raw slots is below
+summed power. This counter changes neither capture nor recognition.
+
+| Scene | Active blocks | Aligned (wrong lag) | Retained (wrong lag) |
+|---|---:|---:|---:|
+| Clean | 354 | 281 (0) | 240 (0) |
+| Left first + hiss | 354 | 217 (1) | 194 (1) |
+| Right first + hiss | 354 | 180 (1) | 175 (1) |
+| Competing | 354 | 331 (183) | 204 (56) |
+
+In the competing case 242 additional weak blocks all tracked the wrong
+source and none survived the veto. Even on active blocks, 56/204 of the
+remaining matches were wrong. It also discarded 41 correct clean matches.
+Do not install this as a source selector or treat it as addressee detection.
+
+## What does rounding the lag cost?
+
+The capture test also samples a periodic 200–5850 Hz multitone with
+23 continuous delays from −2.75 to +2.75 samples in quarter steps.
+The second 20 ms frame includes history from the first. All five
+integer cases matched the delayed left reference exactly. All six
+half-bin cases fell back to left. The other twelve selected the nearest
+bin but mixed in a quarter-sample error: worst RMS deviation relative
+to the clean left waveform was 14.68%. This includes phase displacement,
+not just attenuation. A test-only linear interpolator supplied with the
+**true** delay still gave 9.52% worst deviation. This is not an available
+estimator or evidence that interpolation would improve recognition.
+Keep integer alignment experimental until the actual differential
+response and broadband delay stability are known.

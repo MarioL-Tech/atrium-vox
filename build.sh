@@ -52,7 +52,9 @@ if [[ ${1:-all} == virtual || ${1:-all} == virtual-trial ]]; then
   exit
 fi
 if [[ ${1:-all} == pipeline || ${1:-all} == dual-speech ]]; then
-  if [[ ! -f ${VOX_WHISPER_MODEL:-} ]]; then
+  if [[ $1 == dual-speech && ${2:-} == --signal-only ]]; then
+    VOX_WHISPER_MODEL=--signal-only
+  elif [[ ! -f ${VOX_WHISPER_MODEL:-} ]]; then
     echo 'Set VOX_WHISPER_MODEL to a trusted local multilingual whisper.cpp model file.' >&2
     exit 2
   fi
@@ -122,6 +124,8 @@ if [[ ${1:-all} != sim ]]; then
   ./build/playback16
   "${compile[@]}" tests/capture16.cpp -o build/capture16
   ./build/capture16
+  "${compile[@]}" tests/aperture.cpp -o build/aperture
+  ./build/aperture
   "${compile[@]}" tests/activity16.cpp -o build/activity16
   ./build/activity16
   "${compile[@]}" tests/conversation.cpp -o build/conversation

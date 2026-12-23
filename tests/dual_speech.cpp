@@ -5,6 +5,7 @@
 #include "../firmware/communication/mock.hpp"
 #include "../firmware/audio/activity16.hpp"
 #include <random>
+#include <memory>
 
 using namespace vox;
 using namespace synthetic;
@@ -79,7 +80,44 @@ struct Measure final : CapturePort {
     void abort() override { gate.abort(); }
 };
 
-static void compare(Recognizer& stt,const char* lang,const char* prompt) {
+// Test-only, noncausal oracle: classify blocks by the known clean
+// reference energy, never by words or the recognizer result. Separately
+// count what a causal first-difference veto could retain on the raw bus.
+struct Steering {
+    struct Counts {
+        unsigned total=0,aligned=0,wrong=0,kept=0,keptWrong=0;
+        void show(const char* label) const {
+            std::printf(" %s=%u aligned=%u wrong=%u retained=%u wrong=%u",
+                        label,total,aligned,wrong,kept,keptWrong);
+        }
+    } weak,active;
+    void observe(const Trial& t,unsigned n,Dual16::Estimate e,int lag) {
+        int64_t clean=0,power=0,difference=0;
+        for(unsigned i=0;i<320;++i) {
+            int64_t target=t.reference[n*320+i];
+            clean+=target*target;
+            for(unsigned s=0;s<2;++s) {
+                int64_t x=slot16(t.input[n][i][s]);
+                power+=x*x;
+                if(i) {
+                    int64_t d=x-slot16(t.input[n][i-1][s]);
+                    difference+=d*d;
+                }
+            }
+        }
+        Counts& group=clean>=320*160*160 ? active : weak;
+        ++group.total;
+        if(e.path!=Dual16::Path::Aligned) return;
+        ++group.aligned;
+        group.wrong+=e.delay!=lag;
+        if(difference<power) {
+            ++group.kept;
+            group.keptWrong+=e.delay!=lag;
+        }
+    }
+};
+
+static void compare(Recognizer* stt,const char* lang,const char* prompt) {
     auto clip=synth(lang,155,prompt);
     auto target=words(prompt);
     for(auto scene:scenes) {
@@ -98,21 +136,25 @@ static void compare(Recognizer& stt,const char* lang,const char* prompt) {
             device.talk(true);
             auto token=mic.press();
             assert(device.indicator(token,true));
-            unsigned onset=0,end=0,aligned=0,wrong=0;
+            unsigned onset=0,end=0;
+            Steering results;
             for(unsigned n=0;n<trial.input.size();++n) {
                 assert(device.micFrame(token,n,trial.input[n]));
-                if(pair.last().path==Dual16::Path::Aligned) {
-                    ++aligned;
-                    wrong+=pair.last().delay!=scene.delay;
-                }
+                if(mode==2) results.observe(trial,n,pair.last(),scene.delay);
                 if(!onset && port.gate.sending()) onset=n+1;
                 if(port.gate.quietBlocks()>=40) { end=n+1; break; }
             }
             device.talk(false);
-            auto decoded=end ? words(stt.decode(port.out.audio,lang,true)) : Words{};
             double snr=port.error ? 10*std::log10(port.signal/port.error) : INFINITY;
-            std::printf(" %c:%u-%u %.2fdB edits=%zu","LRP"[mode],onset,end,snr,edits(target,decoded));
-            if(mode==2) std::printf(" aligned=%u wrong=%u",aligned,wrong);
+            std::printf(" %c:%u-%u %.2fdB","LRP"[mode],onset,end,snr);
+            if(stt) {
+                auto decoded=end ? words(stt->decode(port.out.audio,lang,true)) : Words{};
+                std::printf(" edits=%zu",edits(target,decoded));
+            }
+            if(mode==2) {
+                results.active.show("active");
+                results.weak.show("weak");
+            }
         }
         std::puts("");
         std::fflush(stdout);
@@ -122,10 +164,11 @@ static void compare(Recognizer& stt,const char* lang,const char* prompt) {
 int main(int argc,char** argv) {
     assert(argc==2);
     init();
-    Recognizer stt(argv[1]);
-    compare(stt,"de","Wie wird das Wetter heute?");
-    compare(stt,"de","Wann kommt der nächste Zug am Bahnhof an?");
-    compare(stt,"en","What is the weather today?");
-    compare(stt,"en","How long does it take to bake a loaf of bread?");
+    std::unique_ptr<Recognizer> stt;
+    if(std::string_view(argv[1])!="--signal-only") stt=std::make_unique<Recognizer>(argv[1]);
+    compare(stt.get(),"de","Wie wird das Wetter heute?");
+    compare(stt.get(),"de","Wann kommt der nächste Zug am Bahnhof an?");
+    compare(stt.get(),"en","What is the weather today?");
+    compare(stt.get(),"en","How long does it take to bake a loaf of bread?");
     espeak_Terminate();
 }

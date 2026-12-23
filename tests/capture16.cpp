@@ -4,6 +4,7 @@
 #include <cassert>
 #include <cstdio>
 #include <chrono>
+#include <cmath>
 #include <random>
 
 using namespace vox;
@@ -129,9 +130,11 @@ static void failure(int mode) {
     assert(port.ends==unsigned(mode==7));
 }
 
-static void speakerGuard(bool natural,uint32_t base) {
+static void speakerGuard(bool natural,uint32_t base,bool dual=false) {
     Probe port;
-    Capture16 mic(port,MicSlot::Left);
+    Dual16 pair({60,0,4096,false,true});
+    Capture16 left(port,MicSlot::Left),both(port,pair);
+    auto& mic=dual ? both : left;
     Mock relay;
     BusProbe bus;
     Vox d(relay,bus,&mic);
@@ -279,6 +282,70 @@ static void dualTiming() {
     }
 }
 
+// Evaluate continuous delays without interpolating the firmware's input.
+// A periodic multitone repeats exactly at each 320-sample block boundary.
+static void fractional() {
+    constexpr double pi=3.14159265358979323846;
+    auto wave=[&](double t) {
+        double value=0;
+        for(int bin:{4,9,13,22,31,42,57,79,99,117})
+            value+=900*std::sin((2*pi/320)*bin*t+0.71*bin);
+        return int(std::lround(value));
+    };
+    Probe port;
+    Dual16 pair({60,0,4096,false,true});
+    Capture16 mic(port,pair);
+    Mock relay;
+    Meter speaker;
+    Vox d(relay,speaker,&mic);
+    d.link(true); d.mute(false);
+    int exact=0,partial=0,fallback=0;
+    double worst=0,oracle=0;
+    // 60 mm admits about 2.8 samples. Include both signs and the half
+    // bins where no integer peak should be treated as unambiguous.
+    for(int q=-11;q<=11;++q) {
+        double delay=q/4.;
+        Stereo16Bus data;
+        for(int i=0;i<320;++i)
+            data[i]={uint32_t(wave(i))<<16,uint32_t(wave(i-delay))<<16};
+        d.talk(true);
+        auto id=mic.press();
+        assert(d.indicator(id,true));
+        assert(d.micFrame(id,0,data) && d.micFrame(id,1,data));
+        auto e=pair.last();
+        double error=0,power=0,linear=0;
+        for(int i=0;i<320;++i) {
+            double clean=wave(i-6);
+            double diff=pcm(port.received,i)-clean;
+            error+=diff*diff;
+            // Optimistic comparison: known exact fractional lag, two-tap
+            // linear interpolation of the available right samples.
+            int k=int(std::floor(delay));
+            double f=delay-k;
+            auto right=[&](int t) { return slot16(data[(t+320)%320][1]); };
+            double y=(1-f)*right(i-6+k)+f*right(i-5+k);
+            linear+=(y-clean)*(y-clean)/4;
+            power+=clean*clean;
+        }
+        if(std::abs(q)%4==2) {
+            assert(e.path==Dual16::Path::Uncertain && !error);
+            ++fallback;
+        } else {
+            assert(e.path==Dual16::Path::Aligned && e.delay==int(std::lround(delay)));
+            if(q%4==0) { assert(!error); ++exact; }
+            else {
+                worst=std::max(worst,std::sqrt(error/power));
+                oracle=std::max(oracle,std::sqrt(linear/power));
+                ++partial;
+            }
+        }
+        d.talk(false);
+        d.interrupt();
+    }
+    std::printf("PASS: integer %d, ambiguous %d, fractional %d worst normalized RMS error %.4f oracle %.4f\n",
+                exact,fallback,partial,worst,oracle);
+}
+
 static void dualSafety() {
     Probe port;
     Mock relay;
@@ -355,9 +422,12 @@ static void dualSafety() {
 
 int main() {
     dualTiming();
+    fractional();
     dualSafety();
     speakerGuard(false,0);
     speakerGuard(true,UINT32_MAX-470);
+    speakerGuard(false,0,true);
+    speakerGuard(true,UINT32_MAX-470,true);
     for(int i=0;i<4;++i) cancelGuard(i);
     std::puts("PASS: speaker drain, synthetic loopback guard, WAIT display, wrap and cancel");
     samples(MicSlot::Left);

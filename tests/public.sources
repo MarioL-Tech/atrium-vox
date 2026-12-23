@@ -98,6 +98,7 @@ sim/voice_draft.hpp
 sim/wake_probe.hpp
 talk.sh
 tests/activity16.cpp
+tests/aperture.cpp
 tests/bezel.py
 tests/bus_probe.hpp
 tests/capture16.cpp

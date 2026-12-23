@@ -288,8 +288,14 @@ No protocol version, model, transport or product timeout is selected by a test r
 - [x] [Dual-slot capture](dual16.md): explicit synthetic calibration,
   bounded time alignment, single-channel fallback and matched offline
   speech comparisons. No default change, hardware driver or duplex mode.
-- [ ] Check calibration feasibility and failure rejection with synthetic
-  broadside probes before any separately authorized hardware evaluation.
+- [x] Synthetic aperture checks: broadside alone missed copied slots;
+  opposite arrivals exposed them. An energy veto still retained 56
+  wrong lags in 204 active competing matches. No steering policy change.
+- [x] Continuous delay sweep: half-bin ambiguity kept left, quarter-bin
+  mixing deviated up to 14.68% RMS on the synthetic multitone.
+- [ ] Before selecting any steering or interpolation policy, establish
+  physical spacing, differential response, C3 timing and room behavior
+  under separate hardware authorization.
 - [ ] Review any proposed new protocol behavior jointly before integrating.
   Raw test metadata is not authenticated. Decoded events alone cannot
   prove byte limits, duplicate handling, sender identity or permissions.
