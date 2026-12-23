@@ -52,11 +52,17 @@ int main(int argc,char** argv) try {
     assert(argc==2);
     // SDL disk driver's virtual input. Only fixed generated speech to
     // an anonymous test pipe; never read or write an audio file.
-    if(std::string_view(argv[1])=="--feed" || std::string_view(argv[1])=="--follow") {
+    struct Prompt { const char *flag,*lang,*line; };
+    for(auto p:{Prompt{"--feed","en","What is the weather today?"},
+                {"--follow","en","And tomorrow?"},
+                {"--topic-en","en","Why is the sky blue?"},
+                {"--more-en","en","Explain that more simply."},
+                {"--topic-de","de","Wie entsteht ein Polarlicht?"},
+                {"--more-de","de","Und wie ist das auf anderen Planeten?"},
+                {"--ack-en","en","Thank you."}}) if(std::string_view(argv[1])==p.flag) {
         struct stat info{};
         if(fstat(1,&info) || !S_ISFIFO(info.st_mode) || !synthetic::tryInit()) return 2;
-        auto clip=synthetic::synth("en",155,std::string_view(argv[1])=="--feed" ?
-                                   "What is the weather today?" : "And tomorrow?");
+        auto clip=synthetic::synth(p.lang,155,p.line);
         clip.insert(clip.begin(),10,{});
         clip.resize(clip.size()+70);
         std::vector<float> pcm;

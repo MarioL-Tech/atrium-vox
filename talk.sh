@@ -3,8 +3,9 @@ set -euo pipefail
 umask 077
 ulimit -c 0
 cd "$(dirname "$0")"
-if [[ $# != 1 || ( $1 != --offline && $1 != --chatgpt ) ]]; then
-    echo 'Usage: bash talk.sh --offline | --chatgpt'
+if [[ $# != 1 || ( $1 != --offline && $1 != --chatgpt &&
+                    $1 != --conversation-offline && $1 != --conversation-chatgpt ) ]]; then
+    echo 'Usage: bash talk.sh --conversation-offline | --conversation-chatgpt | --offline | --chatgpt'
     echo 'Requires VOX_RELAY_ROOT, VOX_WHISPER_MODEL and bash build.sh talk.'
     exit 2
 fi
@@ -18,7 +19,11 @@ fi
 command -v python3 >/dev/null || { echo 'Python 3 is required for the local launcher.' >&2; exit 2; }
 [[ -n ${WAYLAND_DISPLAY:-} || -n ${DISPLAY:-} ]] ||
     { echo 'No video display. Start Vox from your graphical session.' >&2; exit 2; }
-if [[ $1 == --chatgpt ]]; then
+if [[ $1 == --conversation-* ]]; then
+    echo 'Open conversation: use alone. Nearby speech or TV may be transcribed and shared.'
+    echo 'One session, no wake word. Mic off until consent and Begin. X stops. No spoken approvals.'
+fi
+if [[ $1 == --chatgpt || $1 == --conversation-chatgpt ]]; then
     [[ -t 0 && -t 1 ]] || { echo 'Use a private foreground terminal.' >&2; exit 2; }
     echo 'ChatGPT: eligible final text and session context go to OpenAI. Audio stays local.'
 fi

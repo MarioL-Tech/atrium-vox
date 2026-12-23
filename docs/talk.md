@@ -31,8 +31,53 @@ Build once, then launch from a private terminal:
 export VOX_RELAY_ROOT=/absolute/path/to/atrium-relay
 export VOX_WHISPER_MODEL=/absolute/path/to/ggml-small.bin
 bash build.sh talk
-bash talk.sh --offline
+bash talk.sh --conversation-offline
 ```
+
+## Open conversation · one explicit session
+
+This is **not ambient hands-free listening**. Use it alone and stop if
+someone enters. After Begin, you can speak German or English on any
+topic and follow up without another Start, confirmation or wake word.
+Recognition mistakes, bystanders and media can become apparently valid
+questions. Never say secrets. Audio stays local. Final text travels to
+local Relay over a private pipe; only eligible text and up to 12 prior
+successful exchanges from this session can reach the selected responder.
+Offline Relay uses a synthetic responder, not a live model.
+
+1. Choose **DE / EN** with Tab. Leave output as text, or explicitly
+   choose a named speaker with **O** and separately enable public
+   speech with **P**. No output is selected for you.
+2. Read the session disclosure. Press **N** to allow microphone and
+   transcript sharing, then **Enter** to begin. The old **C** consent
+   cannot start this mode. Changing language clears conversation
+   consent. Losing focus during setup clears it and speech permission.
+3. Wait for **Listening**, then ask e.g. *Why is the sky blue?*
+   Pause about 800 ms. When Listening returns, try *Explain that more
+   simply.* In German: *Wie entsteht ein Polarlicht?* then *Und wie
+   ist das auf anderen Planeten?* Offline answers show context rather
+   than teaching the subject. Topic selection is open, but not every
+   utterance is eligible. Local Relay checks question, request and
+   follow-up forms.
+   An unclear utterance, acknowledgement or other addressee can be
+   ignored without a provider call or speech. After rejection, ask a
+   fresh direct question rather than relying on an implicit reference.
+4. **X** stops, **M** mutes and ends, **Esc** exits. No spoken approval,
+   tools or voice barge-in. Stopping cannot recall already shared text.
+   Only a new launch and fresh opt-in can start another conversation.
+
+The local mic closes during recognition, the reply and playback. It
+reopens only after the settling guard and a fresh listening indication.
+The 30-second budget starts at Relay readiness and renews from an
+admitted turn, not from answer completion or ignored speech. Processing
+and playback count. Hard limits: five minutes and 30 candidates.
+
+## Earlier narrow modes
+
+`bash talk.sh --offline` and `bash talk.sh --chatgpt` still use the
+original narrow question rules. Neither command opts into open topics.
+The launcher requires an exact matching readiness line; it never
+retries with a broader or narrower session.
 
 1. **Offline** means real local recognition and a real disposable Relay
    session with a synthetic Actuarius responder. It still uses your mic
@@ -68,7 +113,8 @@ display stall, focus loss or moving the window during a session ends it.
 
 ## Optional ChatGPT
 
-Only the owner should run `bash talk.sh --chatgpt`. This requires
+Only the owner should run `bash talk.sh --conversation-chatgpt` for
+open topics, or `bash talk.sh --chatgpt` for the older scope. This requires
 Relay's separately configured owner access. Relay asks for typed
 confirmation on the private foreground terminal before the window
 opens. Declining or timing out opens no listening session. The window
@@ -91,7 +137,9 @@ device ends the session rather than switching devices.
 ## Synthetic checks only
 
 With the same dependencies, a built offline Relay and the variables
-above, use Xvfb, xdotool, ImageMagick 7, iproute2 and util-linux:
+above, use Xvfb, xdotool, ImageMagick 7 and the mandatory
+[Linux display isolation](virtual.md#display-isolation). Never run
+these tests using a shared /tmp or a host display:
 
 ```bash
 bash build.sh talk-check
@@ -120,6 +168,26 @@ samples. No recording is retained. The test also checks missing input
 and output guidance, model startup failure and the readiness timeout
 branch (simulated expiry, not a 90-second wait). Never bypass the
 isolation wrapper if a dependency is unavailable.
+
+For the distinct open-topic path use `bash tests/talk.sh --conversation`.
+This needs a matching Relay build with `--conversation-offline`.
+The original owner executable and launcher run on the same isolated
+virtual devices. The check rejects crossed readiness lines, attempts
+the old consent key and a language change before granting the new
+scope, then drives generated DE and EN speech through local recognition,
+the scoped offline responder and silent playback. Inspect the synthetic
+follow-up previews for the previous question: nonzero samples alone
+do not establish conversational continuity. No live provider is used.
+The separate `bash tests/talk.sh --conversation-idle` check supplies
+an acknowledgement followed by generated silence, waits for the real
+idle deadline and verifies that the closed window cannot restart.
+
+The generated examples are not an accuracy benchmark. In an earlier
+run, a German question about the blue sky was recognized as a different
+question and admitted. Its request for a simpler explanation was
+misheard as an unrelated statement and ignored. Neither transcript was
+rewritten. A separate display stall stopped the app during recognition;
+the 120 ms presentation requirement still applies.
 
 ### Where to look if startup fails
 

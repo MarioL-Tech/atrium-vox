@@ -10,10 +10,11 @@ namespace {
 constexpr SDL_Color ink{10,14,31,255},paper{233,241,252,255},sub{170,190,218,255},
                     mint{93,228,209,255},pink{255,135,162,255},card{23,34,58,255};
 constexpr int width=960,height=640;
-enum Action { None, Language, Consent, Destination, Public, Start, Stop, Mute, Exit };
+enum Action { None, Language, Consent, Conversation, Destination, Public, Start, Stop, Mute, Exit };
 struct Button { Action action; SDL_Rect box; };
 constexpr Button buttons[]={
     {Language,{386,106,210,47}}, {Consent,{386,326,544,48}},
+    {Conversation,{28,342,318,60}},
     {Destination,{386,390,544,48}}, {Public,{386,449,544,48}},
     {Start,{28,556,282,57}}, {Stop,{324,556,181,57}},
     {Mute,{518,556,206,57}}, {Exit,{738,556,192,57}}
@@ -33,12 +34,14 @@ struct Canvas {
         if(SDL_SetRenderDrawColor(r,c.r,c.g,c.b,255) || SDL_RenderFillRect(r,&b))
             throw std::runtime_error("paint");
     }
-    void text(SDL_Rect b,const std::string& line,SDL_Color c=paper,bool large=false,int scroll=0) {
+    void text(SDL_Rect b,const std::string& line,SDL_Color c=paper,bool large=false,int scroll=0,
+              bool mustFit=false) {
         if(line.empty()) return;
         auto font=large ? heading : body;
         std::unique_ptr<SDL_Surface,decltype(&SDL_FreeSurface)> s(
             TTF_RenderUTF8_Blended_Wrapped(font,line.c_str(),c,b.w),SDL_FreeSurface);
         if(!s) throw std::runtime_error("text");
+        if(mustFit && (s->h>b.h || s->w>b.w)) throw std::runtime_error("disclosure");
         std::unique_ptr<SDL_Texture,decltype(&SDL_DestroyTexture)> t(
             SDL_CreateTextureFromSurface(r,s.get()),SDL_DestroyTexture);
         SDL_Rect src{0,std::clamp(scroll,0,std::max(0,s->h-b.h)),std::min(b.w,s->w),std::min(b.h,s->h)};
@@ -51,8 +54,9 @@ struct Canvas {
             text({b.box.x+12,b.box.y+11,b.box.w-22,b.box.h-12},title,!enabled ? sub : on ? ink : paper);
         }
     }
-    void paint(Session& s,bool live,Time now,int scroll) {
+    void paint(Session& s,bool live,bool conversation,Time now,int scroll) {
         const bool setup=s.stage==Stage::Setup,closed=s.stage==Stage::Closed;
+        const bool de=conversation && s.de;
         auto state=closed ? vox::State::Muted : setup ? vox::State::Idle :
             s.stage==Stage::Listening ? vox::State::Listening :
             s.stage==Stage::Quiet ? vox::State::Settling :
@@ -62,28 +66,53 @@ struct Canvas {
             s.stage==Stage::Waiting ? "Waiting for Relay" : s.stage==Stage::Synthesis ? "Local synthesis" :
             s.stage==Stage::Speaking ? "Speaking" : "Mic off · pause";
         box({0,0,width,height},ink);
-        text({28,23,340,46},"Virtual Vox",mint,true);
+        text({28,23,340,46},conversation ? (de ? "Freies Gespräch" : "Open conversation") :
+             "Virtual Vox",mint,true);
         text({386,25,548,42},live ? "Actuarius  /  ChatGPT" : "Actuarius  /  Offline Relay",paper,true);
         std::memset(pixels,0,sizeof pixels);
         vox::face(*this,state,SDL_GetTicks());
         SDL_Rect dst{26,86,320,320};
+        if(conversation && setup) dst={65,82,240,240};
         if(SDL_UpdateTexture(eyes,nullptr,pixels,sizeof pixels[0]) || SDL_RenderCopy(r,eyes,nullptr,&dst))
             throw std::runtime_error("eyes");
-        text({28,422,348,42},status,s.stage==Stage::Listening ? pink : mint,true);
+        text({28,422,348,42},de && setup ? "Mikrofon aus" : status,
+             s.stage==Stage::Listening ? pink : mint,true);
         text({28,470,335,59},closed ? "Mic off · no replay" :
              std::to_string(s.seconds(now))+"s left · 5 min maximum\n"+(s.de ? "Deutsch" : "English"),sub);
         if(setup) {
             button(Language,s.de ? "DE  /  Switch to EN" : "EN  /  Switch to DE");
-            text({610,115,319,35},"One speaker · quiet room",mint);
-            text({386,170,545,149},live ?
+            text({610,115,319,35},de ? "Nur allein nutzen" : "One speaker · quiet room",mint);
+            if(conversation) {
+                std::string disclosure=de ?
+                    "Alle Themen, kein Weckwort. Nach jeder Antwort hört Vox wieder zu. "
+                    "Auch fremde Stimmen, TV und Erkennungsfehler können geteilt werden. Audio bleibt lokal. " :
+                    "Any topic, no wake word. Listening resumes after replies. "
+                    "Use alone: nearby voices, TV and recognition errors may be shared. Audio stays local. ";
+                disclosure+=de ?
+                    (live ? "Relay sendet zugelassene Transkripte und bis zu 12 frühere Dialogpaare an OpenAI. " :
+                            "Transkripte und bis zu 12 frühere Dialogpaare bleiben im lokalen Test-Relay. ") :
+                    (live ? "Relay sends eligible transcripts and up to 12 prior exchanges to OpenAI. " :
+                            "Transcripts and up to 12 prior exchanges stay in local test Relay. ");
+                disclosure+=de ?
+                    "Keine Sprachfreigaben. Ende: 30 s inaktiv, 30 Beiträge, max. 5 min oder X." :
+                    "No voice approvals. Ends at 30 s idle, 30 inputs or 5 min. X stops.";
+                text({386,165,543,215},disclosure,paper,false,0,true);
+                button(Conversation,s.consent ? (de ? "✓  Gespräch erlaubt" : "✓  Conversation allowed") :
+                    (de ? "N   Zuhören + Text erlauben" : "N   Allow mic + text sharing"),s.consent);
+            } else {
+                text({386,170,545,149},live ?
                 "Audio stays here. Relay checks final transcripts locally. Eligible text and this session’s context go to OpenAI. No tools or approvals. Listening resumes after replies. Stop ends the session." :
                 "Local mic and recognition. Final text goes to disposable offline Relay, not a provider. No tools or approvals. Listening resumes after replies. Stop ends the session.");
-            button(Consent,s.consent ? "✓  I agree to this listening and text sharing" :
+                button(Consent,s.consent ? "✓  I agree to this listening and text sharing" :
                                        "C   Allow listening and text sharing",s.consent);
-            button(Destination,s.output().empty() ? "O   Private · text only    /    choose output" :
+            }
+            button(Destination,s.output().empty() ? (de ? "O   Nur Text    /    Ausgabe wählen" :
+                   "O   Private · text only    /    choose output") :
                    "O   "+s.output());
-            button(Public,s.publicOutput ? "✓  Public conversation · speech enabled" :
-                   "P   Allow speech for non-private answers",s.publicOutput,!s.output().empty());
+            button(Public,s.publicOutput ? (de ? "✓  Öffentliche Sprachausgabe erlaubt" :
+                   "✓  Public conversation · speech enabled") :
+                   (de ? "P   Nicht private Antworten vorlesen" : "P   Allow speech for non-private answers"),
+                   s.publicOutput,!s.output().empty());
         } else {
             box({381,90,553,105},card);
             text({398,101,520,26},"YOU   /   local transcript",mint);
@@ -96,14 +125,15 @@ struct Canvas {
                  "Speech  /  "+s.output() : "Text only  /  no playback",sub);
         }
         text({28,514,910,37},s.notice,closed ? pink : sub);
-        button(Start,setup ? "Enter   Begin session" : "One session",setup && s.consent,setup && s.consent);
+        button(Start,setup ? (de ? "Enter   Gespräch starten" : "Enter   Begin session") :
+               "One session",setup && s.consent,setup && s.consent);
         button(Stop,"X   Stop",s.running(),!closed);
         button(Mute,"M   Mute & end",false,!closed);
         button(Exit,"Esc   Close");
     }
 };
 
-int run(const char* model,const char* font,bool live,Time ready) {
+int run(const char* model,const char* font,bool live,bool conversation,Time ready) {
     Channel pipe;
     if(!pipe.connect()) return 2;
     std::unique_ptr<LocalVoice> voice;
@@ -140,8 +170,11 @@ int run(const char* model,const char* font,bool live,Time ready) {
         if(action==Mute || action==Stop) { s.stop("Session ended locally. No retry or replay."); return; }
         if(!fresh() || s.stage!=Stage::Setup) return;
         shown={};
-        if(action==Consent) s.consent=!s.consent;
-        if(action==Language) s.de=!s.de;
+        if(action==(conversation ? Conversation : Consent)) s.consent=!s.consent;
+        if(action==Language) {
+            s.de=!s.de;
+            if(conversation) s.consent=false;
+        }
         if(action==Destination) s.choose();
         if(action==Public && !s.output().empty()) s.publicOutput=!s.publicOutput;
         if(action==Start) s.begin(Clock::now());
@@ -156,6 +189,7 @@ int run(const char* model,const char* font,bool live,Time ready) {
                e.window.event==SDL_WINDOWEVENT_MINIMIZED || e.window.event==SDL_WINDOWEVENT_HIDDEN ||
                e.window.event==SDL_WINDOWEVENT_MOVED || e.window.event==SDL_WINDOWEVENT_SIZE_CHANGED)) {
                 if(s.running()) s.stop("Window changed. Mic off.");
+                if(conversation && s.stage==Stage::Setup) s.consent=s.publicOutput=false;
                 shown={}; pressed=None;
             }
             if(e.type==SDL_AUDIODEVICEREMOVED) s.deviceLost(e.adevice);
@@ -179,6 +213,7 @@ int run(const char* model,const char* font,bool live,Time ready) {
             if(k==SDLK_UP) scroll=std::max(0,scroll-60);
             if(k==SDLK_DOWN) scroll=std::min(200000,scroll+60);
             if(k==SDLK_c) dispatch(Consent);
+            if(k==SDLK_n) dispatch(Conversation);
             if(k==SDLK_o) dispatch(Destination);
             if(k==SDLK_p) dispatch(Public);
             if(k==SDLK_TAB) dispatch(Language);
@@ -202,7 +237,7 @@ int run(const char* model,const char* font,bool live,Time ready) {
 #endif
         if(title!=SDL_GetWindowTitle(win.get())) SDL_SetWindowTitle(win.get(),title.c_str());
         auto paint=Clock::now();
-        ui.paint(s,live,paint,scroll);
+        ui.paint(s,live,conversation,paint,scroll);
         SDL_RenderPresent(renderer.get());
         SDL_PumpEvents();
         auto now=Clock::now();
@@ -223,10 +258,12 @@ int run(const char* model,const char* font,bool live,Time ready) {
 
 int main(int argc,char** argv) try {
     if(argc!=5) return 2;
-    bool live=std::string_view(argv[1])=="--chatgpt";
-    if(!live && std::string_view(argv[1])!="--offline") return 2;
+    std::string_view mode=argv[1];
+    bool conversation=mode=="--conversation-offline" || mode=="--conversation-chatgpt";
+    bool live=mode=="--chatgpt" || mode=="--conversation-chatgpt";
+    if(!live && !conversation && mode!="--offline") return 2;
 #ifdef VOX_TALK_CHECK
-    if(live) return 2;
+    if(live || conversation) return 2;
     SDL_setenv("SDL_AUDIODRIVER","dummy",1);
 #endif
     SDL_SetMainReady();
@@ -234,7 +271,7 @@ int main(int argc,char** argv) try {
     if(SDL_Init(SDL_INIT_VIDEO)) return 10;
     if(TTF_Init()) return 11;
     auto ready=Time(std::chrono::nanoseconds(std::stoll(argv[4])));
-    int code=run(argv[2],argv[3],live,ready);
+    int code=run(argv[2],argv[3],live,conversation,ready);
     TTF_Quit();
     SDL_Quit();
     return code;

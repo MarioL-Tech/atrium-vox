@@ -184,6 +184,22 @@ No protocol version, model, transport or product timeout is selected by a test r
   input and silent FIFO. English question and follow-up used one chat.
   Verified model and device error guidance and simulated readiness
   expiry. This does not identify any particular prior startup failure.
+- [x] [Display isolation](virtual.md#display-isolation) supersedes
+  earlier test assumptions. Network isolation alone left filesystem X
+  sockets and locks shared. All three launchers now require a private
+  mount namespace and fresh /tmp as well as a private network. Checked
+  with outer disposable socket/lock sentinels and isolation failures.
+- [x] [Open conversation](talk.md#open-conversation--one-explicit-session)
+  uses a separate launch scope, exact Relay readiness and its own
+  consent key and button. Old consent never enables open topics.
+  Active only inside one bounded foreground session, not room monitoring.
+  The local eligibility filter cannot identify speakers or fix recognition
+  errors. A misheard German question passed as a different question.
+- [x] Actual isolated binary with synthetic offline provider: generated
+  aurora/other planets (DE) and sky/simpler explanation (EN) retained
+  context through two silent output periods per session. A generated
+  English acknowledgement before the question was ignored. This is a
+  context demonstration, not a check of live answer quality.
 - [ ] Physical routing, audibility, live account confirmation, latency
   and real-room recognition remain unverified, owner-only boundaries.
 - [x] On 560×364 the old launch margins left only 517×329. Prefer a

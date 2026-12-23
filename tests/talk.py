@@ -120,9 +120,9 @@ from private_x import verify
 try:
     os.environ["DISPLAY"] = verify()
     os.environ["XAUTHORITY"] = str(Path.home() / "isolated")
-    if sys.argv[1:] == ["--owner"]:
+    if sys.argv[1:] in (["--owner"], ["--conversation"], ["--conversation-idle"]):
         import talk_owner
-        talk_owner.run()
+        talk_owner.run(sys.argv[1])
     else:
         for language in sys.argv[1:] or ("de", "en", "private", "mute", "focus"):
             assert language in ("de", "en", "private", "mute", "focus")

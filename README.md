@@ -69,6 +69,8 @@ See [Studio instructions](docs/studio.md) and [SuperMini memory budget](docs/cap
 For **real microphone input** see [Voice conversation](docs/talk.md).
 The separate owner-operated app uses local CPU recognition, a scoped
 Actuarius session and optional local speech. It starts with the mic off.
+Open-topic conversations require a [separate opt-in](docs/talk.md#open-conversation--one-explicit-session);
+the earlier narrow modes do not expand their sharing scope.
 The demos below remain synthetic.
 
 With the [desktop dependencies](docs/virtual.md), run:

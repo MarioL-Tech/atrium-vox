@@ -39,7 +39,9 @@ def environment(names):
 
 @contextmanager
 def pair(mode, *, check=False):
-    if mode not in ("--offline", "--chatgpt") or (check and mode != "--offline"):
+    if mode not in ("--offline", "--chatgpt", "--conversation-offline", "--conversation-chatgpt"):
+        raise ValueError
+    if check and mode != "--offline":
         raise ValueError
     model = Path(os.environ["VOX_WHISPER_MODEL"]).resolve(strict=True)
     relay = Path(os.environ["VOX_RELAY_ROOT"]).resolve(strict=True) / "speech/session.sh"
@@ -47,7 +49,9 @@ def pair(mode, *, check=False):
     if not program.is_file() or not model.is_file() or not relay.is_file():
         raise ValueError
     base = environment("HOME PATH LANG LC_ALL TMPDIR XDG_RUNTIME_DIR XDG_DATA_HOME XDG_CONFIG_HOME XDG_CACHE_HOME")
-    scope = dict(base, **environment("ATRIUM_PI_ROOT ATRIUM_BWRAP"))
+    scope = base.copy()
+    if mode.endswith("chatgpt"):
+        scope.update(environment("ATRIUM_PI_ROOT ATRIUM_BWRAP"))
     desktop = dict(base, **environment("DISPLAY XAUTHORITY WAYLAND_DISPLAY XDG_SESSION_TYPE "
                                       "FONTCONFIG_FILE FONTCONFIG_PATH"))
     if check:
