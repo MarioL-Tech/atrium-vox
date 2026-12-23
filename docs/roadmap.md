@@ -14,19 +14,18 @@ not run in that application. Do not increment the release to reinstall it.
 - [x] `bash build-c3.sh display-test` checks the idle eyes and ring against
   the full renderer. A synchronous fake panel receives 30 eight-row RGB565
   strips. No commands before readiness, no further transfer after a fault.
-  The prepared writer in `firmware/esp32c3/main/display_first.hpp` has no
-  production caller. An offline C3 object check compiled it alongside the
-  rollback application with unresolved panel and release symbols, not a
-  linked, signed or installable firmware image.
 - [x] Seven-pin GC9A01 candidate: `gc9a01_c3.hpp` uses dedicated SPI2 with
-  the [proposed pins](wiring.md), no GPIO 20 and no audio. Not included
-  by any application. Checked as an isolated C3 object with SPI and GPIO
-  dependencies, never linked or run on a board. The host test checks 97
+  the [display pins](wiring.md), no GPIO 20 and no audio. The host test checks 97
   commands and injects faults at 2,346 bus operations, including cleanup.
   The one-shot sequence uses standard sleep-out, RGB565, BGR order and
   inversion; no unverified vendor power or gamma register settings.
-- [ ] Confirm supply, load, isolation and actual signal mapping before
-  integration. Validate reset timing, initialization, addressing, color
+- [x] [Display-only OTA variant](ota.md#optional-seven-pin-display) calls
+  the panel once before radio startup. Compiled the integrated C3 application
+  archive offline with unresolved release symbols, not an installable image.
+  The ordinary OTA object omits the adapter. A detected transfer failure
+  blocks trial confirmation, never bypasses the normal health check.
+- [ ] Confirm supply rating, load and recovery before installation.
+  Validate reset timing, initialization, addressing, color
   order, inversion and panel visibility on the intended module.
   Do not treat successful SPI writes as evidence that the panel is visible.
   Keep audio disabled. Preserve the existing profile, update trust, A/B

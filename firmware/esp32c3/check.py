@@ -58,9 +58,20 @@ if len(sys.argv) > 1:
             sys.exit(f"Missing or incorrect image digest: {path}")
         if path == "vox_ota.bin":
             import os
+            import shlex
             from release import manifest as ota_manifest, public_key
             if "CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y" not in (out/"sdkconfig").read_text().splitlines():
                 sys.exit("Missing rollback configuration")
+            if "VOX_DISPLAY_FIRST" in os.environ:
+                variant = os.environ["VOX_DISPLAY_FIRST"]
+                commands = json.loads((out/"compile_commands.json").read_text())
+                apps = [shlex.split(c["command"]) for c in commands
+                        if Path(c["file"]).name == "onboard.cpp"]
+                if (variant not in ("0", "1") or len(apps) != 1 or
+                        not {"-DVOX_OTA=1", "-DVOX_LAN=1"}.issubset(apps[0]) or
+                        [a for a in apps[0] if a.startswith("-DVOX_DISPLAY_FIRST")] !=
+                        (["-DVOX_DISPLAY_FIRST=1"] if variant == "1" else [])):
+                    sys.exit("Wrong OTA display configuration")
             signed = ota_manifest(image, public_key(os.environ["VOX_PUBLIC_KEY"]))
             if int.from_bytes(signed[12:16], "little") != int(os.environ["VOX_RELEASE"]):
                 sys.exit("Unexpected release number")

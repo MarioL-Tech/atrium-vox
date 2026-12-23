@@ -5,7 +5,7 @@
 > The amplifier photo shows a
 > MAX98357A breakout. Physical board revisions, header positions, voltages and
 > load ratings still need confirmation. Do not apply this map to an S3 or
-> another SuperMini variant. The proposed display adapter is not in the application.
+> another SuperMini variant. Only the explicit `ota-display` build uses these display pins.
 
 [![Proposed GPIO and power connections for the display, microphones, amplifier and speaker](wiring.svg)](wiring.svg)
 

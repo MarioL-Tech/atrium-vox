@@ -1,14 +1,14 @@
 #pragma once
-// Proposed map for offline object checks only. No app_main or build flag
-// enables this adapter. Recheck the wiring and panel before integration.
+// Seven-pin GC9A01 variant only. No backlight or audio pins.
 #include "gc9a01.hpp"
 #include "driver/gpio.h"
 #include "driver/spi_master.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
-#if !CONFIG_IDF_TARGET_ESP32C3 || !CONFIG_ESP_CONSOLE_NONE || !CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
-#error "Only check the display with the silent rollback-capable C3 configuration"
+#if !VOX_DISPLAY_FIRST || !VOX_OTA || !VOX_LAN || !CONFIG_IDF_TARGET_ESP32C3 || \
+    !CONFIG_ESP_CONSOLE_NONE || !CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
+#error "Display requires the silent rollback-capable C3 OTA target"
 #endif
 
 namespace vox {

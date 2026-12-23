@@ -11,7 +11,7 @@ change a bootloader over an unreliable power connection.
 
 ## What changes
 
-Only the `ota` target exposes GET and POST `/firmware` through the authenticated
+Only the `ota` and `ota-display` variants expose GET and POST `/firmware` through the authenticated
 [HTTPS editor](lan.md), not the temporary setup AP. USB enrollment, certificate
 verification and browser pairing are required. Browser authorization is
 separate from release signing. Releases 1–2 used owner keys instead.
@@ -53,6 +53,24 @@ valid. An unconfirmed reset is intended to trigger ESP-IDF rollback. This
 tests local readiness, not a successful browser login. A prolonged Wi-Fi
 outage may cause rollback. The timer cannot recover all hardware hangs.
 A reset after confirmation is not an automatic rollback.
+
+### Optional seven-pin display
+
+Only after verifying [wiring, supply and load](wiring.md), use
+`bash build-c3.sh ota-display` **instead of** the `ota` build step below.
+Both use the same release directory, signer and partition layout. Never
+reuse a release directory across variants. Ordinary `ota` omits the panel.
+
+The display variant attempts one static idle face (two turquoise eyes
+and a ring) per boot before radio startup. No backlight pin, microphone
+or speaker is used. A detected initialization, transfer or cleanup error
+prevents trial confirmation but leaves the network and USB status paths
+available. The normal 90-second deadline applies. Even on success the
+station and HTTPS service must still pass their full health interval.
+The write-only interface cannot detect a missing panel, dark backlight,
+incorrect colors or invisible pixels. **A blank screen does not imply
+rollback.** Check the release and trial state independently; never retry
+an ambiguous upload.
 
 ## Managed local signing (optional Linux workflow)
 

@@ -16,6 +16,9 @@
 #ifdef VOX_OTA
 #include "ota.hpp"
 #endif
+#ifdef VOX_DISPLAY_FIRST
+#include "gc9a01_c3.hpp"
+#endif
 
 #if !CONFIG_IDF_TARGET_ESP32C3 || !CONFIG_ESP_CONSOLE_NONE || !CONFIG_LOG_DEFAULT_LEVEL_NONE
 #error "Wi-Fi setup needs its separate C3 configuration with console and logging disabled"
@@ -311,6 +314,16 @@ extern "C" void app_main() {
     bool configured=read==ESP_OK && loaded(saved,size);
     if (!configured && read!=ESP_ERR_NVS_NOT_FOUND) halt();
 
+#ifdef VOX_DISPLAY_FIRST
+    // Trial deadline is already armed. Leave the strip buffer off the task
+    // stack and release SPI before radio startup. Never retry a partial frame.
+    static vox::C3DisplayBus bus;
+    static vox::GC9A01<vox::C3DisplayBus> panel(bus);
+    const bool displayOK=panel.showOnce();
+#elif defined(VOX_OTA)
+    constexpr bool displayOK=true;
+#endif
+
     events=xEventGroupCreate();
     if (!events) halt();
     check(esp_netif_init());
@@ -345,7 +358,8 @@ extern "C" void app_main() {
             vTaskDelay(pdMS_TO_TICKS(1000));
             esp_restart();
         }
-        vox::update::checkHealth(connected,localServer.running());
+        // A failed display trial keeps status available but cannot confirm.
+        if (displayOK) vox::update::checkHealth(connected,localServer.running());
 #endif
 #endif
         char c=0;
