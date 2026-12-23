@@ -49,12 +49,8 @@ text { font-family: "DejaVu Sans",sans-serif; font-size:18px; fill:#162940 }
 <text x="266" y="398" class="" text-anchor="end">DC</text>
 <text x="381" y="383" class="note" text-anchor="middle">Mode</text>
 <text x="490" y="398" class="" text-anchor="start">IO21</text>
-<path d="M288 433H474" fill="none" stroke="#7153c6" stroke-width="4" stroke-linejoin="round"/>
-<circle cx="288" cy="433" r="6" fill="#7153c6"/>
-<circle cx="474" cy="433" r="6" fill="#7153c6"/>
-<text x="266" y="439" class="" text-anchor="end">BL / BLK *</text>
-<text x="381" y="424" class="note" text-anchor="middle">Logic only</text>
-<text x="490" y="439" class="" text-anchor="start">IO20</text>
+<text x="266" y="439" class="note" text-anchor="end">No BL / BLK pin</text>
+<text x="490" y="439" class="note" text-anchor="start">IO20 unused</text>
 <text x="54" y="481" class="teal" text-anchor="start">VCC → 3V3 *</text>
 <text x="54" y="511" class="" text-anchor="start">GND → GND</text>
 <text x="591" y="481" class="teal" text-anchor="middle">USB-C input only</text>
@@ -161,7 +157,7 @@ text { font-family: "DejaVu Sans",sans-serif; font-size:18px; fill:#162940 }
 <text x="1035" y="976" class="note" text-anchor="middle">Impedance unknown</text>
 <rect x="32" y="855" width="831" height="136" rx="14" fill="#fff6e6" stroke="#e7bf74" stroke-width="2"/>
 <text x="53" y="889" class="red" text-anchor="start">*  VERIFY BEFORE CONNECTION</text>
-<text x="53" y="922" class="small" text-anchor="start">Board revision, 5 V path, display voltage and BL input, mic SD release,</text>
+<text x="53" y="922" class="small" text-anchor="start">Board revision, 5 V path, display voltage and load, mic SD release,</text>
 <text x="53" y="949" class="small" text-anchor="start">amp defaults and speaker impedance. Do not ground either speaker lead.</text>
 <text x="53" y="976" class="note" text-anchor="start">See docs/wiring.md for conditions, reset behavior and pin conflicts.</text>
 </svg>

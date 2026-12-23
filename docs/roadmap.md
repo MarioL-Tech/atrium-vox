@@ -18,8 +18,16 @@ not run in that application. Do not increment the release to reinstall it.
   production caller. An offline C3 object check compiled it alongside the
   rollback application with unresolved panel and release symbols, not a
   linked, signed or installable firmware image.
-- [ ] Confirm controller, 240×240 addressing, color order, supply, signal
-  mapping and backlight circuit before implementing the board adapter.
+- [x] Seven-pin GC9A01 candidate: `gc9a01_c3.hpp` uses dedicated SPI2 with
+  the [proposed pins](wiring.md), no GPIO 20 and no audio. Not included
+  by any application. Checked as an isolated C3 object with SPI and GPIO
+  dependencies, never linked or run on a board. The host test checks 97
+  commands and injects faults at 2,346 bus operations, including cleanup.
+  The one-shot sequence uses standard sleep-out, RGB565, BGR order and
+  inversion; no unverified vendor power or gamma register settings.
+- [ ] Confirm supply, load, isolation and actual signal mapping before
+  integration. Validate reset timing, initialization, addressing, color
+  order, inversion and panel visibility on the intended module.
   Do not treat successful SPI writes as evidence that the panel is visible.
   Keep audio disabled. Preserve the existing profile, update trust, A/B
   checks and station/HTTPS health interval; verify recovery before updating.

@@ -1,11 +1,11 @@
 # Proposed wiring · Atrium-Vox
 
 > **Unverified wiring, not a soldering guide.** The owner confirmed the
-> ESP32-C3 SuperMini. The CAD references a 240 × 240 GC9A01 SPI display.
+> ESP32-C3 SuperMini and a seven-pin 240 × 240 GC9A01 SPI display.
 > The amplifier photo shows a
 > MAX98357A breakout. Physical board revisions, header positions, voltages and
 > load ratings still need confirmation. Do not apply this map to an S3 or
-> another SuperMini variant. No GPIO numbers are compiled into the firmware.
+> another SuperMini variant. The proposed display adapter is not in the application.
 
 [![Proposed GPIO and power connections for the display, microphones, amplifier and speaker](wiring.svg)](wiring.svg)
 
@@ -48,16 +48,16 @@ the amplifier **SD** pin is a control input and must not join that net.
 | GPIO 8 | — | Unconnected | Reserve strap and possible onboard LED |
 | GPIO 9 | — | Unconnected | Reserve strap and BOOT button |
 | GPIO 10 | Out | Display CS | SPI chip select |
-| GPIO 20 | Out | Display BL / BLK * | Optional logic-level brightness control |
+| GPIO 20 | — | Unconnected | Leave unused; no backlight input |
 | GPIO 21 | Out | Display DC | Data / command select |
 
 ### Display
 
-This proposal assumes a write-only four-wire SPI module. Verify the header
-against the actual PCB, including whether BL is present. **Never power raw
-backlight LEDs from GPIO 20.** Leave BL disconnected until its logic level,
-polarity and current are known. A black frame alone may not extinguish the
-backlight. GPIO 20/21 normally serve UART0 RX/TX. Do not attach UART devices;
+The 1.28-inch TFT VER1.0 header reads **VCC GND SCL SDA DC CS RST**
+from left to right on the labelled rear side. There is no BL/BLK pin.
+Do not drive GPIO 20. A black frame does not guarantee backlight shutdown.
+Header labels alone do not establish supply voltage, current draw or
+continuity. GPIO 20/21 normally serve UART0 RX/TX. Do not attach UART devices;
 check reset-time TX activity while CS is inactive and verify the display
 does not interfere with boot. Disabling application logging does not silence
 all ROM boot messages.
@@ -115,7 +115,7 @@ Follow the [bring-up checklist](bring-up.md) for output, leakage and echo tests.
 
 ## Pin budget and remaining blockers
 
-Of 13 assumed exposed GPIOs, 10 are allocated including BL, and 3 reserved.
+Of 13 assumed exposed GPIOs, 9 are allocated, 3 are boot straps and 20 stays unused.
 There are **no unrestricted spares** in this plan. Vox has no user button.
 Do not wire BOOT as a setup or push-to-talk control. Independent mute for
 both microphones and its state sense remain unresolved.
