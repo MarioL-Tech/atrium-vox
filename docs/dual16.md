@@ -51,7 +51,8 @@ matches keep left only. This can reduce independent noise but is not
 source separation. No temporal steering lock or fractional delay.
 
 A flat or rail-clipped channel loses its history; use the other channel
-alone. Both digital zeros yield silence and clear history. Other double
+alone. An admitted all-zero pair completes the preceding six delayed
+samples once, then yields silence and clears history. Other double
 faults abort. A stuck zero pair is indistinguishable from digital silence.
 No reliable detection of intermittent distortion, wind or copied slots
 is implied. Caller-owned DMA still needs independent validation and
@@ -60,7 +61,12 @@ or completion; mute cannot rearm a press. Half duplex is unchanged.
 
 Six samples (0.375 ms) of fixed left delay, no extra packet. Zero history
 at startup and no tail flush after release. Last samples can be lost at
-release, flat blocks and faults; switching lags can introduce discontinuities.
+release and faults; switching lags can introduce discontinuities.
+An abrupt final impulse previously disappeared when followed by zeros.
+The regression checks the mixed value for zero and both signed lags;
+mute instead discards that impulse, even across a subsequent start.
+The 48 generated decoder inputs above the activity gate were byte
+identical before and after the boundary fix.
 Host GCC optimized sizes: 56 B capture gate and optional 80 B processor
 (including 48 B history). Existing logical bus 2560 B and mono scratch
 640 B. Host static stack reports 704/144/56 B for push/process/locate,

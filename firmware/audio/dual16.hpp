@@ -78,6 +78,19 @@ private:
         return {Path::Aligned,delta,unsigned(peak)};
     }
 
+    void render(const Stereo16Bus& input,CaptureBlock& out,Estimate selection,int count) const {
+        const int offset=settings.rightSkew+selection.delay;
+        for(int i=0;i<count;++i) {
+            int32_t value=sample(input,i-latency,0);
+            if(selection.path==Path::Aligned || selection.path==Path::RightOnly) {
+                int32_t right=sample(input,i-latency+offset,1);
+                value=selection.path==Path::Aligned ? (value+right)/2 : right;
+            }
+            out[2*i]=uint8_t(value);
+            out[2*i+1]=uint8_t(uint16_t(value)>>8);
+        }
+    }
+
     friend class Capture16;
     bool process(const Stereo16Bus& input,CaptureBlock& out) {
         if(!valid()) return false;
@@ -91,32 +104,27 @@ private:
             high[s]=std::max(high[s],v);
         }
         bool good[2]{};
-        for(int s=0;s<2;++s) {
+        for(int s=0;s<2;++s)
             good[s]=!clipped[s] && high[s]!=low[s];
-            if(!good[s]) clear(s);
-        }
         if(!good[0] && !good[1]) {
             if(low[0] || low[1] || high[0] || high[1]) return false;
-            estimate={Path::Quiet};
+            // An admitted zero block is not a stop event. Complete the
+            // six delayed samples once using the previous spatial decision.
+            // Cancellation instead resets both tails without rendering.
             out.fill(0);
+            render(input,out,estimate,latency);
+            reset();
+            estimate={Path::Quiet};
             return true;
         }
+        for(int s=0;s<2;++s) if(!good[s]) clear(s);
         if(!good[0]) estimate={Path::RightOnly};
         else if(!good[1]) estimate={Path::LeftOnly};
         else if(std::min(high[0]-low[0],high[1]-low[1])<256) estimate={Path::Uncertain};
         else estimate=locate(input,sums[0]/320,sums[1]/320);
         // Keep a fixed left timeline even when the peak changes. No
         // lookahead beyond this block, no packet padding or extra end frame.
-        const int offset=settings.rightSkew+estimate.delay;
-        for(int i=0;i<320;++i) {
-            int32_t value=sample(input,i-latency,0);
-            if(estimate.path==Path::Aligned || !good[0]) {
-                int32_t right=sample(input,i-latency+offset,1);
-                value=good[0] ? (value+right)/2 : right;
-            }
-            out[2*i]=uint8_t(value);
-            out[2*i+1]=uint8_t(uint16_t(value)>>8);
-        }
+        render(input,out,estimate,320);
         for(int s=0;s<2;++s) if(good[s])
             for(int i=0;i<2*latency;++i) tail[s][i]=int16_t(sample(input,320-2*latency+i,s));
         return true;

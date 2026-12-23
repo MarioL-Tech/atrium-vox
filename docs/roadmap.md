@@ -293,6 +293,8 @@ No protocol version, model, transport or product timeout is selected by a test r
   wrong lags in 204 active competing matches. No steering policy change.
 - [x] Continuous delay sweep: half-bin ambiguity kept left, quarter-bin
   mixing deviated up to 14.68% RMS on the synthetic multitone.
+- [x] Preserve a delayed ending once inside an admitted zero block.
+  Drop it on mute; no extra frame or replay into the next session.
 - [ ] Before selecting any steering or interpolation policy, establish
   physical spacing, differential response, C3 timing and room behavior
   under separate hardware authorization.

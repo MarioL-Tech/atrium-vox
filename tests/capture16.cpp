@@ -346,6 +346,38 @@ static void fractional() {
                 exact,fallback,partial,worst,oracle);
 }
 
+static void quietBoundary() {
+    Probe port;
+    Dual16 pair({60,0,4096,false,true});
+    Capture16 mic(port,pair);
+    Mock relay;
+    Meter speaker;
+    Vox d(relay,speaker,&mic);
+    d.link(true); d.mute(false);
+    for(int lag:{0,2,-2}) {
+        d.talk(true);
+        auto id=mic.press();
+        assert(d.indicator(id,true));
+        auto end=shifted(lag);
+        // Isolated sharp ending, with a different value in each slot
+        // to distinguish a delayed mixture from left-only substitution.
+        for(int i=308;i<320;++i) end[i].fill(0);
+        end[316][0]=2000u<<16;
+        end[316+lag][1]=3000u<<16;
+        assert(d.micFrame(id,0,end) && pair.last().path==Path::Aligned);
+        assert(d.micFrame(id,1,{}) && pair.last().path==Path::Quiet);
+        for(int i=0;i<320;++i) assert(pcm(port.received,i)==(i==2 ? 2500 : 0));
+        assert(d.micFrame(id,2,{}) && port.received==CaptureBlock{});
+        assert(d.micFrame(id,3,end));
+        d.mute(true); d.talk(false); d.mute(false);
+        d.talk(true);
+        assert(d.indicator(mic.press(),true));
+        assert(!d.micFrame(id,4,{}));
+        assert(d.micFrame(mic.press(),0,{}) && port.received==CaptureBlock{});
+        d.talk(false); d.interrupt();
+    }
+}
+
 static void dualSafety() {
     Probe port;
     Mock relay;
@@ -423,6 +455,7 @@ static void dualSafety() {
 int main() {
     dualTiming();
     fractional();
+    quietBoundary();
     dualSafety();
     speakerGuard(false,0);
     speakerGuard(true,UINT32_MAX-470);
