@@ -257,6 +257,24 @@ int run(const char* model,const char* font,bool live,bool conversation,Time read
 }
 
 int main(int argc,char** argv) try {
+#ifndef VOX_TALK_CHECK
+    // Version check before any session authorization. Neither path starts
+    // SDL video/audio, runs a decode or opens a conversation channel.
+    if(argc==2 && std::string_view(argv[1])=="--supports-conversation") {
+        std::puts("vox-talk conversation 1");
+        return 0;
+    }
+    if(argc==4 && std::string_view(argv[1])=="--check-conversation") {
+        if(TTF_Init()) return 11;
+        auto font=TTF_OpenFont(argv[3],18);
+        if(!font) { TTF_Quit(); return 11; }
+        TTF_CloseFont(font);
+        TTF_Quit();
+        try { LocalVoice local(argv[2]); }
+        catch(...) { return 13; }
+        return 0;
+    }
+#endif
     if(argc!=5) return 2;
     std::string_view mode=argv[1];
     bool conversation=mode=="--conversation-offline" || mode=="--conversation-chatgpt";

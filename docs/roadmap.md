@@ -200,6 +200,12 @@ No protocol version, model, transport or product timeout is selected by a test r
   context through two silent output periods per session. A generated
   English acknowledgement before the question was ignored. This is a
   context demonstration, not a check of live answer quality.
+- [x] [Headless readiness](talk.md#first-run) distinguishes stale Vox,
+  unavailable Relay conversation mode and local speech startup errors.
+  Close the data pipes before waiting for scoped Relay cleanup; bound
+  escalation and reap the child even if it ignores termination.
+  Synthetic pending renewal completed before launcher return without
+  a model call. No live credentials or provider validation.
 - [ ] Physical routing, audibility, live account confirmation, latency
   and real-room recognition remain unverified, owner-only boundaries.
 - [x] On 560×364 the old launch margins left only 517×329. Prefer a

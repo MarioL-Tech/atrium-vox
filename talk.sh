@@ -4,8 +4,9 @@ umask 077
 ulimit -c 0
 cd "$(dirname "$0")"
 if [[ $# != 1 || ( $1 != --offline && $1 != --chatgpt &&
-                    $1 != --conversation-offline && $1 != --conversation-chatgpt ) ]]; then
-    echo 'Usage: bash talk.sh --conversation-offline | --conversation-chatgpt | --offline | --chatgpt'
+                    $1 != --conversation-offline && $1 != --conversation-chatgpt &&
+                    $1 != --check-conversation ) ]]; then
+    echo 'Usage: bash talk.sh --check-conversation | --conversation-offline | --conversation-chatgpt | --offline | --chatgpt'
     echo 'Requires VOX_RELAY_ROOT, VOX_WHISPER_MODEL and bash build.sh talk.'
     exit 2
 fi
@@ -17,7 +18,7 @@ fi
 [[ -x $VOX_RELAY_ROOT/target/debug/atrium-relay ]] ||
     { echo 'Build the matching offline Relay debug binary before starting Vox.' >&2; exit 2; }
 command -v python3 >/dev/null || { echo 'Python 3 is required for the local launcher.' >&2; exit 2; }
-[[ -n ${WAYLAND_DISPLAY:-} || -n ${DISPLAY:-} ]] ||
+[[ $1 == --check-conversation || -n ${WAYLAND_DISPLAY:-} || -n ${DISPLAY:-} ]] ||
     { echo 'No video display. Start Vox from your graphical session.' >&2; exit 2; }
 if [[ $1 == --conversation-* ]]; then
     echo 'Open conversation: use alone. Nearby speech or TV may be transcribed and shared.'

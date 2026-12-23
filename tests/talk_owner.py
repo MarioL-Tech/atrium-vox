@@ -107,6 +107,7 @@ def launch(root, heard, case, language):
     exe = root / "build/vox-talk"
     exe.write_text("""#!/usr/bin/env bash
 set -eu
+if [[ $1 == --supports-conversation ]]; then exec ./app "$@"; fi
 echo "$$" > child
 ulimit -f 0
 export SDL_VIDEODRIVER=x11 SDL_AUDIO_DRIVER=disk SDL_AUDIODRIVER=disk

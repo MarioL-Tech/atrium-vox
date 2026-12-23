@@ -17,13 +17,21 @@ def wait_ready(stream, mode):
         left = deadline - time.monotonic()
         if left <= 0 or not select.select([stream], [], [], left)[0]:
             raise LaunchError("Relay timed out before startup (90 s). Check the scoped runner.")
-        if stream.read(1) != bytes([byte]):
-            raise LaunchError("Relay did not authorize this session. Check the build and terminal confirmation.")
+        actual = stream.read(1)
+        if actual != bytes([byte]):
+            if not actual and mode.endswith("chatgpt"):
+                raise LaunchError("Live session not authorized or Relay unavailable. "
+                                  "Check the private terminal and matching Relay build.")
+            if mode.startswith("--conversation-"):
+                raise LaunchError("Relay did not confirm the requested conversation mode. "
+                                  "Check VOX_RELAY_ROOT, update speech/session.sh and rebuild "
+                                  "the matching Relay with cargo build --locked. No fallback.")
+            raise LaunchError("Relay did not confirm the requested mode. Check the matching Relay build.")
 
 
 def explain(status):
     return {
-        2: "Use bash talk.sh --offline from the Vox checkout.",
+        2: "Vox rejected this launch. Rebuild the desktop with bash build.sh talk.",
         10: "No video display. Start Vox from your graphical session.",
         11: "No usable font. Check SDL2_ttf and the system sans font.",
         12: "Window unavailable. Check the desktop and SDL software renderer.",
@@ -37,8 +45,47 @@ def environment(names):
     return {k: os.environ[k] for k in names.split() if k in os.environ}
 
 
+def desktop_check(program, base, *args):
+    try:
+        result = sp.run([program, *args], env=base, stdin=sp.DEVNULL,
+                        stdout=sp.PIPE, stderr=sp.DEVNULL, timeout=30)
+    except (OSError, sp.TimeoutExpired):
+        raise LaunchError("Cannot check Vox. Rebuild and run bash build.sh talk in the same shell.") from None
+    if result.returncode:
+        raise LaunchError(explain(result.returncode))
+    if args[0] == "--supports-conversation" and result.stdout != b"vox-talk conversation 1\n":
+        raise LaunchError("Vox conversation support missing. Rebuild with bash build.sh talk.")
+
+
+def retire(child):
+    """Escalate only after the caller has allowed any graceful exit."""
+    if child.poll() is None:
+        child.terminate()
+        try:
+            child.wait(timeout=2)
+        except sp.TimeoutExpired:
+            child.kill()
+            child.wait()
+
+
+def finish_relay(peer):
+    # The window owns the data pipes after launch. Also close our copies on
+    # readiness failure, preflight or UI exec failure. No speech data is read.
+    peer.stdin.close()
+    peer.stdout.close()
+    try:
+        # Relay has its own two-second cleanup budget *after* observing EOF.
+        return peer.wait(timeout=4)
+    except sp.TimeoutExpired:
+        retire(peer)
+        return None
+
+
 @contextmanager
 def pair(mode, *, check=False):
+    preflight = mode == "--check-conversation"
+    if preflight:
+        mode = "--conversation-offline"
     if mode not in ("--offline", "--chatgpt", "--conversation-offline", "--conversation-chatgpt"):
         raise ValueError
     if check and mode != "--offline":
@@ -56,6 +103,8 @@ def pair(mode, *, check=False):
                                       "FONTCONFIG_FILE FONTCONFIG_PATH"))
     if check:
         desktop.update(SDL_AUDIODRIVER="dummy", SDL_VIDEODRIVER="x11")
+    if mode.startswith("--conversation-"):
+        desktop_check(program, base, "--supports-conversation")
     try:
         font = sp.check_output(["fc-match", "-f", "%{file}", "sans"], env=desktop,
                                timeout=5, stderr=sp.DEVNULL).decode()
@@ -63,12 +112,23 @@ def pair(mode, *, check=False):
             raise ValueError
     except (OSError, ValueError, sp.SubprocessError):
         raise LaunchError("Font unavailable. Install fontconfig and a sans font before starting Vox.") from None
+    if preflight:
+        desktop_check(program, base, "--check-conversation", model, font)
     # Foreground process group is preserved for Relay's owner-only /dev/tty.
     # No account commands or provider credentials are passed to the window.
     with sp.Popen(["bash", relay, mode], env=scope, stdin=sp.PIPE, stdout=sp.PIPE,
                   stderr=sp.PIPE, bufsize=0) as peer:
         try:
             wait_ready(peer.stderr, mode)
+            if preflight:
+                # READY followed by immediate exit or unsolicited output
+                # is not a usable session. Do not consume any child text.
+                if select.select([peer.stdout], [], [], .1)[0] or peer.poll() is not None:
+                    raise LaunchError("Relay stopped or sent unexpected data during the offline check.")
+                # Close this disposable offline scope without sending
+                # even a synthetic turn. Never carry it over to a launch.
+                yield None
+                return
             ready = time.monotonic_ns()
             if not check:
                 print("Relay ready. Loading local speech; microphone off.", flush=True)
@@ -79,27 +139,30 @@ def pair(mode, *, check=False):
                 try:
                     yield ui
                 finally:
-                    if ui.poll() is None:
-                        ui.terminate()
-                        try:
-                            ui.wait(2)
-                        except sp.TimeoutExpired:
-                            ui.kill()
+                    retire(ui)
         finally:
-            if peer.poll() is None:
-                peer.terminate()
-                try:
-                    peer.wait(2)
-                except sp.TimeoutExpired:
-                    peer.kill()
+            status = finish_relay(peer)
+            if sys.exc_info()[0] is None:
+                if status is None:
+                    raise LaunchError("Relay cleanup timed out. Session closed without retry.")
+                # The scoped Rust reader treats intentional pipe EOF as
+                # withdrawal (io::Error, exit 1), not a successful turn.
+                if preflight and status not in (0, 1):
+                    raise LaunchError("Relay did not close the offline check cleanly. Check the matching build.")
 
 
 if __name__ == "__main__":
     try:
+        if len(sys.argv) != 2:
+            sys.exit("Use bash talk.sh with exactly one mode.")
         with pair(sys.argv[1]) as app:
-            status = app.wait()
-            if status:
-                sys.exit(explain(status))
+            if app is not None:
+                status = app.wait()
+                if status:
+                    sys.exit(explain(status))
+        if app is None:
+            print("Offline conversation ready: Vox, font, local speech and Relay handshake. "
+                  "No window, audio or message. Live access not checked.")
     except LaunchError as error:
         sys.exit(str(error))
     except (OSError, KeyError, ValueError, TimeoutError, sp.SubprocessError):

@@ -31,8 +31,24 @@ Build once, then launch from a private terminal:
 export VOX_RELAY_ROOT=/absolute/path/to/atrium-relay
 export VOX_WHISPER_MODEL=/absolute/path/to/ggml-small.bin
 bash build.sh talk
+bash talk.sh --check-conversation
 bash talk.sh --conversation-offline
 ```
+
+**Check before launch.** `--check-conversation` loads the font, local
+multilingual model and voice data, verifies the desktop executable and
+checks the exact open-topic **offline** Relay handshake. It closes the
+disposable pipes without sending a turn. No window, microphone, playback,
+inference or account access. This does not verify physical devices,
+live authorization or answer quality. It is not consent for a later run.
+
+If Vox is out of date, rebuild with `bash build.sh talk`. If Relay
+doesn't confirm the requested mode, check that `VOX_RELAY_ROOT` selects
+the intended checkout and its `speech/session.sh` supports
+`--conversation-offline`. Rebuild that matching Relay checkout with
+`cargo build --locked` in its development environment. An older runner
+and a newer executable are not interchangeable. There is no automatic
+retry, sign-in or fallback to another mode.
 
 ## Open conversation · one explicit session
 
@@ -120,6 +136,12 @@ confirmation on the private foreground terminal before the window
 opens. Declining or timing out opens no listening session. The window
 still requires its own consent and explicit Start.
 
+Stopping closes the local devices and data pipes first. After the
+window exits the launcher allows Relay up to four seconds to finish
+pending local cleanup on EOF. A stuck child then gets a termination
+request and up to two more seconds before forced shutdown. This does
+not extend listening or authorize another turn.
+
 **Eligible final text and session context go to OpenAI in this mode.**
 The on-device speech detector and local CPU recognizer can make mistakes.
 All final candidates go by private pipes to local Relay for its eligibility
@@ -135,6 +157,12 @@ Vox; check the actual output before enabling public speech. A lost
 device ends the session rather than switching devices.
 
 ## Synthetic checks only
+
+The headless `python3 -IB tests/talk_launch_check.py` requires Linux
+namespace support as below, Python 3.12+ and fontconfig. It uses
+disposable stand-ins for the UI and runner, including stale builds,
+crossed readiness, a delayed exit and a child ignoring termination.
+It never starts a display or loads a model.
 
 With the same dependencies, a built offline Relay and the variables
 above, use Xvfb, xdotool, ImageMagick 7 and the mandatory
