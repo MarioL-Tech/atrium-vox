@@ -115,26 +115,18 @@ def walk(language):
             raise
 
 
-r, w = os.pipe()
-os.environ["XAUTHORITY"] = str(Path.home() / "isolated")
-with sp.Popen(["Xvfb", "-screen", "0", "1100x760x24", "-nolisten", "tcp", "-displayfd", str(w)],
-              pass_fds=(w,), stderr=sp.DEVNULL) as display:
-    try:
-        os.close(w)
-        with os.fdopen(r, "rb") as number:
-            import select
-            assert select.select([number], [], [], 5)[0]
-            os.environ["DISPLAY"] = ":" + str(int(number.readline(16)))
-        if sys.argv[1:] == ["--owner"]:
-            sys.path.insert(0, str(Path("tests").resolve()))
-            import talk_owner
-            talk_owner.run()
-        else:
-            for language in sys.argv[1:] or ("de", "en", "private", "mute", "focus"):
-                assert language in ("de", "en", "private", "mute", "focus")
-                walk(language)
-    except Exception as error:
-        print("Offline speech test failed:", type(error).__name__)
-        sys.exit(1)
-    finally:
-        display.terminate()
+sys.path.insert(0, str(Path("tests").resolve()))
+from private_x import verify
+try:
+    os.environ["DISPLAY"] = verify()
+    os.environ["XAUTHORITY"] = str(Path.home() / "isolated")
+    if sys.argv[1:] == ["--owner"]:
+        import talk_owner
+        talk_owner.run()
+    else:
+        for language in sys.argv[1:] or ("de", "en", "private", "mute", "focus"):
+            assert language in ("de", "en", "private", "mute", "focus")
+            walk(language)
+except Exception as error:
+    print("Offline speech test failed:", type(error).__name__)
+    sys.exit(1)

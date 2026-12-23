@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Synthetic pixels only. Never use the caller's display or capture to disk.
 set -euo pipefail
-unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET app server
+unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET XAUTHORITY app
+client=false
+if [[ ${1:-} == --private-client ]]; then client=true; shift; fi
 walks=(default guided silence context once navigation resize minimum compact tiny activation clear recovery reconnect)
 usage() {
     echo 'Usage: bash tests/virtual-ui.sh [--small] [walkthrough|all]'
@@ -19,6 +21,7 @@ esac
 walk=${1:-default}
 (( $# <= 1 )) || { usage >&2; exit 2; }
 if [[ $walk == all ]]; then
+    [[ $client == false ]] || exit 2
     for entry in "${walks[@]}"; do
         echo "Private walkthrough: ${size[*]} $entry"
         bash "$0" "${size[@]}" "$entry"
@@ -46,18 +49,18 @@ cd "$(dirname "$0")/.."
 umask 077
 [[ ! -L build && -x build/virtual-vox && -x build/virtual-display ]] ||
     { echo 'Build the demo first: bash build.sh virtual' >&2; exit 2; }
-tmp=$(mktemp -d build/virtual-ui.XXXXXXXX)
+ulimit -c 0
+if [[ $client == false ]]; then
+    exec env -i PATH="$PATH" LANG=C.UTF-8 python3 -IB tests/private_x.py virtual "$screen" \
+        "${size[@]}" "$walk" </dev/null
+fi
+display=$(python3 -IB tests/private_x.py verify)
+[[ $display =~ ^:[0-9]+$ ]] || exit 2
 cleanup() {
   if [[ -n ${app:-} ]]; then
     kill -CONT "$app" 2>/dev/null || true
     kill "$app" 2>/dev/null || true
   fi
-  if [[ -n ${server:-} ]]; then
-    kill "$server" 2>/dev/null || true
-    wait "$server" 2>/dev/null || true
-  fi
-  rm -f "$tmp/display" "$tmp/log"
-  rmdir "$tmp"
 }
 trap cleanup EXIT
 export SDL_VIDEODRIVER=vox-unavailable SDL_AUDIODRIVER=dummy
@@ -71,12 +74,7 @@ if diagnostic=$(build/virtual-vox 2>&1); then exit 1; else [[ $? == 1 ]]; fi
 if diagnostic=$(build/virtual-display 2>&1); then exit 1; else [[ $? == 1 ]]; fi
 [[ $diagnostic == 'Virtual Vox pixel check: video unavailable. Check SDL2 dummy video support.' ]]
 export SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy
-export XAUTHORITY="$PWD/$tmp/isolated"
-Xvfb -screen 0 "${screen}x24" -nolisten tcp -displayfd 3 3>"$tmp/display" >"$tmp/log" 2>&1 & server=$!
-for i in {1..80}; do [[ -s $tmp/display ]] && break; sleep .05; done
-display=$(cat "$tmp/display")
-[[ $display =~ ^[0-9]+$ ]] || { echo 'Private Xvfb display did not start' >&2; exit 1; }
-export DISPLAY=:$display
+export XAUTHORITY="$HOME/isolated" DISPLAY="$display"
 build/virtual-display
 build/virtual-vox 2>/dev/null & app=$!
 # Bind only to this launch. Never keep using the root window if mapping

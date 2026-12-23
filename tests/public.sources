@@ -115,6 +115,8 @@ tests/onboarding.cpp
 tests/pair.cjs
 tests/pipeline.cpp
 tests/playback16.cpp
+tests/private_x.py
+tests/private_x_check.py
 tests/probe.cpp
 tests/profile.cpp
 tests/public.sources

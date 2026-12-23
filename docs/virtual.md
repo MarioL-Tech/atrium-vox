@@ -333,12 +333,36 @@ and input after a deliberate stall are checked separately.
 
 ## Independent tests
 
+### Display isolation
+
+Use the current shell launchers only. Older versions could replace
+desktop X sockets: a network namespace separates abstract sockets,
+but neither it, `-displayfd` nor TMPDIR isolates filesystem sockets or
+lock files. Do not retry with a bare X server, root or weaker settings.
+
+`tests/virtual-ui.sh`, `tests/relay-trial.sh` and `tests/talk.sh` require
+Linux, Python 3.12+ with `os.unshare`, unprivileged user, mount and
+network namespaces, private mount propagation and permission to mount
+a fresh tmpfs over /tmp in the new namespace. The checkout, tools,
+model and local Relay must be accessible outside /tmp. The common
+[launcher](../tests/private_x.py) checks these boundaries before
+starting Xvfb, drops capabilities, passes a clean environment and
+permits only loopback. Direct client entry without the matching
+namespace and display proof is refused.
+
+With the normal virtual, virtual-trial and talk-check builds, the
+[speech test variables](talk.md) and util-linux findmnt available,
+`python3 -IB tests/private_x_check.py` runs the three launchers inside
+a disposable outer sandbox. It checks synthetic filesystem and
+abstract X0 listeners plus the lock, direct client denial and injected
+isolation failures. Add `--denials` to skip starting any X server.
+
 ### One German turn through disposable offline Relay
 
 This optional Linux test drives the **actual SDL window on a private
 Xvfb display**. It does not open your desktop. Use the normal development
-dependencies above, Xvfb, xdotool, ImageMagick 7, Python 3, iproute2,
-util-linux with unprivileged user/network namespaces and a trusted local
+dependencies above, Xvfb, xdotool, ImageMagick 7, the isolation
+requirements above and a trusted local
 Relay checkout with its offline debug binary already built. From Vox:
 
 ```sh

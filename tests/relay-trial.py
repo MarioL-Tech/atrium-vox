@@ -17,6 +17,9 @@ if (not __debug__ or not sys.flags.isolated or os.geteuid() == 0 or
         {"DISPLAY", "WAYLAND_DISPLAY", "ATRIUM_DEMO_DB", "ATRIUM_DEMO_TOKEN"} & os.environ.keys()):
     sys.exit("Use the isolated trial runner.")
 
+sys.path.insert(0, str(Path("tests").resolve()))
+from private_x import verify
+private_display = verify()
 relay = Path(sys.argv[1]).resolve()
 os.environ["CARGO_TARGET_DIR"] = str(relay / "target")
 sys.path[:0] = [str(relay), str(relay / "tests")]
@@ -44,14 +47,8 @@ def process(args, **kw):
 def display(root):
     env = dict(os.environ, XAUTHORITY=str(root / "isolated"), SDL_VIDEODRIVER="x11",
                SDL_AUDIODRIVER="dummy")
-    r, w = os.pipe()
-    with os.fdopen(r, "rb") as number, process(
-            ["Xvfb", "-screen", "0", "960x620x24", "-nolisten", "tcp", "-displayfd", str(w)],
-            env=env, pass_fds=(w,)):
-        os.close(w)
-        assert select.select([number], [], [], 5)[0]
-        env["DISPLAY"] = ":" + str(int(number.readline(16)))
-        yield env
+    env["DISPLAY"] = private_display
+    yield env
 
 
 class Window:

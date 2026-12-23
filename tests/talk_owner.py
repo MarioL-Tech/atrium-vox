@@ -4,7 +4,6 @@ from pathlib import Path
 import select
 import shutil
 import signal
-import socket
 import subprocess as sp
 import tempfile
 import threading
@@ -12,6 +11,7 @@ import time
 from unittest.mock import patch
 
 from talk_launch import LaunchError, wait_ready
+from private_x import verify
 
 
 def require(condition):
@@ -20,8 +20,10 @@ def require(condition):
 
 
 def run():
-    require(socket.if_nameindex() == [(1, "lo")] and os.environ["DISPLAY"].startswith(":"))
-    with tempfile.TemporaryDirectory() as d:
+    verify(connected=True)
+    # Private /tmp is intentionally noexec. Keep the executable shim in
+    # a fresh private directory beside the already built test binaries.
+    with tempfile.TemporaryDirectory(dir=Path("build").resolve()) as d:
         root = Path(d)
         (root / "sim").mkdir()
         (root / "build").mkdir()
@@ -67,6 +69,7 @@ def run():
 
 
 def launch(root, heard, case):
+    verify(connected=True)
     exe = root / "build/vox-talk"
     exe.write_text("""#!/usr/bin/env bash
 set -eu
