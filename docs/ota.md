@@ -56,6 +56,10 @@ A reset after confirmation is not an automatic rollback.
 
 ### Optional seven-pin display
 
+**Hold:** R6 passed firmware health but the panel developed vertical lines.
+Keep the affected assembly off. Do not repeat that installation. See the
+[offline diagnostic](gc9a01.md); it is not selected by this build.
+
 Only after verifying [wiring, supply and load](wiring.md), use
 `bash build-c3.sh ota-display` **instead of** the `ota` build step below.
 Both use the same release directory, signer and partition layout. Never

@@ -10,6 +10,7 @@ docs/conversation.md
 docs/distribution.md
 docs/dual16.md
 docs/ecosystem.md
+docs/gc9a01.md
 docs/lan.md
 docs/native.md
 docs/nix.md
@@ -48,6 +49,7 @@ firmware/esp32c3/main/browsers.hpp
 firmware/esp32c3/main/display_first.hpp
 firmware/esp32c3/main/gc9a01.hpp
 firmware/esp32c3/main/gc9a01_c3.hpp
+firmware/esp32c3/main/gc9a01_reference.hpp
 firmware/esp32c3/main/lan.hpp
 firmware/esp32c3/main/lan_server.hpp
 firmware/esp32c3/main/main.cpp

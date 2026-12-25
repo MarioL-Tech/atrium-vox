@@ -21,14 +21,25 @@ public:
         }
     }
 
-    template<class Panel>
+    template<bool Diagnostic=false,class Panel>
     bool show(Panel& panel) {
         if (attempted || !panel.ready()) return false;
         attempted=true;
         const uint8_t columns[]={0,0,0,239};
         for (top=0;top<240;top+=8) {
             std::memset(bytes,0,sizeof bytes);
-            face(*this,State::Idle,0);
+            if constexpr (Diagnostic) {
+                // Asymmetric landmarks remain inside the round aperture:
+                // white cross above and left of center, black lower right.
+                for (int y=top;y<top+8;++y) {
+                    if (y>=104 && y<112) span(0,y,240,0xffff);
+                    else {
+                        span(0,y,88,y<104 ? 0xf800 : 0x001f);
+                        span(88,y,8,0xffff);
+                        span(96,y,144,y<104 ? 0x07e0 : 0);
+                    }
+                }
+            } else face(*this,State::Idle,0);
             const uint8_t rows[]={0,uint8_t(top),0,uint8_t(top+7)};
             if (!panel.send(0x2a,columns,sizeof columns) ||
                 !panel.send(0x2b,rows,sizeof rows) ||

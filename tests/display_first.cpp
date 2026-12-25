@@ -16,6 +16,7 @@ struct Bus {
     int fail=0, calls=0, closed=0, resets=0;
     bool selected=false, payload=false, failed=false, on=false;
     std::vector<unsigned> delays;
+    std::vector<size_t> waitAfter;
     std::vector<std::vector<uint8_t>> commands;
     bool step() {
         assert(!failed);
@@ -23,7 +24,11 @@ struct Bus {
         return !failed;
     }
     bool open() { return step(); }
-    void delayMs(unsigned ms) { delays.push_back(ms); }
+    void delayMs(unsigned ms) {
+        assert(!selected && !failed);
+        delays.push_back(ms);
+        waitAfter.push_back(commands.size());
+    }
     bool reset(bool active) {
         assert(active==(resets==0));
         ++resets;
@@ -45,12 +50,13 @@ struct Bus {
         return step();
     }
     bool write(const uint8_t* bytes,size_t size) {
-        assert(selected && size && size<=64 && !on);
+        assert(selected && size && size<=64);
         if (!step()) return false;
         if (!payload) {
             assert(size==1);
             commands.emplace_back();
-            on=bytes[0]==0x29;
+            if (bytes[0]==0x29) on=true;
+            if (bytes[0]==0x28) on=false;
         }
         auto& next=commands.back();
         next.insert(next.end(),bytes,bytes+size);
@@ -62,6 +68,17 @@ struct Bus {
         return failed || step();
     }
 };
+
+template<bool Diagnostic>
+void injectFailures(int calls) {
+    for (int fault=1;fault<=calls;++fault) {
+        Bus broken;
+        broken.fail=fault;
+        vox::GC9A01<Bus,Diagnostic> test(broken);
+        assert(!test.showOnce() && !test.showOnce());
+        assert(broken.failed && broken.calls==fault && broken.closed==(fault==1 ? 0 : 1));
+    }
+}
 
 void checkBus() {
     Bus bus;
@@ -85,14 +102,45 @@ void checkBus() {
             }
         assert(bus.commands[i+2]==expected);
     }
-    for (int fault=1;fault<=bus.calls;++fault) {
-        Bus broken;
-        broken.fail=fault;
-        vox::GC9A01<Bus> test(broken);
-        assert(!test.showOnce() && !test.showOnce());
-        assert(broken.failed && broken.calls==fault && broken.closed==(fault==1 ? 0 : 1));
+    Bus pattern;
+    vox::GC9A01<Bus,true> diagnostic(pattern);
+    assert(diagnostic.showOnce() && !diagnostic.showOnce());
+    assert(!pattern.on && pattern.closed==1 && pattern.resets==2);
+    assert((pattern.delays==std::vector<unsigned>{20,20,150,150,150,2000,150}));
+    assert((pattern.waitAfter==std::vector<size_t>{0,0,0,48,49,139,141}));
+    assert(pattern.commands.size()==141 && pattern.commands[139]==Bytes{0x28} &&
+           pattern.commands[140]==Bytes{0x10});
+    // Independent fingerprint from the pinned Adafruit table, excluding
+    // comments, with each record encoded as command, count, data, delay ms.
+    uint32_t hash=2166136261u;
+    auto mix=[&](uint8_t v){hash=(hash^v)*16777619u;};
+    for (size_t i=0;i<49;++i) {
+        const auto& cmd=pattern.commands[i];
+        assert(!cmd.empty() && cmd.size()<=13);
+        mix(cmd.front());
+        mix(uint8_t(cmd.size()-1));
+        for (size_t j=1;j<cmd.size();++j) mix(cmd[j]);
+        mix(i>=47 ? 150 : 0);
     }
-    std::printf("PASS: synthetic GC9A01 bus, 97 commands, %d fault positions\n",bus.calls);
+    assert(hash==0xce30a340u);
+    for (int i=0;i<90;++i) {
+        const auto& cmd=pattern.commands[49+i];
+        if (i%3!=2) {
+            assert(cmd==bus.commands[init.size()+i]);
+            continue;
+        }
+        assert(cmd.size()==3841 && cmd[0]==0x2c);
+        for (int p=0;p<1920;++p) {
+            const int x=p%240,y=8*(i/3)+p/240;
+            const int color=(x/8==11 || y/8==13) ? 0xffff :
+                y<108 ? (x<92 ? 0xf800 : 0x07e0) : (x<92 ? 0x001f : 0);
+            assert(cmd[1+2*p]*256+cmd[2+2*p]==color);
+        }
+    }
+    injectFailures<false>(bus.calls);
+    injectFailures<true>(pattern.calls);
+    std::printf("PASS: GC9A01 R6/reference: 97/141 commands, %d/%d fault positions\n",
+                bus.calls,pattern.calls);
 }
 
 struct Panel {

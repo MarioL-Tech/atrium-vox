@@ -47,10 +47,26 @@ public:
     bool reset(bool active) { return gpio_set_level(rst,!active)==ESP_OK; }
     void delayMs(unsigned ms) { vTaskDelay(pdMS_TO_TICKS(ms)+1); }
     bool write(const uint8_t* bytes,size_t size) {
-        if (!size || size>64) return false;
+        if (!bytes || !size || size>64) return false;
         spi_transaction_t t{};
         t.length=size*8;
-        t.tx_buffer=bytes;
+        // IDF 5.5.7 C3 spi_ll_write_buffer reads whole 32-bit words even
+        // for an 8-bit command. Pad storage, never the number of wire bits.
+        alignas(uint32_t) uint8_t padded[12];
+        if (size<=sizeof t.tx_data) {
+            t.flags=SPI_TRANS_USE_TXDATA;
+            std::memset(t.tx_data,0,sizeof t.tx_data);
+            std::memcpy(t.tx_data,bytes,size);
+        } else if (size%4) {
+            // Reference parameters include six-, seven- and ten-byte
+            // bursts. Keep the final word accessible until polling ends.
+            if (size>sizeof padded) return false;
+            std::memset(padded,0,sizeof padded);
+            std::memcpy(padded,bytes,size);
+            t.tx_buffer=padded;
+        } else {
+            t.tx_buffer=bytes;
+        }
         return spi_device_polling_transmit(device,&t)==ESP_OK;
     }
     bool close() {

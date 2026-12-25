@@ -1,10 +1,12 @@
 #pragma once
 #include "display_first.hpp"
+#include "gc9a01_reference.hpp"
 
 namespace vox {
 // Write-only candidate. A completed transfer is not panel identification
-// or proof of visibility. No vendor-specific power/gamma register guesses.
-template<class Bus>
+// or proof of visibility. The reference diagnostic is not selected by
+// the application; the default still models the R6 wire sequence.
+template<class Bus,bool Diagnostic=false>
 class GC9A01 {
     Bus& bus;
     DisplayFirst frame;
@@ -24,12 +26,31 @@ class GC9A01 {
         return bus.select(false) && ok;
     }
 
+    bool diagnostic() {
+        for (const auto& entry:gc9a01::reference) {
+            if (entry.count>sizeof entry.parameters ||
+                !command(entry.command,entry.parameters,entry.count)) return false;
+            if (entry.delayMs) bus.delayMs(entry.delayMs);
+        }
+        configured=true;
+        const bool sent=frame.show<true>(*this);
+        configured=false;
+        if (!sent) return false;
+        // Bound the successful diagnostic, not power or physical exposure.
+        // The module has no backlight control and SPI has no acknowledgment.
+        bus.delayMs(2000);
+        if (!command(0x28) || !command(0x10)) return false;
+        bus.delayMs(150);
+        return true;
+    }
+
     bool draw() {
         bus.delayMs(20);
         if (!bus.reset(true)) return false;
         bus.delayMs(20);
         if (!bus.reset(false)) return false;
         bus.delayMs(150);
+        if constexpr (Diagnostic) return diagnostic();
         if (!command(0x11)) return false; // sleep out
         bus.delayMs(150);
         const uint8_t format=0x05, order=0x08; // 16-bit MCU interface, BGR

@@ -7,9 +7,9 @@ No protocol version, model, transport or product timeout is selected by a test r
 
 ## Native display preparation
 
-The last documented signed installation is release 5, not a live slot
-check. The desktop conversation and optional dual-input experiments do
-not run in that application. Do not increment the release to reinstall it.
+Signed release 6 booted in slot B and cleared trial verification, but the
+physical panel showed vertical bands instead of the idle face. The desktop
+conversation and optional dual-input experiments do not run in that application.
 
 - [x] `bash build-c3.sh display-test` checks the idle eyes and ring against
   the full renderer. A synchronous fake panel receives 30 eight-row RGB565
@@ -20,12 +20,21 @@ not run in that application. Do not increment the release to reinstall it.
   The one-shot sequence uses standard sleep-out, RGB565, BGR order and
   inversion; no unverified vendor power or gamma register settings.
 - [x] [Display-only OTA variant](ota.md#optional-seven-pin-display) calls
-  the panel once before radio startup. Compiled the integrated C3 application
-  archive offline with unresolved release symbols, not an installable image.
+  the panel once before radio startup.
   The ordinary OTA object omits the adapter. A detected transfer failure
   blocks trial confirmation, never bypasses the normal health check.
-- [ ] Confirm supply rating, load and recovery before installation.
-  Validate reset timing, initialization, addressing, color
+- [x] Offline follow-up: the C3 IDF 5.5.7 non-DMA FIFO reads whole words.
+  Pad short commands in transaction storage without adding clocks. A host
+  model reproduced the old one-byte overread under ASan. All 1,959 SPI
+  transactions (115,539 bytes including commands) match the old wire data,
+  so this is not a demonstrated fix for the bands. The optional diagnostic
+  template uses four quadrants with an off-center white cross.
+- [x] [Pinned controller comparison and diagnostic](gc9a01.md): 47 of
+  49 command/argument records match between the reference drivers.
+  The offline Adafruit variant was compiled as a C3 object only. Its
+  141 commands and 2,602 injected failures passed host checks; no install.
+- [ ] Keep the affected assembly off. Check continuity unpowered and
+  establish module-specific initialization compatibility. Validate addressing, color
   order, inversion and panel visibility on the intended module.
   Do not treat successful SPI writes as evidence that the panel is visible.
   Keep audio disabled. Preserve the existing profile, update trust, A/B
