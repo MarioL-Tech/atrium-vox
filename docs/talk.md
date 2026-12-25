@@ -238,6 +238,15 @@ ignored the second. These are synthetic inputs, not recordings.
 * **Recognition:** neither four-beam decoding nor a timed single segment
   recovered the pair. Both retained the original aurora and English sky
   examples, but changing the recognition defaults was not justified.
+* **Existing German prompt:** in one paired check, each post-callback
+  endpoint buffer went to both the desktop baseline and the unchanged
+  [experimental option](pipeline.md#german-recognition-check). Word
+  edits fell from 4 to 1 on the sky question and 4 to 3 on the follow-up.
+  Neither became exact. Both aurora turns stayed exact. The 1.2-second
+  *Danke.* also stayed exact, but was below the two-second prompt
+  threshold. Across five clips: 8/21 → 4/21 word edits, still 3/5 exact.
+  This compared transcription only, not Relay decisions or answer quality.
+  The desktop keeps the baseline.
 * **Context:** the offline Relay runner accepted the correct German pair
   in order. It rejected the follow-up in isolation and after an ignored
   candidate. A fresh direct question worked without restarting. Losing
