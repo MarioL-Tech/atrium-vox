@@ -72,10 +72,8 @@ def trial(language):
                 second.truncate(35*44100*2)  # sparse generated silence
                 (root / "silence").symlink_to(f"/proc/{os.getpid()}/fd/{second.fileno()}")
             elif language:
-                inputs = [("question", "--topic-"+language, first), ("next", "--more-"+language, second)]
-                if language == "en":
-                    inputs = [("question", "--ack-en", pause), ("next", "--topic-en", first),
-                              ("follow", "--more-en", second)]
+                inputs = [("question", "--ack-"+language, pause), ("next", "--topic-"+language, first),
+                          ("follow", "--more-"+language, second)]
             for dest, flag, source in inputs:
                 audio = sp.check_output(["build/local-voice", flag], timeout=8, stderr=sp.DEVNULL)
                 require(len(audio) > 44100)
@@ -176,6 +174,13 @@ exec ./app "$@"
                 out.write(png)
                 print("Synthetic owner preview: build/" + Path(out.name).name)
 
+        def guidance():
+            # Below the single-line ignore status, above the output label.
+            pixels = tool("magick", "import", "-window", window, "-crop", "520x145+398+293",
+                          "-depth", "8", "gray:-")
+            require(len(pixels) == 520*145)
+            return pixels
+
         try:
             expect("Setup")
             if language=="idle":
@@ -188,7 +193,9 @@ exec ./app "$@"
                 (root / "silence").replace(root / "question")
                 expect("Quiet")
                 expect("Listening")
+                require(max(guidance()) > 180)
                 expect("Closed", 32)
+                require(max(guidance()) < 80)
                 elapsed=time.monotonic()-start
                 require(25 <= elapsed <= 31 and not heard.is_set() and "Speaking" not in seen)
                 preview("conversation-idle")
@@ -225,13 +232,18 @@ exec ./app "$@"
                 return
             expect("Listening")
             expect("Decoding")
-            if language=="en":
+            if language:
                 (root / "next").replace(root / "question")
                 expect("Quiet")
-                preview("conversation-ignored")
+                hint = guidance()
+                require(max(hint) > 180)
                 expect("Listening")
-                require(not heard.is_set() and "Speaking" not in seen)
+                tool("xdotool", "key", "Down")
+                require(guidance() == hint)
+                preview("conversation-"+language+"-ignored")
                 expect("Decoding")
+                require(max(guidance()) < 80)
+                require(not heard.is_set() and not {"Synthesis", "Speaking"} & set(seen))
                 (root / "follow").replace(root / "question")
             else:
                 (root / "next").replace(root / "question")

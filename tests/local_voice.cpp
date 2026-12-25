@@ -59,6 +59,7 @@ int main(int argc,char** argv) try {
                 {"--more-en","en","Explain that more simply."},
                 {"--topic-de","de","Wie entsteht ein Polarlicht?"},
                 {"--more-de","de","Und wie ist das auf anderen Planeten?"},
+                {"--ack-de","de","Danke."},
                 {"--ack-en","en","Thank you."}}) if(std::string_view(argv[1])==p.flag) {
         struct stat info{};
         if(fstat(1,&info) || !S_ISFIFO(info.st_mode) || !synthetic::tryInit()) return 2;

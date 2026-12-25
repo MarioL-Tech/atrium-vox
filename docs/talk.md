@@ -76,8 +76,12 @@ Offline Relay uses a synthetic responder, not a live model.
    utterance is eligible. Local Relay checks question, request and
    follow-up forms.
    An unclear utterance, acknowledgement or other addressee can be
-   ignored without a provider call or speech. After rejection, ask a
-   fresh direct question rather than relying on an implicit reference.
+   ignored without a provider call or speech. The **VOX / Tip** or
+   **VOX / Hinweis** card stays visible when Listening resumes. It is
+   local text only. An acknowledgement needs no further action. If you
+   meant to ask something, name the subject and repeat the full question.
+   The hint clears when the next utterance enters recognition or the
+   session ends. It does not erase earlier turns or extend the session.
    If **YOU / local transcript** shows a different question, the reply
    may be about that question instead. Wait for **Listening**, then
    restate your whole question, including the subject. If you want
@@ -208,7 +212,10 @@ The original owner executable and launcher run on the same isolated
 virtual devices. The check rejects crossed readiness lines, attempts
 the old consent key and a language change before granting the new
 scope, then drives generated DE and EN speech through local recognition,
-the scoped offline responder and silent playback. Inspect the synthetic
+the scoped offline responder and silent playback. Both runs begin with
+an acknowledgement. The check compares the hint pixels during the pause
+and after Listening resumes with a scroll key, verifies no speech, then
+checks that the hint disappears during the next decode. Inspect the synthetic
 follow-up previews for the previous question: nonzero samples alone
 do not establish conversational continuity. No live provider is used.
 The separate `bash tests/talk.sh --conversation-idle` check supplies

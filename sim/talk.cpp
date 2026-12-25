@@ -118,9 +118,20 @@ struct Canvas {
             text({398,101,520,26},"YOU   /   local transcript",mint);
             text({398,131,520,58},s.heard.empty() ? "—" : s.heard);
             box({381,208,553,246},card);
-            text({398,220,520,27},"ACTUARIUS   /   scroll with wheel or arrows",mint);
-            text({398,255,520,183},s.ignored ? "No reply · ignored by local Relay" :
-                 s.reply.empty() ? "—" : s.reply,paper,false,scroll);
+            if(conversation && s.ignored && !closed) {
+                // Local guidance only. Never put this in the reply or speech queue.
+                text({398,220,520,27},de ? "VOX   /   Hinweis" : "VOX   /   Tip",mint);
+                text({398,255,520,183},de ?
+                     "Keine Antwort · vom lokalen Relay ignoriert\n\n"
+                     "Falls du etwas fragen wolltest, nenne das Thema und stelle die ganze Frage noch einmal." :
+                     "No reply · ignored by local Relay\n\n"
+                     "If you meant to ask something, name the subject and repeat the full question.",
+                     paper,false,0,true);
+            } else {
+                text({398,220,520,27},"ACTUARIUS   /   scroll with wheel or arrows",mint);
+                text({398,255,520,183},s.ignored ? "No reply · ignored by local Relay" :
+                     s.reply.empty() ? "—" : s.reply,paper,false,scroll);
+            }
             text({388,465,541,40},closed ? "Output off" : s.publicOutput ?
                  "Speech  /  "+s.output() : "Text only  /  no playback",sub);
         }

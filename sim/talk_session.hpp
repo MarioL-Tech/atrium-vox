@@ -145,6 +145,7 @@ public:
                 if(state==Endpoint::Reject) { stop("Input interrupted or too long."); return; }
                 if(state==Endpoint::Ready) {
                     sound.closeMic();
+                    ignored=false; // Retire the last hint even if decoding yields no text.
                     stage=Stage::Decoding;
                     notice="Recognizing locally. Mic off.";
                     voice.decode(endpoint.take(),de);
@@ -166,7 +167,6 @@ public:
             if(sent>=limit() || sent>=presented+120ms || ++attempts>30 ||
                !relay.submit(final)) { stop("Turn not confirmed. No retry."); break; }
             heard=std::move(final);
-            ignored=false;
             reply.clear();
             stage=Stage::Waiting;
             notice="Checking context with Relay. Mic off.";

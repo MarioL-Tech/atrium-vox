@@ -45,9 +45,11 @@ conversation and optional dual-input experiments do not run in that application.
 - [x] [Generated German sky pair](talk.md#generated-german-recognition-miss):
   isolated two recognition errors from endpoint trimming and Relay
   eligibility. Kept the original CPU decoder and admission rules.
-- [ ] Proposed for open conversations: next to an ignored transcript,
-  keep a private reminder to restate the complete question when Listening
-  returns. No spoken warning, resubmission or extension of the timeout.
+- [x] Open conversations: a local DE/EN hint stays visible after an
+  ignored turn. Generated acknowledgements produced one cancelled
+  submission each and no speech. Checked persistence through Listening,
+  removal at the next decode, Stop and idle expiry, and both follow-ups
+  with isolated virtual audio. No retry or change to session limits.
 
 - [x] [Guided DE/EN pair](virtual.md): previous answer stays visible
   through the separately started follow-up. Checked interruption,
