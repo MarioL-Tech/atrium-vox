@@ -78,6 +78,11 @@ Offline Relay uses a synthetic responder, not a live model.
    An unclear utterance, acknowledgement or other addressee can be
    ignored without a provider call or speech. After rejection, ask a
    fresh direct question rather than relying on an implicit reference.
+   If **YOU / local transcript** shows a different question, the reply
+   may be about that question instead. Wait for **Listening**, then
+   restate your whole question, including the subject. If you want
+   to leave the previous conversation behind, stop and start a fresh
+   session instead. Nothing is automatically corrected or resubmitted.
 4. **X** stops, **M** mutes and ends, **Esc** exits. No spoken approval,
    tools or voice barge-in. Stopping cannot recall already shared text.
    Only a new launch and fresh opt-in can start another conversation.
@@ -210,11 +215,29 @@ The separate `bash tests/talk.sh --conversation-idle` check supplies
 an acknowledgement followed by generated silence, waits for the real
 idle deadline and verifies that the closed window cannot restart.
 
-The generated examples are not an accuracy benchmark. In an earlier
-run, a German question about the blue sky was recognized as a different
-question and admitted. Its request for a simpler explanation was
-misheard as an unrelated statement and ignored. Neither transcript was
-rewritten. A separate display stall stopped the app during recognition;
+### Generated German recognition miss
+
+The generated examples are not an accuracy benchmark. A separate
+headless investigation used the fixed German pair *Warum ist der Himmel
+blau?* and *Erkläre das bitte einfacher.* from Relay's offline tests.
+With eSpeak NG at 155 words/minute, the owner test's 44.1 kHz virtual
+input, the SDL callback and multilingual Small, Vox heard a different
+question and then an unrelated statement. Relay answered the first and
+ignored the second. These are synthetic inputs, not recordings.
+
+* **Endpoint:** 2,300 and 2,460 ms reached the decoder. Both trimmed
+  180 ms of leading digital silence. Keeping that silence, omitting
+  the high-pass filter, or doing both did not fix either utterance.
+* **Recognition:** neither four-beam decoding nor a timed single segment
+  recovered the pair. Both retained the original aurora and English sky
+  examples, but changing the recognition defaults was not justified.
+* **Context:** the offline Relay runner accepted the correct German pair
+  in order. It rejected the follow-up in isolation and after an ignored
+  candidate. A fresh direct question worked without restarting. Losing
+  implicit follow-up eligibility does not erase prior successful history.
+
+The investigation checked session state, not rendered pixels or physical
+audio. A separate earlier display stall stopped the app during recognition;
 the 120 ms presentation requirement still applies.
 
 ### Where to look if startup fails

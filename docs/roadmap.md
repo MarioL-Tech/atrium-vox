@@ -42,6 +42,13 @@ conversation and optional dual-input experiments do not run in that application.
 
 ## Desktop queue
 
+- [x] [Generated German sky pair](talk.md#generated-german-recognition-miss):
+  isolated two recognition errors from endpoint trimming and Relay
+  eligibility. Kept the original CPU decoder and admission rules.
+- [ ] Proposed for open conversations: next to an ignored transcript,
+  keep a private reminder to restate the complete question when Listening
+  returns. No spoken warning, resubmission or extension of the timeout.
+
 - [x] [Guided DE/EN pair](virtual.md): previous answer stays visible
   through the separately started follow-up. Checked interruption,
   read-only recovery, mute, private loss, text and small displays.
