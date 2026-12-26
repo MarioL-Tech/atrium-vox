@@ -87,6 +87,38 @@ the Node peer and one handler for the next fresh turn.
   local Stop where possible and choose again privately. Missing confirmation
   is not evidence of shutdown. Never restore the old handler automatically.
 
+### Virtual Vox status walkthrough
+
+**Owner-only manual preview**, from the Vox checkout in a graphical
+session with a C++17 compiler, pkg-config, SDL2, SDL2_ttf, fontconfig
+and DejaVu Sans. Build first; the second command opens the window.
+
+```sh
+bash tests/handoff-ui.sh --build-only
+./build/virtual-handoff --owner-preview "$(fc-match -f '%{file}' 'DejaVu Sans')"
+```
+
+Press **Enter** or click **Next** to step through the supplied events.
+**Tab** changes language without advancing. **X** stops the walkthrough;
+**Esc** closes it. Stop is terminal, even during a switch.
+
+1. Node is unavailable. The confirmed source stays on Vox.
+2. A new request stops Vox. Only the simulated confirmation shows Node
+   as connected. On the way back, Vox readiness is not yet selection.
+3. Another switch lacks confirmation. The conversation pauses; even
+   a late confirmation cannot resume it. No device is selected for you.
+
+The [window](../tests/handoff_display.cpp) drives the same local Hx1
+endpoint. It never starts the headless peer, Node, Relay or a speech
+engine. **Microphone OFF** and **Text only** stay visible and independent
+of selection. This is not an interactive device picker or a joint test.
+
+**Automated check only:** `bash tests/handoff-ui.sh --check` uses private
+Linux namespaces and disposable X sockets and locks. It requires Python
+3.12+, util-linux, Xvfb, xdotool and ImageMagick 7. It compares DE/EN
+window pixels and controls at 960×576 and 800×480. If isolation is not
+available, skip the check; never substitute a host display.
+
 ### Headless peer boundary
 
 For the joint exercise only, Relay starts a fresh process per leg as

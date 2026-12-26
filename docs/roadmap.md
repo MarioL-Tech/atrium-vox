@@ -47,6 +47,10 @@ conversation and optional dual-input experiments do not run in that application.
   Capture abort, output veto, drain, guard, late worker cleanup, target
   recheck and no replay verified with synthetic inputs. Relay owns the
   joint exercise and thread IDs; not a live handoff or speech test.
+- [x] [Virtual Vox Hx1 walkthrough](ecosystem.md#virtual-vox-status-walkthrough):
+  separate DE/EN window for unavailable, switching, confirmed, paused
+  and stopped states. Checked both sizes under nested isolation. Supplied
+  text and simulated confirmations only; mic off and output text only.
 - [x] [Desktop recognition deadline](talk.md#recognition-deadline-checks):
   keep the original 12 s deadline through pickup and check the earliest
   decode, session or display cutoff just before writing. Synthetic peer

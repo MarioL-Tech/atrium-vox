@@ -53,6 +53,10 @@ def fault_check(fault):
 
 
 def outer():
+    handoff = sys.argv[1:2] == ["--handoff"]
+    if handoff:
+        assert len(sys.argv) == 3 and os.getpid() == 1
+        assert os.stat("/proc/self/ns/pid").st_ino != int(sys.argv[2])
     before = px.namespaces()
     px.isolate()
     # Independently check the outer boundary before any sentinel path.
@@ -60,7 +64,8 @@ def outer():
     assert sp.check_output(["findmnt", "-n", "-o", "SOURCE,FSTYPE,PROPAGATION", "-T", "/tmp"],
                            text=True).split() == ["vox-private", "tmpfs", "private"]
     assert set(os.listdir("/tmp")) == {"runtime", "home", "scratch", ".X11-unix"}
-    env = {k: os.environ[k] for k in ("PATH", "VOX_RELAY_ROOT", "VOX_WHISPER_MODEL")}
+    env = {"PATH": os.environ["PATH"]} if handoff else {
+        k: os.environ[k] for k in ("PATH", "VOX_RELAY_ROOT", "VOX_WHISPER_MODEL")}
     env.update(HOME="/tmp/home", XDG_RUNTIME_DIR="/tmp/runtime", TMPDIR="/tmp/scratch",
                LANG="C.UTF-8", ATRIUM_DEMO_WORKER="fake")
     with socket.socket(socket.AF_UNIX) as fs, socket.socket(socket.AF_UNIX) as abstract:
@@ -79,6 +84,18 @@ def outer():
             assert not select.select([fs, abstract], [], [], 0)[0]
 
         faults()
+        if handoff:
+            env.update(DISPLAY=":0", XAUTHORITY="/tmp/nonexistent", WAYLAND_DISPLAY="sentinel")
+            denied(["bash", "tests/handoff-ui.sh"], env)
+            denied(["python3", "-IB", "tests/handoff_display.py"], env)
+            intact()
+            for screen in ("960x620", "800x480"):
+                result = sp.run(["python3", "-IB", "tests/private_x.py", "handoff", screen],
+                                env=env, stdin=sp.DEVNULL, timeout=60)
+                intact()
+                assert result.returncode == 0
+                print("PASS:", screen, "outer sockets and lock unchanged, no connections", flush=True)
+            return
         denied(["bash", "tests/virtual-ui.sh", "--private-client", "tiny"], env)
         denied(["python3", "-IB", "tests/talk.py", "de"], env)
         denied(["python3", "-IB", "tests/relay-trial.py", env["VOX_RELAY_ROOT"]], env)

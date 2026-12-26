@@ -84,6 +84,7 @@ def verify(*, connected=False):
 
 def launch(name, screen, args):
     commands = {"talk": ["python3", "-IB", "tests/talk.py"],
+                "handoff": ["python3", "-IB", "tests/handoff_display.py"],
                 "trial": ["python3", "-IB", "tests/relay-trial.py"],
                 "virtual": ["bash", "tests/virtual-ui.sh", "--private-client"]}
     require(name in commands and screen in {"1100x760", "960x620", "800x480", "560x364",

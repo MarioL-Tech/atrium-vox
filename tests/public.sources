@@ -115,6 +115,9 @@ tests/german_score.hpp
 tests/greetings.cpp
 tests/handoff.cpp
 tests/handoff.hpp
+tests/handoff-ui.sh
+tests/handoff_display.cpp
+tests/handoff_display.py
 tests/hf1.cpp
 tests/holdout.hpp
 tests/lan.cpp
