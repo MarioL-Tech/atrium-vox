@@ -26,16 +26,35 @@ inline bool publicPhrase(std::string value) {
     return true;
 }
 
-class Session {
-    LocalVoice& voice;
-    Channel& relay;
+template<class Voice,class Link,class Handler>
+class SessionCore {
+    Voice& voice;
+    Link& relay;
+    Handler handler;
     Sound sound;
     Endpoint endpoint;
     Speech blocks;
     size_t pos=0;
     Time cap,idle,sent{},quiet{};
     unsigned attempts=0;
-    bool loud=false;
+    bool loud=false,closing=false;
+    void finishStop(bool wait) {
+        if(closing && voice.discard(wait)) {
+            handler.release();
+            closing=false;
+        }
+    }
+    bool current() {
+        if(handler.current()) return true;
+        stop("Voice ownership lost. Mic off. No retry.");
+        return false;
+    }
+    void listen() {
+        if(!current()) return;
+        if(!endpoint.arm()) { stop("Capture gate unavailable."); return; }
+        notice="Speak now. Pause to send. Stop ends the session.";
+        stage=Stage::Listening;
+    }
     void pause(Time now) {
         stage=Stage::Quiet;
         quiet=now+500ms; // no capture while the output driver settles
@@ -46,9 +65,9 @@ public:
     Stage stage=Stage::Setup;
     std::string heard,reply;
     const char* notice="Mic off. Review the session before you start.";
-    Session(LocalVoice& v,Channel& c,Time ready)
+    SessionCore(Voice& v,Link& c,Time ready)
         :voice(v),relay(c),cap(ready+300s),idle(ready+30s) {}
-    ~Session() { stop("Closed"); }
+    ~SessionCore() { stop("Closed"); finishStop(true); }
     bool running() const { return stage!=Stage::Setup && stage!=Stage::Closed; }
     const std::string& output() const { return sound.output(); }
     void choose() {
@@ -72,6 +91,8 @@ public:
         blocks.clear();
         consent=publicOutput=loud=false;
         notice=why;
+        closing=true;
+        finishStop(false);
     }
     void deviceLost(const SDL_AudioDeviceEvent& e) {
         if(sound.removed(e)) stop("Device lost. No fallback or replay.");
@@ -86,19 +107,19 @@ public:
     }
     bool begin(Time now) {
         if(!consent || stage!=Stage::Setup || now>=limit()) return false;
+        if(!handler.acquire()) {
+            stop("Voice busy or unavailable. Mic off. Relaunch for a new session.");
+            return false;
+        }
         loud=publicOutput && !output().empty();
         if(loud && !sound.bindOutput()) { stop("Output unavailable. Check system sound or relaunch in text mode."); return false; }
         listen();
-        return true;
-    }
-    void listen() {
-        if(!endpoint.arm()) { stop("Capture gate unavailable."); return; }
-        notice="Speak now. Pause to send. Stop ends the session.";
-        stage=Stage::Listening;
+        return stage==Stage::Listening;
     }
     // Called after rendering, never in the same frame that arms a follow-up.
     void advance(Time presented,Stage shown) {
-        if(stage==Stage::Closed) return;
+        if(stage==Stage::Closed) { finishStop(false); return; }
+        if(running() && !current()) return;
         auto now=Clock::now();
         if(now>=limit()) { stop("Session expired. Mic off. Relaunch for a new session."); return; }
         if(loud && !sound.bound()) { stop("Output unavailable. Mic off."); return; }
@@ -117,6 +138,7 @@ public:
             if(loud && publicPhrase(heard) && publicPhrase(reply)) {
                 std::string line=reply;
                 for(auto& c:line) if(c=='\n' || c=='\r' || c=='\t') c=' ';
+                if(!current()) return;
                 voice.say(std::move(line),de);
                 stage=Stage::Synthesis;
                 notice="Preparing local speech. Mic off.";
@@ -131,6 +153,7 @@ public:
         switch(stage) {
         case Stage::Listening: {
             auto until=std::min(limit(),presented+120ms);
+            if(!current()) return;
             if(now>=until || !sound.listen(de,until)) {
                 stop(sound.openedMic() ? "Mic start stalled. Check system audio and display load." :
                      "Cannot open mic. Check default input and microphone permission.");
@@ -145,6 +168,7 @@ public:
                 if(state==Endpoint::Reject) { stop("Input interrupted or too long."); return; }
                 if(state==Endpoint::Ready) {
                     sound.closeMic();
+                    if(!current()) return;
                     ignored=false; // Retire the last hint even if decoding yields no text.
                     stage=Stage::Decoding;
                     notice="Recognizing locally. Mic off.";
@@ -163,6 +187,7 @@ public:
                 pause(now);
                 break;
             }
+            if(!current()) return;
             sent=Clock::now();
             if(sent>=limit() || sent>=presented+120ms || ++attempts>30 ||
                !relay.submit(final)) { stop("Turn not confirmed. No retry."); break; }
@@ -181,6 +206,7 @@ public:
             }
             break;
         case Stage::Speaking: {
+            if(!current()) return;
             int state=sound.play(blocks,pos);
             if(state<0) { stop("Output interrupted. No fallback."); break; }
             if(state>0) { notice="Waiting for quiet before listening."; pause(now); }
@@ -196,4 +222,12 @@ public:
         }
     }
 };
+
+// The ordinary desktop has no trusted shared provisioning yet.
+struct Independent {
+    bool acquire() const { return true; }
+    bool current() const { return true; }
+    void release() {}
+};
+using Session=SessionCore<LocalVoice,Channel,Independent>;
 }

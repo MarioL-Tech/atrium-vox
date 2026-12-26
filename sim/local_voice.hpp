@@ -58,11 +58,28 @@ inline bool plain(const std::string& value,size_t limit) {
 
 // One worker at a time. Stop invalidates its result even when a native
 // speech engine takes longer to return than the UI cancellation.
-class LocalVoice {
-    synthetic::Recognizer model;
+class VoiceWork {
+protected:
     std::atomic<bool> cancelled{false};
     std::future<std::string> decoding;
     std::future<Speech> speaking;
+public:
+    void cancel() { cancelled=true; }
+    // Never consume a late result. Poll after Stop, join on teardown.
+    bool discard(bool wait) {
+        if(!wait && ((decoding.valid() && decoding.wait_for(0s)!=std::future_status::ready) ||
+                     (speaking.valid() && speaking.wait_for(0s)!=std::future_status::ready)))
+            return false;
+        if(decoding.valid()) decoding.wait();
+        if(speaking.valid()) speaking.wait();
+        decoding={};
+        speaking={};
+        return true;
+    }
+};
+
+class LocalVoice : public VoiceWork {
+    synthetic::Recognizer model;
 public:
     explicit LocalVoice(const char* path):model(path) {
         if(!synthetic::tryInit() || espeak_SetVoiceByName("de")!=EE_OK ||
@@ -70,11 +87,9 @@ public:
     }
     ~LocalVoice() {
         cancel();
-        if(decoding.valid()) decoding.wait();
-        if(speaking.valid()) speaking.wait();
+        discard(true);
         espeak_Terminate();
     }
-    void cancel() { cancelled=true; }
     void decode(std::vector<float> audio,bool de) {
         auto deadline=Clock::now()+12s;
         decoding=std::async(std::launch::async,[this,a=std::move(audio),de,deadline] {

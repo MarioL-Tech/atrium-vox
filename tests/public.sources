@@ -147,6 +147,9 @@ tests/virtual-display.cpp
 tests/virtual-ui.sh
 tests/virtual.cpp
 tests/voice-draft1.json
+tests/voice_claim.cpp
+tests/voice_claim.hpp
+tests/voice_claim.py
 tests/voice_contract.cpp
 tests/voice_fixture.hpp
 tests/voice_samples.hpp

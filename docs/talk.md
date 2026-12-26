@@ -5,6 +5,9 @@ display trial, this app can open the real default microphone and play
 real sound. Use it alone in a quiet room. It cannot tell who spoke or
 distinguish a nearby voice, a recording or a TV from you. Do not use
 it for secrets. It does not listen on startup.
+The normal launcher does **not** prevent another app from listening.
+Stop other listeners first. The [shared handler check](#same-pc-handler-fixture)
+is a developer test, not a desktop feature.
 
 ## First run
 
@@ -220,6 +223,49 @@ SDL dummy output and refuses provider mode. The test runs on a private
 display and isolated loopback. It uses actual local CPU recognition,
 not prefilled transcripts. It saves only synthetic window previews in
 `build/`. This is not a physical microphone, audibility or provider test.
+
+### Same-PC handler fixture
+
+Linux L1 exercises the shared C++ session path used by every desktop
+microphone mode. After consent, Begin must win one nonblocking exclusive
+`flock` before binding output or arming capture. A fresh Listening frame
+is still required. The fixture reaches `Sound::listen` but links a fake
+SDL open, not SDL, a microphone, recognition or a provider. The shipping
+path uses `Independent`: **no shared claim** and no test settings.
+
+Run from the checkout with the talk development headers, util-linux
+and Linux user namespaces. Do not run the probe directly. The Python
+supervisor requires its own PID namespace and private procfs, creates
+a fresh private tmpfs and drops capabilities before provisioning.
+
+```bash
+mkdir -p build
+c++ -std=c++17 -O2 -pthread -DVOX_GGML_LIBDIR='""' \
+  $(pkg-config --cflags whisper espeak-ng samplerate nlohmann_json sdl2) \
+  tests/voice_claim.cpp -o build/voice-claim
+python3 -IB tests/voice_claim.py
+```
+
+Only the fixture supervisor supplies the expected directory and file
+device/inode pairs. It pins a private user-owned 0700 runtime directory
+and an empty, single-link 0600 regular file named `atrium-voice.lock`.
+Each contender checks both identities, opens its **own** description of
+the pinned regular file, and checks again around acquisition and while
+active. No client creates, replaces, truncates, unlinks or explicitly
+unlocks it. Busy, missing, changed or invalid means stop, never wait,
+retry or automatically resume. Stop closes devices and retires the
+channel immediately. Cancelled work must finish and its result be
+discarded before last close, even if the UI exits during cleanup.
+
+The joint Node/Vox check used an earlier synchronous-cancellation probe.
+Both orders excluded the second handler. A surviving Node effect child
+kept Vox out after its parent died; an unrelated exec did not. The later
+Vox-only checks cover a surviving desktop, replaced identities and
+delayed synthetic workers, not actual speech engines or a second joint
+run. This tests cooperative exclusion on one trusted inode, not other
+users, independent filesystem views, uncooperative apps, physical
+devices or handoff. No trusted deployment mechanism for that identity
+has been selected. A lock is not consent or a choice of audio destination.
 
 ### Owner binary under isolation
 

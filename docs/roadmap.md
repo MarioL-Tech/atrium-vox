@@ -268,6 +268,13 @@ conversation and optional dual-input experiments do not run in that application.
 - [x] Show local asset checks and the offline Relay wait before each
   begins. Label failures by step, including timeouts and Relay cleanup.
   Verified progress with delayed stand-ins and simulated timeout paths.
+- [x] [Same-PC handler fixture](talk.md#same-pc-handler-fixture): one
+  joint Node/Vox contention run with synchronous Vox cancellation.
+  Separate Vox checks retain the claim through delayed worker cleanup
+  and launcher loss, and stop on changed file or directory identity.
+- [ ] Trusted shared provisioning and real integration are unresolved.
+  Ordinary launches have no overlap protection. Selecting a handler
+  must not transfer microphone, playback or conversation authority.
 - [ ] Physical routing, audibility, live account confirmation, latency
   and real-room recognition remain unverified, owner-only boundaries.
 - [x] On 560×364 the old launch margins left only 517×329. Prefer a
