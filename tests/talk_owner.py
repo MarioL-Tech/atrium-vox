@@ -19,6 +19,19 @@ def require(condition):
         raise RuntimeError("owner launch check")
 
 
+def stage_name(title, language):
+    current = title.removeprefix("Virtual Vox | ")
+    # Setup can be in either language while Tab is being tested.
+    if language and current == "Mikrofon aus":
+        return "Setup"
+    if language == "de" and current != "Setup":
+        return {"Vox hört zu": "Listening", "Lokale Erkennung": "Decoding",
+                "Warte auf Relay": "Waiting", "Antwort wird vertont": "Synthesis",
+                "Vox spricht": "Speaking", "Pause · Mikrofon aus": "Quiet",
+                "Sitzung beendet": "Closed"}.get(current)
+    return current
+
+
 def run(mode="--owner"):
     verify(connected=True)
     if mode == "--conversation-idle":
@@ -233,7 +246,7 @@ for i, line in enumerate(sys.stdin):
                     require(os.getpgid(pid) == app.pid and
                             Path(f"/proc/{pid}/exe").samefile("build/vox-talk"))
                 title = tool("xdotool", "getwindowname", window).decode().strip()
-                current = title.removeprefix("Virtual Vox | ")
+                current = stage_name(title, language)
                 if current in ("Setup", "Listening", "Decoding", "Waiting", "Synthesis", "Speaking", "Quiet", "Closed"):
                     if not seen or seen[-1] != current:
                         seen.append(current)

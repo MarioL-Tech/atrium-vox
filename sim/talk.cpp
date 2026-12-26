@@ -14,6 +14,17 @@ constexpr SDL_Rect transcriptCard{381,90,553,105};
 constexpr SDL_Rect transcriptText{398,131,520,58},replyText{398,255,520,183};
 constexpr SDL_Rect outputName{28,508,891,42};
 
+// Only the open conversation uses localized window chrome. The small
+// face font has ASCII capitals; the main status uses the full sans font.
+struct GermanStage { const char* status; const char* face; };
+constexpr GermanStage germanStages[]={
+    {"Mikrofon aus","BEREIT"}, {"Vox hört zu","MIKRO AN"},
+    {"Lokale Erkennung","ERKENNUNG"}, {"Warte auf Relay","WARTE"},
+    {"Antwort wird vertont","STIMME"}, {"Vox spricht","SPRICHT"},
+    {"Pause · Mikrofon aus","PAUSE"}, {"Sitzung beendet","ENDE"}
+};
+static_assert(std::size(germanStages)==int(Stage::Closed)+1);
+
 struct Scroll {
     int offset=0,limit=0;
     bool startAtEnd=false;
@@ -60,6 +71,11 @@ struct Canvas {
     SDL_Texture* eyes;
     TTF_Font *body,*heading;
     vox::Color pixels[240][240]{};
+    const char* faceStatus=nullptr;
+    // Override the caption only on this desktop canvas, not in firmware.
+    friend void caption(Canvas& screen,std::string_view label,int top,vox::Color color) {
+        vox::caption(screen,screen.faceStatus && top==189 ? screen.faceStatus : label,top,color);
+    }
     void span(int x,int y,int n,vox::Color c) { std::fill_n(&pixels[y][x],n,c); }
     void box(SDL_Rect b,SDL_Color c) {
         if(SDL_SetRenderDrawColor(r,c.r,c.g,c.b,255) || SDL_RenderFillRect(r,&b))
@@ -102,26 +118,30 @@ struct Canvas {
             s.stage==Stage::Listening ? vox::State::Listening :
             s.stage==Stage::Quiet ? vox::State::Settling :
             s.stage==Stage::Speaking ? vox::State::Speaking : vox::State::Processing;
-        const char* status=closed ? "Session ended" : setup ? "Mic off" :
+        const char* status=de ? germanStages[int(s.stage)].status :
+            closed ? "Session ended" : setup ? "Mic off" :
             s.stage==Stage::Listening ? "Listening" : s.stage==Stage::Decoding ? "Local recognition" :
             s.stage==Stage::Waiting ? "Waiting for Relay" : s.stage==Stage::Synthesis ? "Local synthesis" :
             s.stage==Stage::Speaking ? "Speaking" : "Mic off · pause";
         box({0,0,width,height},ink);
         text({28,23,340,46},conversation ? (de ? "Freies Gespräch" : "Open conversation") :
              "Virtual Vox",mint,true);
-        text({386,25,548,42},live ? "Actuarius  /  ChatGPT" : "Actuarius  /  Offline Relay",paper,true);
+        text({386,25,548,42},live ? "Actuarius  /  ChatGPT" :
+             de ? "Actuarius  /  Lokales Test-Relay" : "Actuarius  /  Offline Relay",paper,true);
         std::memset(pixels,0,sizeof pixels);
+        faceStatus=de ? germanStages[int(s.stage)].face : nullptr;
         vox::face(*this,state,SDL_GetTicks());
         SDL_Rect dst{26,86,320,320};
         if(conversation && setup) dst={65,82,240,240};
         if(SDL_UpdateTexture(eyes,nullptr,pixels,sizeof pixels[0]) || SDL_RenderCopy(r,eyes,nullptr,&dst))
             throw std::runtime_error("eyes");
-        text({28,422,348,42},de && setup ? "Mikrofon aus" : status,
-             s.stage==Stage::Listening ? pink : mint,true);
-        text({28,setup ? 459 : 470,335,59},closed ? "Mic off · no replay" :
-             std::to_string(s.seconds(now))+"s left · 5 min maximum\n"+(s.de ? "Deutsch" : "English"),sub);
+        text({28,422,348,42},status,s.stage==Stage::Listening ? pink : mint,true);
+        std::string timer=de ? "Mikrofon aus · keine Wiederholung" : "Mic off · no replay";
+        if(!closed) timer=std::to_string(s.seconds(now))+
+            (de ? " s übrig · max. 5 Min.\n" : "s left · 5 min maximum\n")+(s.de ? "Deutsch" : "English");
+        text({28,setup ? 459 : 470,335,59},timer,sub);
         if(setup) {
-            button(Language,s.de ? "DE  /  Switch to EN" : "EN  /  Switch to DE");
+            button(Language,de ? "DE  /  Zu Englisch" : s.de ? "DE  /  Switch to EN" : "EN  /  Switch to DE");
             text({610,115,319,35},de ? "Nur allein nutzen" : "One speaker · quiet room",mint);
             if(conversation) {
                 std::string disclosure=de ?
@@ -169,10 +189,10 @@ struct Canvas {
             const bool previous=s.withheld && !s.heard.empty();
             const bool german=s.withheld ? s.de : de;
             std::string question=previous ? (german ? "VORHER · DU" : "PREVIOUS · YOU") :
-                (german && reading.transcript.limit ? "DU" : "YOU");
+                (de || (german && reading.transcript.limit) ? "DU" : "YOU");
             if(reading.transcript.limit)
                 question+=german ? "   /   Umschalt + Pfeile · Mausrad hier" : "   /   Shift + Up/Down · wheel here";
-            else if(!previous) question+="   /   local transcript";
+            else if(!previous) question+=de ? "   /   lokal erkannt" : "   /   local transcript";
             text({398,101,520,26},question,mint);
             box({381,208,553,246},card);
             if(conversation && s.ignored && !closed) {
@@ -186,7 +206,8 @@ struct Canvas {
                      "If you meant to ask something, name the subject and repeat the full question.",
                      paper,false,nullptr,true);
             } else {
-                text(replyText,s.ignored ? "No reply · ignored by local Relay" :
+                text(replyText,s.ignored ? (de ? "Keine Antwort · vom lokalen Relay ignoriert" :
+                                                 "No reply · ignored by local Relay") :
                      s.reply.empty() ? "—" : s.reply,paper,false,&reading.reply);
                 std::string answer=previous && !s.reply.empty() ?
                     (german ? "VORHER · ACTUARIUS" : "PREVIOUS · ACTUARIUS") : "ACTUARIUS";
@@ -194,8 +215,9 @@ struct Canvas {
                     answer+=german ? "   /   Pfeile · Mausrad hier" : "   /   Up/Down · wheel here";
                 text({398,220,520,27},answer,mint);
             }
-            text({388,465,541,40},closed ? "Output off" : s.publicOutput ?
-                 "Speech  /  "+s.output() : "Text only  /  no playback",sub);
+            text({388,465,541,40},closed ? (de ? "Ausgabe aus" : "Output off") : s.publicOutput ?
+                 (de ? "Stimme  /  " : "Speech  /  ")+s.output() :
+                 (de ? "Nur Text  /  keine Wiedergabe" : "Text only  /  no playback"),sub);
         }
         if(setup) {
             if(s.output().empty()) {
@@ -211,10 +233,11 @@ struct Canvas {
             text({28,529,910,25},s.safetyDetail,paper);
         } else text({28,514,910,37},s.notice,closed || s.withheld ? pink : sub);
         button(Start,setup ? (de ? "Enter   Gespräch starten" : "Enter   Begin session") :
-               "One session",setup && s.consent,setup && s.consent);
-        button(Stop,"X   Stop",s.running(),!closed);
-        button(Mute,"M   Mute & end",false,!closed);
-        button(Exit,"Esc   Close");
+               (de ? (closed ? "Zum Start neu öffnen" : "Gespräch läuft") : "One session"),
+               setup && s.consent,setup && s.consent);
+        button(Stop,de ? "X   Stopp" : "X   Stop",s.running(),!closed);
+        button(Mute,de ? "M   Stumm & Ende" : "M   Mute & end",false,!closed);
+        button(Exit,de ? "Esc   Schließen" : "Esc   Close");
     }
 };
 
@@ -225,7 +248,7 @@ int run(const char* model,const char* font,bool live,bool conversation,Time read
     try { voice=std::make_unique<LocalVoice>(model); }
     catch(...) { return 13; }
     if(Clock::now()>=ready+30s) return 14;
-    Session s(*voice,pipe,ready);
+    Session s(*voice,pipe,ready,conversation);
     std::unique_ptr<SDL_Window,decltype(&SDL_DestroyWindow)> win(
         SDL_CreateWindow("Virtual Vox",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,width,height,0),
         SDL_DestroyWindow);
@@ -333,7 +356,8 @@ int run(const char* model,const char* font,bool live,bool conversation,Time read
         if(!s.reply.empty() && !s.publicOutput) title+=" | Text";
         if(s.reply.find("Previous: ")!=std::string::npos) title+=" | Context";
 #else
-        std::string title=std::string("Virtual Vox | ")+names[int(stage)];
+        std::string title=std::string("Virtual Vox | ")+
+            (conversation && s.de ? germanStages[int(stage)].status : names[int(stage)]);
 #endif
         if(title!=SDL_GetWindowTitle(win.get())) SDL_SetWindowTitle(win.get(),title.c_str());
         auto paint=Clock::now();

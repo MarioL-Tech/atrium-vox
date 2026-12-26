@@ -29,6 +29,10 @@ template<class Voice,class Link,class Handler,class Timer=Clock>
 class SessionCore {
     Voice& voice;
     Link& relay;
+    const bool conversation;
+    const char* message(const char* original,const char* german) const {
+        return conversation && de ? german : original;
+    }
     Handler handler;
     Sound sound;
     Endpoint endpoint;
@@ -45,7 +49,8 @@ class SessionCore {
     }
     bool current() {
         if(handler.current()) return true;
-        stop("Voice ownership lost. Mic off. No retry.");
+        stop(message("Voice ownership lost. Mic off. No retry.",
+                     "Sprachzugriff verloren. Mikrofon aus. Kein neuer Versuch."));
         return false;
     }
     bool timely(Time now) {
@@ -80,9 +85,13 @@ class SessionCore {
     }
     void listen() {
         if(!current() || !valid(Timer::now())) return;
-        if(!endpoint.arm()) { stop("Capture gate unavailable."); return; }
+        if(!endpoint.arm()) {
+            stop(message("Capture gate unavailable.","Mikrofon kann nicht aktiviert werden."));
+            return;
+        }
         if(!valid(Timer::now())) return;
-        if(!withheld) notice="Speak now. Pause to send. Stop ends the session.";
+        if(!withheld) notice=message("Speak now. Pause to send. Stop ends the session.",
+                                    "Jetzt sprechen. Eine Pause sendet den Text. X beendet das Gespräch.");
         stage=Stage::Listening;
     }
     void pause(Time now) {
@@ -98,8 +107,8 @@ public:
     std::string heard,reply;
     const char* notice="Mic off. Review the session before you start.";
     const char* safetyDetail=nullptr;
-    SessionCore(Voice& v,Link& c,Time ready)
-        :voice(v),relay(c),cap{},idle{} {
+    SessionCore(Voice& v,Link& c,Time ready,bool openConversation=false)
+        :voice(v),relay(c),conversation(openConversation),cap{},idle{} {
         if(ready>Time{} && ready<Time::max()-300s) {
             cap=ready+300s;
             idle=ready+30s;
@@ -163,7 +172,8 @@ public:
                       "Stopped locally. Previously sent text cannot be recalled.");
     }
     void deviceLost(const SDL_AudioDeviceEvent& e) {
-        if(sound.removed(e)) stop("Device lost. No fallback or replay.");
+        if(sound.removed(e)) stop(message("Device lost. No fallback or replay.",
+                                         "Gerät getrennt. Kein Wechsel und keine Wiederholung."));
     }
     Time limit() const {
         // Waiting for a result cannot grant listening time. A successful
@@ -177,13 +187,15 @@ public:
     bool begin(Time presented) {
         if(!consent || stage!=Stage::Setup || !present(presented)) return false;
         if(!handler.acquire()) {
-            stop("Voice busy or unavailable. Mic off. Relaunch for a new session.");
+            stop(message("Voice busy or unavailable. Mic off. Relaunch for a new session.",
+                         "Sprachzugriff belegt oder nicht verfügbar. Mikrofon aus. Vox neu starten."));
             return false;
         }
         if(!valid(Timer::now())) return false;
         loud=publicOutput && !output().empty();
         if(loud && !sound.bindOutput(std::min(displayBy,limit()))) {
-            if(valid(Timer::now())) stop("Output unavailable. Check system sound or relaunch in text mode.");
+            if(valid(Timer::now())) stop(message("Output unavailable. Check system sound or relaunch in text mode.",
+                                                "Ausgabe nicht verfügbar. Ton prüfen oder Vox im Textmodus neu starten."));
             return false;
         }
         listen();
@@ -198,7 +210,10 @@ public:
         if(pendingEvent) return;
         if(running() && !current()) return;
         if(!valid(Timer::now())) return;
-        if(loud && !sound.bound()) { stop("Output unavailable. Mic off."); return; }
+        if(loud && !sound.bound()) {
+            stop(message("Output unavailable. Mic off.","Ausgabe nicht verfügbar. Mikrofon aus."));
+            return;
+        }
         auto now=Timer::now();
         if(!valid(now)) return;
         auto result=relay.receive(reply);
@@ -212,10 +227,14 @@ public:
             return;
         }
         if(result!=Channel::Wait) {
-            if(stage!=Stage::Waiting || result==Channel::Failed) { stop("Relay failed. No retry."); return; }
+            if(stage!=Stage::Waiting || result==Channel::Failed) {
+                stop(message("Relay failed. No retry.","Relay-Fehler. Kein neuer Versuch."));
+                return;
+            }
             if(result==Channel::Ignore) {
                 ignored=true;
-                notice="No reply. Listening resumes within the original time limit.";
+                notice=message("No reply. Listening resumes within the original time limit.",
+                               "Keine Antwort. Die Sitzung wird nicht verlängert. Auf „Vox hört zu“ warten.");
                 pause(now);
                 valid(Timer::now());
                 return;
@@ -229,10 +248,15 @@ public:
                 voice.say(std::move(line),de);
                 if(!valid(Timer::now())) return;
                 stage=Stage::Synthesis;
-                notice="Preparing local speech. Mic off.";
+                notice=message("Preparing local speech. Mic off.","Vox bereitet die Sprachausgabe lokal vor. Mikrofon aus.");
             } else {
-                if(loud) { stop("Text only. Speech withheld for privacy or length."); return; }
-                notice="Reply received. Follow up when Listening returns.";
+                if(loud) {
+                    stop(message("Text only. Speech withheld for privacy or length.",
+                                 "Nur Text. Zum Schutz der Privatsphäre oder wegen der Länge nicht vorgelesen."));
+                    return;
+                }
+                notice=message("Reply received. Follow up when Listening returns.",
+                               "Antwort erhalten. Bei „Vox hört zu“ kannst du nachfragen.");
                 pause(now);
             }
             return;
@@ -244,24 +268,33 @@ public:
             if(!current() || !valid(Timer::now())) return;
             if(!sound.listen(de,until)) {
                 if(!valid(Timer::now())) return;
-                stop(sound.openedMic() ? "Mic start stalled. Check system audio and display load." :
-                     "Cannot open mic. Check default input and microphone permission.");
+                stop(sound.openedMic() ?
+                     message("Mic start stalled. Check system audio and display load.",
+                             "Mikrofonstart verzögert. Ton und Systemauslastung prüfen.") :
+                     message("Cannot open mic. Check default input and microphone permission.",
+                             "Mikrofon nicht verfügbar. Standardeingang und Mikrofonfreigabe prüfen."));
                 return;
             }
             for(int i=0;i<6;++i) {
                 CaptureBlock frame{};
                 int status=sound.read(frame);
                 if(!valid(Timer::now())) return;
-                if(status<0) { stop("Mic overrun. Nothing retried."); return; }
+                if(status<0) {
+                    stop(message("Mic overrun. Nothing retried.","Mikrofonpuffer überlastet. Kein neuer Versuch."));
+                    return;
+                }
                 if(!status) break;
                 auto state=endpoint.push(frame);
-                if(state==Endpoint::Reject) { stop("Input interrupted or too long."); return; }
+                if(state==Endpoint::Reject) {
+                    stop(message("Input interrupted or too long.","Spracheingabe unterbrochen oder zu lang."));
+                    return;
+                }
                 if(state==Endpoint::Ready) {
                     sound.closeMic();
                     if(!current() || !valid(Timer::now())) return;
                     ignored=withheld=false; // Retire the last hint at the next decode.
                     stage=Stage::Decoding;
-                    notice="Recognizing locally. Mic off.";
+                    notice=message("Recognizing locally. Mic off.","Vox erkennt die Sprache lokal. Mikrofon aus.");
                     decodeBy=voice.decode(endpoint.take(),de);
                     valid(Timer::now());
                     break;
@@ -282,10 +315,12 @@ public:
             if(!plain(final,2048) || final.find_first_of("[]<>")!=final.npos) {
                 withheld=true;
                 if(final.empty())
-                    notice=de ? "Vox · Nichts erkannt. Diesmal nichts gesendet. Bei „Listening“ die ganze Frage stellen." :
+                    notice=de ? message("Vox · Nichts erkannt. Diesmal nichts gesendet. Bei „Listening“ die ganze Frage stellen.",
+                                        "Nichts erkannt. Diesmal nichts gesendet. Bei „Vox hört zu“ die ganze Frage stellen.") :
                                 "Vox · No speech recognized. Nothing sent this time. Ask the full question when Listening.";
                 else
-                    notice=de ? "Vox · Sprache unklar. Diesmal nichts gesendet. Bei „Listening“ die ganze Frage stellen." :
+                    notice=de ? message("Vox · Sprache unklar. Diesmal nichts gesendet. Bei „Listening“ die ganze Frage stellen.",
+                                        "Sprache unklar. Diesmal nichts gesendet. Bei „Vox hört zu“ die ganze Frage stellen.") :
                                 "Vox · Unclear speech. Nothing sent this time. Ask the full question when Listening.";
                 pause(now);
                 break;
@@ -318,10 +353,14 @@ public:
             const bool ready=voice.spoken(blocks);
             if(!valid(Timer::now())) return;
             if(ready) {
-                if(blocks.empty()) { stop("Local voice unavailable. Text only."); break; }
+                if(blocks.empty()) {
+                    stop(message("Local voice unavailable. Text only.","Lokale Stimme nicht verfügbar. Nur Text."));
+                    break;
+                }
                 pos=0;
                 stage=Stage::Speaking;
-                notice="Mic off. Stop interrupts playback and ends the session.";
+                notice=message("Mic off. Stop interrupts playback and ends the session.",
+                               "Mikrofon aus. X stoppt die Wiedergabe und beendet das Gespräch.");
             }
             break;
         }
@@ -329,13 +368,19 @@ public:
             if(!current() || !valid(Timer::now())) return;
             int state=sound.play(blocks,pos,until);
             if(!valid(Timer::now())) return;
-            if(state<0) { stop("Output interrupted. No fallback."); break; }
-            if(state>0) { notice="Waiting for quiet before listening."; pause(now); }
+            if(state<0) {
+                stop(message("Output interrupted. No fallback.","Wiedergabe unterbrochen. Kein Gerätewechsel."));
+                break;
+            }
+            if(state>0) {
+                notice=message("Waiting for quiet before listening.","Kurze Pause. Bitte auf „Vox hört zu“ warten.");
+                pause(now);
+            }
             break;
         }
         case Stage::Quiet:
             if(now>=quiet) {
-                if(attempts>=30) stop("Session complete.");
+                if(attempts>=30) stop(message("Session complete.","Sitzung abgeschlossen."));
                 else listen();
             }
             break;

@@ -95,7 +95,7 @@ Offline Relay uses a synthetic responder, not a live model.
    transcript sharing, then **Enter** to begin. The old **C** consent
    cannot start this mode. Changing language clears conversation
    consent. Losing focus during setup clears it and speech permission.
-3. Wait for **Listening**, then ask e.g. *Why is the sky blue?*
+3. Wait for **Listening** or **Vox hört zu**, then ask e.g. *Why is the sky blue?*
    Pause about 800 ms. When Listening returns, try *Explain that more
    simply.* In German: *Wie entsteht ein Polarlicht?* then *Und wie
    ist das auf anderen Planeten?* Offline answers show context rather
@@ -106,7 +106,7 @@ Offline Relay uses a synthetic responder, not a live model.
    **Nothing sent this time** / **Diesmal nichts gesendet** means
    Vox did not send this attempt to Relay. **PREVIOUS** / **VORHER**
    marks earlier text; it is still scrollable. The notice stays until
-   the next recognition starts or the session ends. Wait for **Listening**,
+   the next recognition starts or the session ends. Wait for **Listening** or **Vox hört zu**,
    then ask the whole question again, not just the missing word.
 
    An unclear utterance, acknowledgement or other addressee can be
@@ -117,13 +117,22 @@ Offline Relay uses a synthetic responder, not a live model.
    The hint clears when the next utterance enters recognition or the
    session ends. It does not erase earlier turns or extend the session.
    If the **YOU** or **DU** transcript shows a different question, the reply
-   may be about that question instead. Wait for **Listening**, then
+   may be about that question instead. Wait for **Listening** or **Vox hört zu**, then
    restate your whole question, including the subject. If you want
    to leave the previous conversation behind, stop and start a fresh
    session instead. Nothing is automatically corrected or resubmitted.
 4. **X** stops, **M** mutes and ends, **Esc** exits. No spoken approval,
    tools or voice barge-in. Stopping cannot recall already shared text.
    Only a new launch and fresh opt-in can start another conversation.
+
+**Freies Gespräch auf Deutsch.** Mit **N** erlaubst du das Zuhören und
+die Textweitergabe. **Enter** startet das Gespräch. Sprich erst, wenn
+**Vox hört zu** angezeigt wird. Eine Pause sendet den erkannten Text.
+Bei **Lokale Erkennung**, **Warte auf Relay** und während der Antwort
+ist das Mikrofon aus. Warte für die nächste Frage erneut auf **Vox hört zu**.
+Du brauchst kein Weckwort. Bei **Diesmal nichts gesendet** stelle die
+ganze Frage noch einmal. **X** beendet die Sitzung, holt aber bereits
+gesendeten Text nicht zurück.
 
 **Reading long turns.** Use **Up/Down** for the reply and **Shift+Up/Down**
 for your transcript, or use the wheel over the card you want to read.
@@ -562,7 +571,7 @@ or PCM hashes were retained. This recipe is not a frozen audio fixture.
    Relay already received the text. Withholding *speech output* is
    later still: a reply already exists.
 
-For a locally withheld attempt, use the existing **Listening** cue to
+For a locally withheld attempt, use **Listening** or **Vox hört zu** to
 ask a fresh, self-contained question within the original session. Vox
 does not append later speech, retry the old text or wait longer. Stop
 or expiry requires a new launch and consent.

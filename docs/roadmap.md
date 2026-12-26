@@ -88,6 +88,10 @@ conversation and optional dual-input experiments do not run in that application.
   Verified shared prefixes, duplicates, failed cycles, recovery and
   separate speech approval with fake SDL choices and inert replies.
   No real device, audibility or OS route verification.
+- [x] [German open conversation](talk.md#open-conversation--one-explicit-session):
+  German state labels, countdown, instructions, recovery and Stop.
+  Checked the rendered journey with fictional text and inert events,
+  not speech recognition or a live session. Reply content is not translated.
 - [x] [Generated German sky pair](talk.md#generated-german-recognition-miss):
   isolated two recognition errors from endpoint trimming and Relay
   eligibility. The existing German prompt reduced word edits but did
