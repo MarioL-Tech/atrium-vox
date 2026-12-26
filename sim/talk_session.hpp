@@ -176,8 +176,9 @@ public:
                       "Stopped locally. Previously sent text cannot be recalled.");
     }
     void deviceLost(const SDL_AudioDeviceEvent& e) {
-        if(sound.removed(e)) stop(message("Device lost. No fallback or replay.",
-                                         "Gerät getrennt. Kein Wechsel und keine Wiederholung."));
+        if(sound.removed(e))
+            stopSafety(de ? "Gerät getrennt. Mikrofon aus. Kein Wechsel und keine Wiederholung." :
+                            "Device lost. Mic off. No fallback or replay.");
     }
     Time limit() const {
         // Waiting for a result cannot grant listening time. A successful

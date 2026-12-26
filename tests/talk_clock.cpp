@@ -110,7 +110,7 @@ struct Trial {
     SessionCore<Voice,Channel,Independent> session;
     int writer,reader;
 
-    explicit Trial(bool loud=false):session(voice,channel,Time(100s)) {
+    explicit Trial(bool loud=false,bool conversation=false):session(voice,channel,Time(100s),conversation) {
         awake=boot=Time(100s);
         inputs=unmuted=outs=queued=requests=started=decodes=cleared=0;
         int a[2],b[2];
@@ -165,6 +165,45 @@ struct Trial {
         assert(write(writer,reply.data(),reply.size())==ssize_t(reply.size()));
     }
 };
+
+static void outputLoss() {
+    SDL_AudioDeviceEvent lost{};
+    lost.type=SDL_AUDIODEVICEREMOVED;
+    lost.which=2;
+    for(bool de:{true,false}) for(auto phase:{Stage::Setup,Stage::Waiting,Stage::Synthesis}) {
+        Trial t(true,true);
+        auto& s=t.session;
+        s.de=de;
+        if(phase!=Stage::Setup) {
+            t.begin();
+            t.utter();
+            t.bufferReply(); // a complete write and a matching answer in the pipe
+            if(phase==Stage::Synthesis) t.frame(); // consume only in this control
+        }
+        assert(s.stage==phase);
+        const auto before=polls;
+        s.deviceLost(lost);
+        assert(s.stage==Stage::Closed && s.safetyDetail && !s.consent && !s.publicOutput);
+        t.frame();
+        assert(polls==before && !queued && !started && requests==int(phase==Stage::Synthesis));
+        assert(std::string_view(s.notice)==(de ?
+            "Gerät getrennt. Mikrofon aus. Kein Wechsel und keine Wiederholung." :
+            "Device lost. Mic off. No fallback or replay."));
+        const std::string_view detail=s.safetyDetail;
+        if(phase==Stage::Setup) {
+            assert(!outs && s.heard.empty() && detail==(de ? "Kein Text an Relay gesendet." :
+                                                              "No text sent to Relay."));
+        } else if(phase==Stage::Waiting) {
+            assert(s.reply.empty() && detail==(de ?
+                "Text an Relay abgeschickt. Ausgang unklar. Nicht zurückholbar." :
+                "Text sent to Relay. Outcome unknown. It cannot be recalled."));
+        } else {
+            assert(s.reply=="Synthetic response." && detail==(de ?
+                "Bereits gesendete Texte lassen sich nicht zurückholen." :
+                "Previously sent text cannot be recalled."));
+        }
+    }
+}
 
 enum class Path { BeforeOpen, Callback, Rearm, Buffered, Speaking };
 enum class Gap { Awake, Suspended, Both };
@@ -341,6 +380,8 @@ int main() {
         for(bool eof:{false,true})
             for(Path p:{Path::BeforeOpen,Path::Callback,Path::Rearm,Path::Buffered,Path::Speaking})
                 run(p,gap,eof);
+    outputLoss();
+    std::fprintf(stderr,"PASS: DE/EN output loss before submission, unread and consumed replies, no extra poll\n");
     midCall();
     bounds();
     clockFailure();

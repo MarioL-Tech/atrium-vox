@@ -83,6 +83,10 @@ conversation and optional dual-input experiments do not run in that application.
   submission history. Guarded mock checks covered focus loss, window
   movement, simulated display loss and expiry, including an unread reply.
   A consumed answer stays visible on speech veto. No extra poll or retry.
+- [x] [Device loss](talk.md#what-stop-can-undo): the closure also shows
+  what was sent. DE/EN fake output removal with anonymous pipes covered
+  setup, an unread reply and an already consumed answer without polling
+  again. No change to device selection or fallback.
 - [x] [Speaker review](talk.md#check-the-speaker-before-enabling-speech):
   DE/EN setup shows the suffix first and scrolls the full output name.
   Verified shared prefixes, duplicates, failed cycles, recovery and
