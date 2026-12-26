@@ -142,6 +142,20 @@ ends the session without retry, even if the worker finished in time.
 Before writing to Relay, Vox checks the earliest of that same deadline,
 session expiry and the current frame's 120 ms freshness limit.
 
+### What Stop can undo
+
+**X** and **M** stop Vox locally. Neither waits for Relay, sends a
+cancellation request, nor retries. Read the final notice:
+
+- **No text sent to Relay:** Vox stopped before its first text submission.
+  **Nothing sent this time** applies only to the latest attempt. Earlier
+  text cannot be recalled.
+- **Text sent to Relay:** Vox wrote the turn to its local pipe. If you
+  stop while waiting, the outcome is unknown. A write does not prove
+  that Relay read the text or that a provider saw or answered it.
+- **Delivery unknown:** Vox could not confirm the write or lost the
+  channel while waiting. Do not assume the turn was cancelled or unsent.
+
 ## Earlier narrow modes
 
 `bash talk.sh --offline` and `bash talk.sh --chatgpt` still use the
@@ -491,6 +505,14 @@ with generated input and mocked recognition and replies. Before the
 change the rearmed cards and notice matched the last success pixel for
 pixel. Afterward the DE/EN labels and notice changed while the prior
 text pixels and scrolling remained intact. No model or audio device ran.
+
+Separate guarded DE/EN checks compared the rendered Stop notices with
+the actual pipe traffic. Before the change the same notice appeared
+during decoding (zero submissions) and while waiting (one). Checked
+both cases, loss after write, a closed reader, Stop after a reply and
+Stop during a later decode or after a locally withheld attempt. The
+mock peer saw no extra message. The headless check also leaves a reply
+ready at Stop and verifies Vox never polls for it or restarts.
 
 ### Generated German recognition miss
 

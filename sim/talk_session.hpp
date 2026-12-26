@@ -51,7 +51,8 @@ class SessionCore {
     }
     bool timely(Time now) {
         if(now<decodeBy) return true;
-        stop("Recognition timed out. Nothing sent. Relaunch for a new session.");
+        stop(de ? "Erkennung abgelaufen. Diesmal nichts gesendet. Für eine neue Sitzung neu starten." :
+                  "Recognition timed out. Nothing sent this time. Relaunch for a new session.");
         return false;
     }
     void listen() {
@@ -101,6 +102,22 @@ public:
         closing=true;
         finishStop(false);
     }
+    // Use the state before teardown. Waiting proves a complete local
+    // write, not that anyone read it. Never poll for a result on Stop.
+    void stopLocal() {
+        if(stage==Stage::Waiting)
+            stop(de ? "Lokal gestoppt. Text an Relay abgeschickt. Nicht zurückholbar. Ausgang unklar." :
+                      "Stopped locally. Text sent to Relay. Stop cannot recall it. Outcome unknown.");
+        else if(heard.empty())
+            stop(de ? "Lokal gestoppt. Kein Text an Relay gesendet." :
+                      "Stopped locally. No text sent to Relay.");
+        else if(stage==Stage::Decoding || withheld)
+            stop(de ? "Lokal gestoppt. Diesmal nichts gesendet. Frühere Texte sind nicht zurückholbar." :
+                      "Stopped locally. Nothing sent this time. Earlier text cannot be recalled.");
+        else
+            stop(de ? "Lokal gestoppt. Bereits gesendete Texte lassen sich nicht zurückholen." :
+                      "Stopped locally. Previously sent text cannot be recalled.");
+    }
     void deviceLost(const SDL_AudioDeviceEvent& e) {
         if(sound.removed(e)) stop("Device lost. No fallback or replay.");
     }
@@ -131,7 +148,15 @@ public:
         if(now>=limit()) { stop("Session expired. Mic off. Relaunch for a new session."); return; }
         if(loud && !sound.bound()) { stop("Output unavailable. Mic off."); return; }
         auto result=relay.receive(reply);
-        if(result==Channel::Lost) { stop("Relay closed. No retry. Delivery may be unknown."); return; }
+        if(result==Channel::Lost) {
+            if(stage==Stage::Waiting)
+                stop(de ? "Relay-Verbindung verloren. Zustellung unklar. Kein neuer Versuch." :
+                          "Relay connection lost. Delivery unknown. No retry.");
+            else
+                stop(de ? "Relay-Verbindung verloren. Kein neuer Versuch." :
+                          "Relay connection lost. No retry.");
+            return;
+        }
         if(result!=Channel::Wait) {
             if(stage!=Stage::Waiting || result==Channel::Failed) { stop("Relay failed. No retry."); return; }
             if(result==Channel::Ignore) {
@@ -210,14 +235,21 @@ public:
             if(!current()) return;
             const auto writeBy=std::min({decodeBy,limit(),presented+120ms});
             sent=Timer::now();
-            if(sent>=writeBy || ++attempts>30 || !relay.submit(final,writeBy)) {
-                stop("Turn not confirmed. No retry.");
+            if(sent>=writeBy || ++attempts>30) {
+                stop(de ? "Limit erreicht. Diesmal nichts gesendet. Kein neuer Versuch." :
+                          "Limit reached. Nothing sent this time. No retry.");
+                break;
+            }
+            if(!relay.submit(final,writeBy)) {
+                stop(de ? "Senden nicht bestätigt. Zustellung unklar. Kein neuer Versuch." :
+                          "Write not confirmed. Delivery unknown. No retry.");
                 break;
             }
             heard=std::move(final);
             reply.clear();
             stage=Stage::Waiting;
-            notice="Checking context with Relay. Mic off.";
+            notice=de ? "Text an Relay abgeschickt. Stopp holt ihn nicht zurück. Mikrofon aus." :
+                        "Text sent to Relay. Stop cannot recall it. Mic off.";
             break;
         }
         case Stage::Synthesis:

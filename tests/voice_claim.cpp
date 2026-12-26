@@ -82,6 +82,7 @@ struct Result : Voice {
 };
 struct Peer : Link {
     unsigned calls=0;
+    bool written=true;
     Time bound{};
     Channel::Result next=Channel::Wait;
     Channel::Result receive(std::string& reply) {
@@ -92,7 +93,7 @@ struct Peer : Link {
         assert(!retired && text=="Synthetic question?");
         ++calls;
         bound=by;
-        return true;
+        return written;
     }
 };
 
@@ -111,6 +112,51 @@ template<class Present> static void utter(Present present) {
         present();
     }
     feeding=false;
+}
+
+enum class End { Before, Waiting, Lost, WriteFailed };
+
+static void delivery(bool de,End end) {
+    stopped=retired=false;
+    opens=closes=0;
+    Result voice;
+    Peer peer;
+    Ticks::time=Clock::now();
+    SessionCore<Result,Peer,fixture::Claim,Ticks> s(voice,peer,Ticks::now());
+    s.de=de;
+    s.consent=true;
+    assert(s.begin(Ticks::now()));
+    auto present=[&]{ s.advance(Ticks::now(),s.stage); };
+    auto says=[&](const char* phrase){ return std::string_view(s.notice).find(phrase)!=std::string_view::npos; };
+    utter(present);
+    assert(s.stage==Stage::Decoding && !peer.calls);
+    if(end==End::Before) {
+        s.stopLocal();
+        assert(says(de ? "Kein Text" : "No text sent"));
+    } else {
+        peer.written=end!=End::WriteFailed;
+        present();
+        if(peer.written) {
+            assert(s.stage==Stage::Waiting && !s.heard.empty());
+            if(end==End::Waiting) {
+                peer.next=Channel::Reply; // Stop must not poll for a result.
+                s.stopLocal();
+                assert(says(de ? "Ausgang unklar" : "Outcome unknown"));
+                assert(says(de ? "Nicht zurückholbar" : "cannot recall"));
+            } else {
+                peer.next=Channel::Lost;
+                present();
+            }
+        } else assert(s.heard.empty());
+        if(end!=End::Waiting) assert(says(de ? "Zustellung unklar" : "Delivery unknown"));
+    }
+    assert(s.stage==Stage::Closed && stopped && retired);
+    const std::string reason=s.notice;
+    s.stopLocal();
+    present();
+    assert(s.notice==reason && s.reply.empty() && !s.begin(Ticks::now()));
+    assert(peer.calls==(end==End::Before ? 0u : 1u));
+    if(end==End::Waiting) assert(peer.next==Channel::Reply);
 }
 
 static void withheld(bool de) {
@@ -160,7 +206,10 @@ static void withheld(bool de) {
     attempt("");
     rearm();
     assert(s.withheld && !s.ignored && s.limit()==idle);
-    if(de) s.stop("Stop");
+    if(de) {
+        s.stopLocal();
+        assert(std::string_view(s.notice).find("Diesmal nichts gesendet")!=std::string_view::npos);
+    }
     else { Ticks::time=idle; present(); }
     assert(s.stage==Stage::Closed && !s.withheld && stopped && retired && peer.calls==2);
 }
@@ -200,6 +249,12 @@ static void timing(int readyMs,int pickupMs,int expectedRemainingMs,bool stop=fa
 
 int main(int argc,char** argv) {
     std::string_view mode=argc==2 ? argv[1] : "";
+    if(mode=="delivery") {
+        for(bool de:{true,false})
+            for(auto end:{End::Before,End::Waiting,End::Lost,End::WriteFailed}) delivery(de,end);
+        std::puts("delivery");
+        return 0;
+    }
     if(mode=="withheld") {
         withheld(true);
         withheld(false);

@@ -60,6 +60,10 @@ conversation and optional dual-input experiments do not run in that application.
   stays readable and marked as previous. Separate from a Relay ignore.
   Verified with mocked recognition, private rendered cards and a
   controlled clock; no new submission, playback or idle renewal.
+- [x] [Stop and mute](talk.md#what-stop-can-undo): distinguish no text
+  sent, a local write with unknown outcome, and uncertain delivery.
+  A later local miss does not undo a previous submission. Verified
+  DE/EN notices against disposable pipes, including loss and no replay.
 - [x] [Generated German sky pair](talk.md#generated-german-recognition-miss):
   isolated two recognition errors from endpoint trimming and Relay
   eligibility. The existing German prompt reduced word edits but did

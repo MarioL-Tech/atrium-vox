@@ -78,6 +78,8 @@ check(b"timing", env, "timing")
 print("PASS: timely and 7 s submissions, decode tie, delayed pickup, Stop and earlier bounds")
 check(b"withheld", env, "withheld")
 print("PASS: local DE/EN misses retain prior text without sending, distinct from Relay ignore")
+check(b"delivery", env, "delivery")
+print("PASS: DE/EN Stop before submit and while waiting, channel loss and unconfirmed write")
 
 with owner() as child:
     check()

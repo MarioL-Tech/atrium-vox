@@ -226,7 +226,7 @@ int run(const char* model,const char* font,bool live,bool conversation,Time read
     auto fresh=[&] { return front() && Clock::now()-shown<120ms; };
     auto dispatch=[&](Action action) {
         if(action==Exit) { running=false; return; }
-        if(action==Mute || action==Stop) { s.stop("Session ended locally. No retry or replay."); return; }
+        if(action==Mute || action==Stop) { s.stopLocal(); return; }
         if(!fresh() || s.stage!=Stage::Setup) return;
         shown={};
         if(action==(conversation ? Conversation : Consent)) s.consent=!s.consent;
