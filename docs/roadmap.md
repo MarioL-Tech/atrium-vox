@@ -46,9 +46,15 @@ conversation and optional dual-input experiments do not run in that application.
   keep the original 12 s deadline through pickup and check the earliest
   decode, session or display cutoff just before writing. Synthetic peer
   and separate local pipe checks only; no change to HF1 or admission.
-- [x] [Mid-question cutoff](talk.md#mid-question-cutoff): a headless
-  DE/EN control retains the final word at 39 quiet blocks but loses it
-  at 40. Characterizes a limitation, not a desired turn-taking rule.
+- [x] [Mid-question cutoff](talk.md#mid-question-cutoff): after 39 quiet
+  blocks the first DE/EN clip includes the final word; after 40 it
+  does not. Later recovery was not measured.
+- [x] [One longer pause](talk.md#one-longer-pause-compared): reject the
+  42-block alternative. First-clip omissions fell from 4/6 to 0/6 but
+  unrelated joins rose from 2/6 to 6/6. Complete questions cost 40 ms
+  more. [Pre-submit review](talk.md#what-vox-knows-before-sending):
+  no reliable continuation signal. A local refusal leaves the transcript
+  unchanged; ask the full question again when Listening returns.
 - [x] [Generated German sky pair](talk.md#generated-german-recognition-miss):
   isolated two recognition errors from endpoint trimming and Relay
   eligibility. The existing German prompt reduced word edits but did

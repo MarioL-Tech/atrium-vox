@@ -100,6 +100,11 @@ Offline Relay uses a synthetic responder, not a live model.
    than teaching the subject. Topic selection is open, but not every
    utterance is eligible. Local Relay checks question, request and
    follow-up forms.
+   **No speech recognized.** or **Unclear speech. Nothing sent.** means
+   Vox did not send this attempt to Relay. The notice is brief; the
+   cards may still show the previous turn. Wait for **Listening**, then
+   ask the whole question again, not just the missing word.
+
    An unclear utterance, acknowledgement or other addressee can be
    ignored without a provider call or speech. The **VOX / Tip** or
    **VOX / Hinweis** card stays visible when Listening resumes. It is
@@ -191,11 +196,11 @@ not extend listening or authorize another turn.
 
 **Eligible final text and session context go to OpenAI in this mode.**
 The on-device speech detector and local CPU recognizer can make mistakes.
-All final candidates go by private pipes to local Relay for its eligibility
-check. Vox sends no audio to Relay or the provider, saves no recordings,
-does not receive account credentials and exposes no tools or spoken
-approvals. No permanent service is started. In-memory buffers are not
-a secure-erasure guarantee.
+Vox sends final text that passes its local checks by private pipe to
+local Relay for eligibility review. Vox sends no audio to Relay or the
+provider, saves no recordings, does not receive account credentials and
+exposes no tools or spoken approvals. No permanent service is started.
+In-memory buffers are not a secure-erasure guarantee.
 
 Speech is local eSpeak NG, not a cloud voice. Very long, sensitive-looking
 or unsupported answers stay text only and end speech permission. Local
@@ -395,6 +400,84 @@ and *Warum ist der Himmel* as first turns. Those are **not** the measured
 transcripts. A partial question can pass admission; deciding whether the
 speaker has finished is different from deciding whom they addressed or
 what they intended.
+
+#### One longer pause compared
+
+**Do not extend the threshold.** Waiting two more blocks retained four
+more intended endings but also joined four more unrelated sentences.
+This tests the first clip only, not whether words were permanently lost,
+recognized or recovered on a later turn.
+
+Headless recipe at `acd0b93`: initialize [synthetic speech](../tests/synthetic_speech.hpp)
+once (seed 123). Use [phrase()](../tests/local_voice.cpp) at 155 words/minute
+for each string separately, in this order. Lengths after trimming to
+active blocks are in 20 ms units (320 samples at 16 kHz):
+
+| Language | Prefix | Intended ending | Separate utterance |
+| --- | --- | --- | --- |
+| DE | Warum ist der Himmel (56) | blau? (18) | Das ist mein Buch. (45) |
+| EN | Why is the sky (48) | blue? (19) | That is my book. (43) |
+
+Feed 10 zero blocks, prefix, gap, suffix and 45 zero blocks through a
+fake mic callback, one block per 20 ms tick. Compare fresh `SessionCore`
+instances on identical input: current `Endpoint` versus a temporary copy
+changing only the quiet threshold from 40 to 42. Intercept the first
+decoder input. A continuous [Activity16](../firmware/audio/activity16.hpp)
+pass checked the exact quiet count and activity on the first resumed
+block. Each clip matched the filtered reference up to its cut.
+
+First endpoint in ms from stream start, **40 / 42**. These are sample
+times, not wall-clock response latency.
+
+| Input after prefix | DE | EN |
+| --- | ---: | ---: |
+| Silence only (ambiguous fragment) | 2120 / 2160 | 1960 / 2000 |
+| Ending without gap (complete question) | 2480 / 2520 | 2340 / 2380 |
+| Ending after 780 ms | 3260 / 3300 | 3120 / 3160 |
+| Ending after 800 ms | 2120 / 3320 | 1960 / 3180 |
+| Ending after 820 ms | 2120 / 3340 | 1960 / 3200 |
+| Separate utterance after 780 ms | 3800 / 3840 | 3600 / 3640 |
+| Separate utterance after 800 ms | 2120 / 3860 | 1960 / 3660 |
+| Separate utterance after 820 ms | 2120 / 3880 | 1960 / 3680 |
+
+For the three gaps in both languages, first-clip omissions fell from
+4/6 to 0/6; false joins rose from 2/6 to 6/6. Both rules joined both
+kinds at 780 ms. Complete questions cost 40 ms more. At 800 ms, labelling
+the **same** final word as another speaker instead changed neither
+output. The labels describe the intended outcome, not detector inputs.
+
+The fake decoder kept the earlier baseline deadline. Idle expiry blocked
+completion. Stop and mute share a handler; the harness called it after
+39 quiet blocks for current and 40 for the alternative, not a matched pair.
+No STT, Relay or device ran. The comparator was disposable; no binary
+or PCM hashes were retained. This recipe is not a frozen audio fixture.
+
+#### What Vox knows before sending
+
+1. [At the cut](../sim/talk_session.hpp), activity followed by 40 quiet
+   blocks ends both a hesitation and a finished question. Vox closes
+   the mic and clears staged input. Neither the selected language nor
+   the previous cards establish who spoke or whether more was coming.
+2. [Local recognition](../sim/local_voice.hpp) returns trimmed text, not
+   word timings, confidence or a completion decision. A trailing hyphen
+   like *Why is the sky-* can suggest a cut; the truncated German example
+   above even ends with a period. Neither punctuation nor a plausible
+   sentence proves completeness. Empty text, over 2,048 bytes, control
+   characters or any of `[]<>` trigger a local pause, not a cutoff
+   diagnosis. During that 500 ms pause the notice changes, not the
+   transcript. This does not extend the session.
+3. [Submission](../sim/talk_pipe.hpp) sends the text to local Relay
+   **before** Vox updates the transcript. It is not a preview. Relay
+   checks the current message against its conversation context before
+   any live provider request. Vox receives a terminal result, not a
+   pre-send assessment. The [ignored-turn tip](../sim/talk.cpp) means
+   Relay already received the text. Withholding *speech output* is
+   later still: a reply already exists.
+
+For a locally withheld attempt, use the existing **Listening** cue to
+ask a fresh, self-contained question within the original session. Vox
+does not append later speech, retry the old text or wait longer. Stop
+or expiry requires a new launch and consent.
 
 ### Generated German recognition miss
 
