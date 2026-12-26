@@ -74,6 +74,8 @@ lock.unlink()
 alias.rename(lock)
 print("PASS: missing, malformed, unsafe, nonempty, linked and FIFO inputs denied")
 
+check(b"selection", env, "selection")
+print("PASS: duplicate outputs, failed cycle, no auto-restore and fresh public speech approval")
 check(b"timing", env, "timing")
 print("PASS: timely and 7 s submissions, decode tie, delayed pickup, Stop and earlier bounds")
 check(b"withheld", env, "withheld")

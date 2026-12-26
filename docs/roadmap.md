@@ -78,6 +78,11 @@ conversation and optional dual-input experiments do not run in that application.
   submission history. Guarded mock checks covered focus loss, window
   movement, simulated display loss and expiry, including an unread reply.
   A consumed answer stays visible on speech veto. No extra poll or retry.
+- [x] [Speaker review](talk.md#check-the-speaker-before-enabling-speech):
+  DE/EN setup shows the suffix first and scrolls the full output name.
+  Verified shared prefixes, duplicates, failed cycles, recovery and
+  separate speech approval with fake SDL choices and inert replies.
+  No real device, audibility or OS route verification.
 - [x] [Generated German sky pair](talk.md#generated-german-recognition-miss):
   isolated two recognition errors from endpoint trimming and Relay
   eligibility. The existing German prompt reduced word edits but did

@@ -12,6 +12,10 @@ bool stopped=false,retired=false;
 unsigned opens=0,closes=0;
 SDL_AudioSpec mic{};
 bool feeding=false;
+const std::string stem="Studio Audio · Digital Output · Multichannel · USB Interface · Room ";
+const std::string speakers[]={"Twin","Twin",stem+"West",stem+"East",stem+"West"};
+int available=0;
+std::string opened;
 struct Voice : VoiceWork {
     void cancel() { VoiceWork::cancel(); stopped=true; }
     // Deliberately keep a worker alive past Stop, without any real engine.
@@ -40,8 +44,13 @@ struct Link {
 
 // Link-time stand-ins only. No driver starts.
 int SDL_InitSubSystem(Uint32 flags) { assert(flags==SDL_INIT_AUDIO); return 0; }
-SDL_AudioDeviceID SDL_OpenAudioDevice(const char*,int capture,const SDL_AudioSpec* spec,
+SDL_AudioDeviceID SDL_OpenAudioDevice(const char* name,int capture,const SDL_AudioSpec* spec,
                                       SDL_AudioSpec*,int) {
+    if(!capture) {
+        assert(name && opened.empty() && !stopped && !retired);
+        opened=name;
+        return 2;
+    }
     assert(capture && spec->callback==MicBuffer::collect && !stopped && !retired);
     mic=*spec;
     ++opens;
@@ -55,11 +64,52 @@ SDL_AudioStatus SDL_GetAudioDeviceStatus(SDL_AudioDeviceID) { return SDL_AUDIO_P
 void SDL_LockAudioDevice(SDL_AudioDeviceID) {}
 void SDL_UnlockAudioDevice(SDL_AudioDeviceID) {}
 void SDL_PauseAudioDevice(SDL_AudioDeviceID,int) {}
-int SDL_GetNumAudioDevices(int) { return 0; }
-const char* SDL_GetAudioDeviceName(int,int) { return nullptr; }
+int SDL_GetNumAudioDevices(int capture) { assert(!capture); return available; }
+const char* SDL_GetAudioDeviceName(int i,int capture) {
+    assert(!capture && i>=0 && i<available);
+    return speakers[i].c_str();
+}
 Uint32 SDL_GetQueuedAudioSize(SDL_AudioDeviceID) { std::abort(); }
 int SDL_QueueAudio(SDL_AudioDeviceID,const void*,Uint32) { std::abort(); }
-void SDL_ClearQueuedAudio(SDL_AudioDeviceID) { std::abort(); }
+void SDL_ClearQueuedAudio(SDL_AudioDeviceID id) { assert(id==2 && !opened.empty()); }
+
+enum class Choice { Text, Switched, Approved, Duplicate };
+
+static void selection(int failure,Choice choice) {
+    Voice voice;
+    Link link;
+    stopped=retired=false;
+    opened.clear();
+    SessionCore<Voice,Link,fixture::Claim> s(voice,link,Clock::now());
+    s.consent=true;
+    available=2; // only the two identical names
+    s.choose();
+    assert(s.output().empty() && s.outputUnavailable && !s.publicOutput);
+    available=4;
+    s.choose();
+    assert(s.output()==speakers[2] && !s.outputUnavailable);
+    s.publicOutput=true;
+    available=failure;
+    s.choose();
+    available=4;
+    assert(s.consent && s.output().empty() && !s.publicOutput && s.outputUnavailable);
+    if(choice!=Choice::Text) {
+        s.choose();
+        assert(s.output()==speakers[2] && !s.outputUnavailable && !s.publicOutput);
+        s.publicOutput=true;
+        if(choice==Choice::Duplicate) available=5;
+        else {
+            s.choose();
+            assert(s.output()==speakers[3] && !s.publicOutput && s.consent);
+            if(choice==Choice::Approved) s.publicOutput=true;
+        }
+    }
+    assert(opened.empty());
+    assert(s.begin(Clock::now())==(choice!=Choice::Duplicate));
+    assert(opened==(choice==Choice::Approved ? speakers[3] : ""));
+    if(choice==Choice::Duplicate) assert(s.stage==Stage::Closed && stopped && retired);
+    s.stopLocal();
+}
 
 // Same fake device, with a known endpoint and a controlled result. Only
 // the session clock advances; no sleeps, real recognition or Relay.
@@ -302,6 +352,13 @@ static void timing(int readyMs,int pickupMs,int expectedRemainingMs,bool stop=fa
 
 int main(int argc,char** argv) {
     std::string_view mode=argc==2 ? argv[1] : "";
+    if(mode=="selection") {
+        for(int failure:{0,-1})
+            for(auto choice:{Choice::Text,Choice::Switched,Choice::Approved,Choice::Duplicate})
+                selection(failure,choice);
+        std::puts("selection");
+        return 0;
+    }
     if(mode=="delivery") {
         for(bool de:{true,false}) {
             for(auto end:{End::Before,End::Waiting,End::Lost,End::WriteFailed}) delivery(de,end);

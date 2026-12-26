@@ -65,9 +65,13 @@ public:
     const std::string& output() const { return chosen; }
     // Explicit cycling, including Text. Never select a replacement device.
     bool choose() {
-        if(!init() || SDL_GetNumAudioDevices(0)<=0) return false;
+        const int n=init() ? SDL_GetNumAudioDevices(0) : -1;
+        if(n<=0) {
+            chosen.clear();
+            return false;
+        }
         bool found=chosen.empty();
-        for(int i=0,n=SDL_GetNumAudioDevices(0);i<n;++i) {
+        for(int i=0;i<n;++i) {
             auto name=SDL_GetAudioDeviceName(i,0);
             if(!name) continue;
             if(found) {

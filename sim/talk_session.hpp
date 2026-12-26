@@ -68,6 +68,7 @@ class SessionCore {
     }
 public:
     bool de=true,consent=false,publicOutput=false,ignored=false;
+    bool outputUnavailable=false;
     bool withheld=false; // Local recognition miss, not a Relay decision.
     Stage stage=Stage::Setup;
     std::string heard,reply;
@@ -81,12 +82,8 @@ public:
     void choose() {
         if(stage==Stage::Setup) {
             publicOutput=false;
-            if(!sound.choose()) {
-                notice="No playback device. Check system sound or continue with text.";
-                return;
-            }
-            notice=output().empty() ? "Text only. No output selected." :
-                "Check the selected device. Speech needs a separate public-session opt-in.";
+            const bool fromText=output().empty();
+            outputUnavailable=!sound.choose() || (fromText && output().empty());
         }
     }
     void stop(const char* why) {

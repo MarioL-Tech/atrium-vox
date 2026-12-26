@@ -88,7 +88,8 @@ Offline Relay uses a synthetic responder, not a live model.
 
 1. Choose **DE / EN** with Tab. Leave output as text, or explicitly
    choose a named speaker with **O** and separately enable public
-   speech with **P**. No output is selected for you.
+   speech with **P**. [Check the name](#check-the-speaker-before-enabling-speech)
+   before you allow speech. No output is selected for you.
 2. Read the session disclosure. Press **N** to allow microphone and
    transcript sharing, then **Enter** to begin. The old **C** consent
    cannot start this mode. Changing language clears conversation
@@ -162,6 +163,22 @@ sending notice. A reply still unread in the pipe counts as **outcome
 unknown**. Vox closes without checking again. A reply already received
 stays on screen as text, even if speech is withheld. Returning to the
 window does not restart the session.
+
+### Check the speaker before enabling speech
+
+In setup, press **O** to cycle through named outputs and text only.
+Check the full-width name above the bottom buttons. For a long name,
+Vox shows the **end** first so you can see which room or port it names.
+When the arrows appear, use **Up/Down** or the wheel over the name to
+review the rest. If you cannot tell which speaker it is, leave **P** off.
+
+Every **O** clears public speech approval, not your separate microphone
+and text permission. Identical names are skipped. If the list is empty
+or unavailable when you press **O**, Vox clears the previous name and
+stays text only. If speakers return, choose again with **O** and approve
+again with **P**. If the approved name is missing or ambiguous at Begin,
+the session ends instead of trying a different output. A name is not
+proof of a physical speaker, a private route or a pair of headphones.
 
 ## Earlier narrow modes
 

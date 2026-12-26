@@ -12,19 +12,22 @@ constexpr SDL_Color ink{10,14,31,255},paper{233,241,252,255},sub{170,190,218,255
 constexpr int width=960,height=640;
 constexpr SDL_Rect transcriptCard{381,90,553,105};
 constexpr SDL_Rect transcriptText{398,131,520,58},replyText{398,255,520,183};
+constexpr SDL_Rect outputName{28,508,891,42};
 
 struct Scroll {
     int offset=0,limit=0;
+    bool startAtEnd=false;
     void move(int pixels) { offset=std::clamp(offset+pixels,0,limit); }
 };
 struct Reading {
-    Scroll transcript,reply;
+    Scroll transcript,reply,output;
+    void review(bool down) { output.move(down ? outputName.h/2 : -outputName.h/2); }
     void step(bool question,bool down) {
         // Overlap consecutive views, even in the short transcript card.
         int pixels=question ? transcriptText.h/2 : 60;
         (question ? transcript : reply).move(down ? pixels : -pixels);
     }
-    void wheel(const SDL_MouseWheelEvent& event) {
+    void wheel(const SDL_MouseWheelEvent& event,bool setup) {
         if(!event.y) return;
 #if SDL_VERSION_ATLEAST(2,26,0)
         SDL_Point cursor{event.mouseX,event.mouseY};
@@ -32,8 +35,9 @@ struct Reading {
         SDL_Point cursor{};
         SDL_GetMouseState(&cursor.x,&cursor.y);
 #endif
-        step(SDL_PointInRect(&cursor,&transcriptCard),
-             (event.y<0)!=(event.direction==SDL_MOUSEWHEEL_FLIPPED));
+        bool down=(event.y<0)!=(event.direction==SDL_MOUSEWHEEL_FLIPPED);
+        if(!setup) step(SDL_PointInRect(&cursor,&transcriptCard),down);
+        else if(SDL_PointInRect(&cursor,&outputName)) review(down);
     }
 };
 
@@ -73,7 +77,8 @@ struct Canvas {
             SDL_CreateTextureFromSurface(r,s.get()),SDL_DestroyTexture);
         if(scroll) {
             scroll->limit=std::max(0,s->h-b.h);
-            scroll->offset=std::min(scroll->offset,scroll->limit);
+            scroll->offset=scroll->startAtEnd ? scroll->limit : std::min(scroll->offset,scroll->limit);
+            scroll->startAtEnd=false;
             if(scroll->limit) {
                 int thumb=std::max(8,b.h*b.h/s->h);
                 int top=scroll->offset*(b.h-thumb)/scroll->limit;
@@ -113,7 +118,7 @@ struct Canvas {
             throw std::runtime_error("eyes");
         text({28,422,348,42},de && setup ? "Mikrofon aus" : status,
              s.stage==Stage::Listening ? pink : mint,true);
-        text({28,470,335,59},closed ? "Mic off · no replay" :
+        text({28,setup ? 459 : 470,335,59},closed ? "Mic off · no replay" :
              std::to_string(s.seconds(now))+"s left · 5 min maximum\n"+(s.de ? "Deutsch" : "English"),sub);
         if(setup) {
             button(Language,s.de ? "DE  /  Switch to EN" : "EN  /  Switch to DE");
@@ -142,12 +147,21 @@ struct Canvas {
                 button(Consent,s.consent ? "✓  I agree to this listening and text sharing" :
                                        "C   Allow listening and text sharing",s.consent);
             }
-            button(Destination,s.output().empty() ? (de ? "O   Nur Text    /    Ausgabe wählen" :
-                   "O   Private · text only    /    choose output") :
-                   "O   "+s.output());
+            if(s.output().empty()) {
+                button(Destination,de ? "O   Nur Text    /    Ausgabe wählen" :
+                                        "O   Private · text only    /    choose output");
+            } else {
+                // Render the actual name separately, not a clipped button
+                // label. Start at the suffix on every explicit selection.
+                text(outputName,s.output(),mint,false,&reading.output);
+                std::string label=de ? "O   Ausgabe wechseln · unten prüfen" :
+                                       "O   Change output · check name below";
+                if(reading.output.limit) label+=de ? "   /   ↑ ↓ mehr" : "   /   ↑ ↓ more";
+                button(Destination,label);
+            }
             button(Public,s.publicOutput ? (de ? "✓  Öffentliche Sprachausgabe erlaubt" :
                    "✓  Public conversation · speech enabled") :
-                   (de ? "P   Nicht private Antworten vorlesen" : "P   Allow speech for non-private answers"),
+                   (de ? "P   Nicht private Antworten öffentlich vorlesen" : "P   Allow public speech for non-private answers"),
                    s.publicOutput,!s.output().empty());
         } else {
             box(transcriptCard,card);
@@ -183,7 +197,16 @@ struct Canvas {
             text({388,465,541,40},closed ? "Output off" : s.publicOutput ?
                  "Speech  /  "+s.output() : "Text only  /  no playback",sub);
         }
-        if(closed && s.safetyDetail) {
+        if(setup) {
+            if(s.output().empty()) {
+                const char* hint=s.outputUnavailable ?
+                    (de ? "Keine eindeutige Ausgabe verfügbar. Nur Text. Mit O neu wählen." :
+                          "No unique output available. Text only. Press O to choose again.") :
+                    (de ? "Mikrofon aus. Nur Text. Vor dem Start die Freigaben prüfen." :
+                          "Mic off. Text only. Review permissions before starting.");
+                text({28,514,910,37},hint,s.outputUnavailable ? pink : sub);
+            }
+        } else if(closed && s.safetyDetail) {
             text({28,504,910,25},s.notice,pink);
             text({28,529,910,25},s.safetyDetail,paper);
         } else text({28,514,910,37},s.notice,closed || s.withheld ? pink : sub);
@@ -237,7 +260,11 @@ int run(const char* model,const char* font,bool live,bool conversation,Time read
             s.de=!s.de;
             if(conversation) s.consent=false;
         }
-        if(action==Destination) s.choose();
+        if(action==Destination) {
+            s.choose();
+            reading.output={};
+            reading.output.startAtEnd=true;
+        }
         if(action==Public && !s.output().empty()) s.publicOutput=!s.publicOutput;
         if(action==Start) s.begin(Clock::now());
     };
@@ -262,7 +289,7 @@ int run(const char* model,const char* font,bool live,bool conversation,Time read
                 shown={}; pressed=None;
             }
             if(e.type==SDL_AUDIODEVICEREMOVED) s.deviceLost(e.adevice);
-            if(e.type==SDL_MOUSEWHEEL) reading.wheel(e.wheel);
+            if(e.type==SDL_MOUSEWHEEL) reading.wheel(e.wheel,s.stage==Stage::Setup);
             if((e.type==SDL_MOUSEBUTTONDOWN || e.type==SDL_MOUSEBUTTONUP) && e.button.button==SDL_BUTTON_LEFT) {
                 auto a=hit(e.button.x,e.button.y);
                 bool quiet=a==Stop || a==Mute || a==Exit;
@@ -279,7 +306,10 @@ int run(const char* model,const char* font,bool live,bool conversation,Time read
             if(k==SDLK_ESCAPE) dispatch(Exit);
             if(k==SDLK_x || k==SDLK_m) dispatch(Stop);
             if(e.key.keysym.mod&(KMOD_CTRL|KMOD_GUI|KMOD_ALT|KMOD_MODE)) continue;
-            if(k==SDLK_UP || k==SDLK_DOWN) reading.step(e.key.keysym.mod&KMOD_SHIFT,k==SDLK_DOWN);
+            if(k==SDLK_UP || k==SDLK_DOWN) {
+                if(s.stage==Stage::Setup) reading.review(k==SDLK_DOWN);
+                else reading.step(e.key.keysym.mod&KMOD_SHIFT,k==SDLK_DOWN);
+            }
             if(k==SDLK_c) dispatch(Consent);
             if(k==SDLK_n) dispatch(Conversation);
             if(k==SDLK_o) dispatch(Destination);
