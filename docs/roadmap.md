@@ -42,6 +42,9 @@ conversation and optional dual-input experiments do not run in that application.
 
 ## Desktop queue
 
+- [x] [Mid-question cutoff](talk.md#mid-question-cutoff): a headless
+  DE/EN control retains the final word at 39 quiet blocks but loses it
+  at 40. Characterizes a limitation, not a desired turn-taking rule.
 - [x] [Generated German sky pair](talk.md#generated-german-recognition-miss):
   isolated two recognition errors from endpoint trimming and Relay
   eligibility. The existing German prompt reduced word edits but did

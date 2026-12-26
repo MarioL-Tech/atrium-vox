@@ -339,6 +339,42 @@ proof that the app stalled. Here all 433 title queries returned within
 different runner or an earlier startup failure. These samples do not
 rule out intermittent stalls or justify changing the guard.
 
+### Mid-question cutoff
+
+**Current limitation, not a timing target.** After speech starts,
+[Endpoint](../sim/local_voice.hpp) finishes on the 40th consecutive
+20 ms block classified as quiet. [The session](../sim/talk_session.hpp)
+closes the mic and clears staged input before decoding. It cannot append
+a later word to that first buffer. Silence alone does not start a turn.
+
+Headless regression: after `bash build.sh talk-check`, run
+`./build/local-voice --endpoint`. It uses generated German and English
+prefixes and final words trimmed to active blocks, no model or device.
+At 39 quiet blocks it checks that the final word matches the uninterrupted
+control after the filter settles. At 40 the entire first decoder input
+matches stopping after the prefix. It does not assert recognition text.
+
+In the original separate measurement, each question was synthesized
+once at 155 words/minute. Silence was inserted before the last word
+and fed through 512-sample callback chunks. First decoder buffer lengths:
+
+| Synthetic question | Uninterrupted | 780 ms quiet | 800 or 820 ms quiet | Stop at prefix |
+| --- | ---: | ---: | ---: | ---: |
+| Warum ist der Himmel … blau? | 2,300 ms | 3,060 ms | 1,920 ms | 1,920 ms |
+| Why is the sky … blue? | 2,040 ms | 2,820 ms | 1,640 ms | 1,640 ms |
+
+German already had one quiet block at the join, so the inserted silence
+was 20 ms shorter than the detected gap. Both longer gaps gave exactly
+the prefix-only samples. Multilingual Small heard *Why is the sky-* and
+*Mal um das Nächte himmel.* in those truncated buffers. English was
+correct with no gap and at 780 ms; German was wrong even without a gap.
+
+Separately, offline Relay admitted the literal prefixes *Why is the sky*
+and *Warum ist der Himmel* as first turns. Those are **not** the measured
+transcripts. A partial question can pass admission; deciding whether the
+speaker has finished is different from deciding whom they addressed or
+what they intended.
+
 ### Generated German recognition miss
 
 The generated examples are not an accuracy benchmark. A separate

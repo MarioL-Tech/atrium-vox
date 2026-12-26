@@ -48,8 +48,68 @@ static void callback() {
     std::puts("PASS: SDL callback framing, stale indicator, overrun and reset");
 }
 
+// Trim synthesis padding to active block boundaries so the inserted
+// quiet blocks, not the voice's leading/trailing silence, set the gap.
+static auto phrase(const char* lang,const char* text) {
+    auto clip=synthetic::synth(lang,155,text);
+    std::vector<vox::CaptureBlock> blocks(clip.size());
+    Endpoint sink;
+    vox::Activity16 activity(sink);
+    assert(sink.arm() && activity.begin());
+    size_t first=clip.size(),end=0;
+    for(size_t i=0;i<clip.size();++i) {
+        std::memcpy(blocks[i].data(),clip[i].data(),blocks[i].size());
+        assert(activity.frame(i,blocks[i]));
+        if(activity.sending() && !activity.quietBlocks()) {
+            if(!end) first=i-1; // onset needs two active blocks
+            end=i+1;
+        }
+    }
+    assert(end>first+2);
+    return std::vector<vox::CaptureBlock>(blocks.begin()+first,blocks.begin()+end);
+}
+
+// Characterize today's premature cut, not a desired turn-taking policy.
+static void midQuestion(const char* lang,const char* prefix,const char* word) {
+    auto start=phrase(lang,prefix),last=phrase(lang,word);
+    auto firstBuffer=[&](unsigned quiet,bool complete) {
+        auto input=start;
+        input.resize(input.size()+quiet);
+        if(complete) input.insert(input.end(),last.begin(),last.end());
+        input.resize(input.size()+40);
+        Endpoint endpoint;
+        assert(endpoint.arm());
+        for(auto& block:input) {
+            auto result=endpoint.push(block);
+            assert(result!=Endpoint::Reject);
+            if(result==Endpoint::Ready) return endpoint.take();
+        }
+        std::abort();
+    };
+    auto whole=firstBuffer(0,true),stop=firstBuffer(0,false);
+    auto paused=firstBuffer(39,true);
+    assert(firstBuffer(40,true)==stop);
+    assert(stop.size()>40*320 && whole.size()==stop.size()+last.size()*320);
+    assert(paused.size()==whole.size()+39*320);
+    // Same prefix and gap until speech resumes. Filter history differs
+    // at the join, so compare the latter half of the word, not silence.
+    assert(std::equal(stop.begin(),stop.end()-320,paused.begin()));
+    auto tail=(40+last.size()/2)*320;
+    auto begin=whole.end()-tail,end=whole.end()-40*320;
+    assert(std::any_of(begin,end,[](float x){ return x!=0; }));
+    assert(std::equal(begin,end,paused.end()-tail));
+}
+
 int main(int argc,char** argv) try {
     assert(argc==2);
+    if(std::string_view(argv[1])=="--endpoint") {
+        synthetic::init();
+        midQuestion("de","Warum ist der Himmel","blau?");
+        midQuestion("en","Why is the sky","blue?");
+        espeak_Terminate();
+        std::puts("PASS: DE/EN final word retained after 39 quiet blocks, lost after 40");
+        return 0;
+    }
     // SDL disk driver's virtual input. Only fixed generated speech to
     // an anonymous test pipe; never read or write an audio file.
     struct Prompt { const char *flag,*lang,*line; };
