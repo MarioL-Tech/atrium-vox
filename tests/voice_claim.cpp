@@ -81,11 +81,12 @@ struct Result : Voice {
     }
 };
 struct Peer : Link {
-    unsigned calls=0;
+    unsigned calls=0,polls=0;
     bool written=true;
     Time bound{};
     Channel::Result next=Channel::Wait;
     Channel::Result receive(std::string& reply) {
+        ++polls;
         if(next==Channel::Reply) reply="Synthetic answer.";
         return std::exchange(next,Channel::Wait);
     }
@@ -157,6 +158,58 @@ static void delivery(bool de,End end) {
     assert(s.notice==reason && s.reply.empty() && !s.begin(Ticks::now()));
     assert(peer.calls==(end==End::Before ? 0u : 1u));
     if(end==End::Waiting) assert(peer.next==Channel::Reply);
+}
+
+enum class Cut { Before, Waiting, Consumed, Answered, Ignored };
+
+static void safety(bool de,Cut cut) {
+    stopped=retired=false;
+    opens=closes=0;
+    Result voice;
+    Peer peer;
+    Ticks::time=Clock::now();
+    SessionCore<Result,Peer,fixture::Claim,Ticks> s(voice,peer,Ticks::now());
+    s.de=de;
+    s.consent=true;
+    assert(s.begin(Ticks::now()));
+    auto present=[&]{ s.advance(Ticks::now(),s.stage); };
+    utter(present);
+    assert(s.stage==Stage::Decoding);
+    if(cut!=Cut::Before) {
+        present();
+        assert(s.stage==Stage::Waiting);
+        peer.next=cut==Cut::Ignored ? Channel::Ignore : Channel::Reply;
+        if(cut==Cut::Consumed) {
+            // Model the instant after receive but before leaving Waiting.
+            assert(peer.receive(s.reply)==Channel::Reply && s.stage==Stage::Waiting);
+        } else if(cut!=Cut::Waiting) {
+            present();
+            assert(s.stage==Stage::Quiet && s.ignored==(cut==Cut::Ignored));
+        }
+    }
+    const auto polls=peer.polls;
+    if(cut==Cut::Consumed) s.stopSafety("Display not current. Mic off.");
+    else {
+        Ticks::time=s.limit();
+        present();
+        assert(std::string_view(s.notice).find(de ? "abgelaufen. Mikrofon aus" : "expired. Mic off")!=
+               std::string_view::npos);
+    }
+    assert(s.stage==Stage::Closed && stopped && retired && s.safetyDetail);
+    const std::string detail=s.safetyDetail,reason=s.notice;
+    if(cut==Cut::Before) assert(detail.find(de ? "Kein Text" : "No text sent")!=detail.npos);
+    else if(cut==Cut::Waiting) {
+        assert(detail.find(de ? "Ausgang unklar" : "Outcome unknown")!=detail.npos);
+        assert(peer.next==Channel::Reply && s.reply.empty());
+    } else {
+        assert(detail.find(de ? "Bereits gesendete" : "Previously sent")!=detail.npos);
+        assert(s.reply.empty()==(cut==Cut::Ignored));
+    }
+    s.stopSafety("Later event");
+    s.stopLocal();
+    present();
+    assert(detail==s.safetyDetail && reason==s.notice && !s.begin(Ticks::now()));
+    assert(peer.polls==polls && peer.calls==(cut==Cut::Before ? 0u : 1u));
 }
 
 static void withheld(bool de) {
@@ -250,8 +303,10 @@ static void timing(int readyMs,int pickupMs,int expectedRemainingMs,bool stop=fa
 int main(int argc,char** argv) {
     std::string_view mode=argc==2 ? argv[1] : "";
     if(mode=="delivery") {
-        for(bool de:{true,false})
+        for(bool de:{true,false}) {
             for(auto end:{End::Before,End::Waiting,End::Lost,End::WriteFailed}) delivery(de,end);
+            for(auto cut:{Cut::Before,Cut::Waiting,Cut::Consumed,Cut::Answered,Cut::Ignored}) safety(de,cut);
+        }
         std::puts("delivery");
         return 0;
     }

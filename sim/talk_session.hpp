@@ -72,6 +72,7 @@ public:
     Stage stage=Stage::Setup;
     std::string heard,reply;
     const char* notice="Mic off. Review the session before you start.";
+    const char* safetyDetail=nullptr;
     SessionCore(Voice& v,Link& c,Time ready)
         :voice(v),relay(c),cap(ready+300s),idle(ready+30s) {}
     ~SessionCore() { stop("Closed"); finishStop(true); }
@@ -101,6 +102,23 @@ public:
         notice=why;
         closing=true;
         finishStop(false);
+    }
+    // At a safety cutoff, report only what is already known. A complete
+    // write clears reply; a validated answer fills it before Waiting ends.
+    void stopSafety(const char* why) {
+        if(stage==Stage::Closed) return;
+        if(heard.empty())
+            safetyDetail=de ? "Kein Text an Relay gesendet." : "No text sent to Relay.";
+        else if(stage==Stage::Waiting && reply.empty())
+            safetyDetail=de ? "Text an Relay abgeschickt. Ausgang unklar. Nicht zurückholbar." :
+                              "Text sent to Relay. Outcome unknown. It cannot be recalled.";
+        else if(stage==Stage::Decoding || withheld)
+            safetyDetail=de ? "Diesmal nichts gesendet. Frühere Texte sind nicht zurückholbar." :
+                              "Nothing sent this time. Earlier text cannot be recalled.";
+        else
+            safetyDetail=de ? "Bereits gesendete Texte lassen sich nicht zurückholen." :
+                              "Previously sent text cannot be recalled.";
+        stop(why);
     }
     // Use the state before teardown. Waiting proves a complete local
     // write, not that anyone read it. Never poll for a result on Stop.
@@ -145,7 +163,11 @@ public:
         if(stage==Stage::Closed) { finishStop(false); return; }
         if(running() && !current()) return;
         auto now=Timer::now();
-        if(now>=limit()) { stop("Session expired. Mic off. Relaunch for a new session."); return; }
+        if(now>=limit()) {
+            stopSafety(de ? "Sitzung abgelaufen. Mikrofon aus. Für eine neue Sitzung neu starten." :
+                            "Session expired. Mic off. Relaunch for a new session.");
+            return;
+        }
         if(loud && !sound.bound()) { stop("Output unavailable. Mic off."); return; }
         auto result=relay.receive(reply);
         if(result==Channel::Lost) {
@@ -166,7 +188,11 @@ public:
                 return;
             }
             idle=sent+30s;
-            if(now>=limit()) { stop("Session expired. Text only."); return; }
+            if(now>=limit()) {
+                stopSafety(de ? "Sitzung abgelaufen. Mikrofon aus. Antwort nur als Text." :
+                                "Session expired. Mic off. Text reply only.");
+                return;
+            }
             if(loud && publicPhrase(heard) && publicPhrase(reply)) {
                 std::string line=reply;
                 for(auto& c:line) if(c=='\n' || c=='\r' || c=='\t') c=' ';

@@ -183,7 +183,10 @@ struct Canvas {
             text({388,465,541,40},closed ? "Output off" : s.publicOutput ?
                  "Speech  /  "+s.output() : "Text only  /  no playback",sub);
         }
-        text({28,514,910,37},s.notice,closed || s.withheld ? pink : sub);
+        if(closed && s.safetyDetail) {
+            text({28,504,910,25},s.notice,pink);
+            text({28,529,910,25},s.safetyDetail,paper);
+        } else text({28,514,910,37},s.notice,closed || s.withheld ? pink : sub);
         button(Start,setup ? (de ? "Enter   Gespräch starten" : "Enter   Begin session") :
                "One session",setup && s.consent,setup && s.consent);
         button(Stop,"X   Stop",s.running(),!closed);
@@ -239,7 +242,9 @@ int run(const char* model,const char* font,bool live,bool conversation,Time read
         if(action==Start) s.begin(Clock::now());
     };
     while(running) {
-        if(s.running() && !fresh()) s.stop("Focus lost or display stalled. Mic off.");
+        if(s.running() && !fresh())
+            s.stopSafety(s.de ? "Fokus verloren oder Anzeige verzögert. Mikrofon aus." :
+                                "Focus lost or display stalled. Mic off.");
         SDL_Event e;
         while(running && SDL_PollEvent(&e)) {
             if(e.type==SDL_QUIT || (e.type==SDL_WINDOWEVENT && e.window.event==SDL_WINDOWEVENT_CLOSE))
@@ -247,7 +252,12 @@ int run(const char* model,const char* font,bool live,bool conversation,Time read
             if(e.type==SDL_WINDOWEVENT && (e.window.event==SDL_WINDOWEVENT_FOCUS_LOST ||
                e.window.event==SDL_WINDOWEVENT_MINIMIZED || e.window.event==SDL_WINDOWEVENT_HIDDEN ||
                e.window.event==SDL_WINDOWEVENT_MOVED || e.window.event==SDL_WINDOWEVENT_SIZE_CHANGED)) {
-                if(s.running()) s.stop("Window changed. Mic off.");
+                if(s.running()) {
+                    if(e.window.event==SDL_WINDOWEVENT_FOCUS_LOST)
+                        s.stopSafety(s.de ? "Fokus verloren. Mikrofon aus." : "Focus lost. Mic off.");
+                    else
+                        s.stopSafety(s.de ? "Fenster geändert. Mikrofon aus." : "Window changed. Mic off.");
+                }
                 if(conversation && s.stage==Stage::Setup) s.consent=s.publicOutput=false;
                 shown={}; pressed=None;
             }
@@ -299,7 +309,7 @@ int run(const char* model,const char* font,bool live,bool conversation,Time read
         SDL_PumpEvents();
         auto now=Clock::now();
         if(s.running() && (!front() || now-paint>=120ms || (shown!=Time{} && now-shown>=120ms)))
-            s.stop("Display not current. Mic off.");
+            s.stopSafety(s.de ? "Anzeige nicht aktuell. Mikrofon aus." : "Display not current. Mic off.");
         shown=front() ? now : Time{};
         // A focus or Stop event queued during rendering wins over the
         // next microphone open, transcript submission or output write.

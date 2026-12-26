@@ -73,6 +73,11 @@ conversation and optional dual-input experiments do not run in that application.
   sent, a local write with unknown outcome, and uncertain delivery.
   A later local miss does not undo a previous submission. Verified
   DE/EN notices against disposable pipes, including loss and no replay.
+- [x] [Expiry and display safety](talk.md#what-stop-can-undo): rendered
+  DE/EN closures retain the cause and mic-off status separately from
+  submission history. Guarded mock checks covered focus loss, window
+  movement, simulated display loss and expiry, including an unread reply.
+  A consumed answer stays visible on speech veto. No extra poll or retry.
 - [x] [Generated German sky pair](talk.md#generated-german-recognition-miss):
   isolated two recognition errors from endpoint trimming and Relay
   eligibility. The existing German prompt reduced word edits but did

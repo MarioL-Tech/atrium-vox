@@ -80,6 +80,7 @@ check(b"withheld", env, "withheld")
 print("PASS: local DE/EN misses retain prior text without sending, distinct from Relay ignore")
 check(b"delivery", env, "delivery")
 print("PASS: DE/EN Stop before submit and while waiting, channel loss and unconfirmed write")
+print("PASS: DE/EN safety closures distinguish no write, unread and consumed replies without polling")
 
 with owner() as child:
     check()

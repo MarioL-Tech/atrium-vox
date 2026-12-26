@@ -156,6 +156,13 @@ cancellation request, nor retries. Read the final notice:
 - **Delivery unknown:** Vox could not confirm the write or lost the
   channel while waiting. Do not assume the turn was cancelled or unsent.
 
+On **session expiry, focus loss or a display change or stall**, the
+closed window keeps the safety reason and mic-off status above a separate
+sending notice. A reply still unread in the pipe counts as **outcome
+unknown**. Vox closes without checking again. A reply already received
+stays on screen as text, even if speech is withheld. Returning to the
+window does not restart the session.
+
 ## Earlier narrow modes
 
 `bash talk.sh --offline` and `bash talk.sh --chatgpt` still use the
