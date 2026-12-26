@@ -1,4 +1,5 @@
 #define SDL_MAIN_HANDLED
+#include "talk_input.hpp"
 #include "talk_session.hpp"
 #include "../firmware/display/face.hpp"
 #include <SDL_ttf.h>
@@ -52,7 +53,6 @@ struct Reading {
     }
 };
 
-enum Action { None, Language, Consent, Conversation, Destination, Public, Start, Stop, Mute, Exit };
 struct Button { Action action; SDL_Rect box; };
 constexpr Button buttons[]={
     {Language,{386,106,210,47}}, {Consent,{386,326,544,48}},
@@ -286,7 +286,7 @@ int run(const char* model,const char* font,bool live,bool conversation,Time read
     const Uint32 reviewBoundary=SDL_RegisterEvents(1);
     if(reviewBoundary==Uint32(-1)) return 12;
     unsigned pendingReviews=0;
-    Action pressed=None;
+    Pointer pointer;
     Reading reading;
     auto fresh=[&] {
         return front() && freshFrame(shown,Clock::now());
@@ -335,27 +335,22 @@ int run(const char* model,const char* font,bool live,bool conversation,Time read
                         s.stopSafety(s.de ? "Fenster geändert. Mikrofon aus." : "Window changed. Mic off.");
                 }
                 if(conversation && s.stage==Stage::Setup) s.consent=s.publicOutput=false;
-                shown={}; pressed=None;
+                shown={}; pointer.cancel();
             }
             if(e.type==SDL_AUDIODEVICEREMOVED) s.deviceLost(e.adevice);
             if(e.type==SDL_MOUSEWHEEL) reading.wheel(e.wheel,s.stage==Stage::Setup);
+            if(e.type==SDL_KEYDOWN || e.type==SDL_KEYUP) pointer.key(e.key);
             if((e.type==SDL_MOUSEBUTTONDOWN || e.type==SDL_MOUSEBUTTONUP) && e.button.button==SDL_BUTTON_LEFT) {
                 auto a=hit(e.button.x,e.button.y);
-                bool quiet=a==Stop || a==Mute || a==Exit;
-                bool modified=SDL_GetModState()&(KMOD_CTRL|KMOD_GUI|KMOD_ALT|KMOD_MODE);
-                if(e.type==SDL_MOUSEBUTTONDOWN)
-                    pressed=quiet || (reviewing() && !modified) ? a : None;
-                else {
-                    if(a==pressed && (quiet || !modified)) dispatch(a);
-                    pressed=None;
-                }
+                const bool down=e.type==SDL_MOUSEBUTTONDOWN;
+                if(down && !Pointer::safety(a) && !reviewing()) a=None;
+                if(pointer.edge(a,down,SDL_GetModState())) dispatch(a);
             }
             if(e.type!=SDL_KEYDOWN || e.key.repeat) continue;
-            pressed=None;
             auto k=e.key.keysym.sym;
             if(k==SDLK_ESCAPE) dispatch(Exit);
             if(k==SDLK_x || k==SDLK_m) dispatch(Stop);
-            if(e.key.keysym.mod&(KMOD_CTRL|KMOD_GUI|KMOD_ALT|KMOD_MODE)) continue;
+            if(e.key.keysym.mod&Pointer::mask) continue;
             if(k==SDLK_UP || k==SDLK_DOWN) {
                 if(s.stage==Stage::Setup) reading.review(k==SDLK_DOWN);
                 else reading.step(e.key.keysym.mod&KMOD_SHIFT,k==SDLK_DOWN);

@@ -1,5 +1,6 @@
 // Headless Linux regression. Link-time fake clocks, devices and speech;
 // actual SessionCore, callback, endpoint and two anonymous Channel pipes.
+#include "../sim/talk_input.hpp"
 #include "../sim/talk_session.hpp"
 #include <cassert>
 #include <cstdio>
@@ -460,7 +461,55 @@ static void clockFailure() {
     assert(polls==before && t.session.stage==Stage::Closed);
 }
 
+// The global snapshot can already be clear on both edges of a modified
+// click. Supply it independently of the ordered SDL key events.
+static void setupClicks() {
+    Pointer p;
+    auto key=[&](Uint32 type,SDL_Keymod mod,bool repeat=false) {
+        SDL_KeyboardEvent e{};
+        e.type=type;
+        e.keysym.mod=mod;
+        e.repeat=repeat;
+        p.key(e);
+    };
+    for(auto a:{Language,Consent,Conversation,Destination,Public,Start,Stop,Mute,Exit}) {
+        const bool safety=a==Stop || a==Mute || a==Exit;
+        auto down=[&](SDL_Keymod mod=KMOD_NONE) { assert(!p.edge(a,true,mod)); };
+        auto up=[&](SDL_Keymod mod=KMOD_NONE) { return p.edge(a,false,mod); };
+        for(auto mod:{KMOD_LCTRL,KMOD_RALT,KMOD_LGUI,KMOD_MODE}) {
+            key(SDL_KEYDOWN,mod);
+            p.cancel(); // Resize and repaint with key still held.
+            down();
+            key(SDL_KEYUP,KMOD_NONE);
+            assert(up()==safety);
+            down();
+            key(SDL_KEYDOWN,mod);
+            key(SDL_KEYUP,KMOD_NONE);
+            assert(up()==safety);
+            down();
+            key(SDL_KEYDOWN,mod,true);
+            key(SDL_KEYUP,KMOD_NONE);
+            assert(up()==safety);
+            down(mod);
+            assert(up()==safety);
+            down();
+            assert(up(mod)==safety);
+            down();
+            assert(up() && !up());
+        }
+        key(SDL_KEYDOWN,KMOD_LSHIFT);
+        down(KMOD_LSHIFT);
+        assert(up(KMOD_LSHIFT));
+        key(SDL_KEYUP,KMOD_NONE);
+        down();
+        p.cancel();
+        assert(!up());
+    }
+}
+
 int main() {
+    setupClicks();
+    std::fprintf(stderr,"PASS: ordered and current modifiers, resize, plain recovery, Shift and safety clicks\n");
     for(auto gap:{Gap::Awake,Gap::Suspended,Gap::Both})
         for(bool eof:{false,true})
             for(Path p:{Path::BeforeOpen,Path::Callback,Path::Rearm,Path::Buffered,Path::Speaking})

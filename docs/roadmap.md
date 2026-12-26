@@ -111,6 +111,11 @@ conversation and optional dual-input experiments do not run in that application.
   and click starts queued before the changed setup frame's SDL marker.
   Guarded controller checks covered repeat, delayed release, fresh input,
   focus loss and immediate Stop. Not proof of physical visibility.
+- [x] [Modified setup clicks](talk.md#setup-event-ordering): a queued
+  modifier release cannot turn a modified press into consent, Begin or
+  public speech approval. Verified quick Ctrl bursts in private X,
+  held keys through redraw, fresh plain clicks and Stop, mute and exit
+  with Ctrl pressed mid-click. Inert devices and an empty peer pipe.
 - [x] [Inputs left](talk.md#open-conversation--one-explicit-session):
   DE/EN open conversations show remaining local submissions beside the
   timer. Guarded fictional turns verified local withholding, ignored

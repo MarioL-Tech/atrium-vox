@@ -243,12 +243,27 @@ release is not enough. Stop, mute, exit and window events bypass this
 gate. The boundary orders SDL events, not physical input, unobscured
 pixels or proof that someone read the screen.
 
+Use a plain click for setup. Ctrl, Alt, GUI (Super) or Mode held at
+either edge or pressed during a click cancels that setup gesture.
+Release the keys and click again. Shift alone is not blocked. Stop,
+mute and exit still work with these modifiers.
+
 In an isolated renderer check with fictional devices and no speech,
 the second key in **O → P**, **Tab → N** and **N → Enter** was blocked
 in the same poll batch and when injected at the first background fill
 of the changed frame. A fresh key after the post-submit event pump and
 marker worked. Previously the during-paint key worked too. The check
 observed permission flags and entry into Listening, not microphone use.
+
+A separate private X check reproduced a quick Ctrl-click granting **N**,
+starting an already approved session or enabling **P** after output
+selection. SDL had already recorded the release when the desktop read
+the press. Vox now checks both the ordered key events and SDL's current
+state. The same bursts were blocked, including after repaint. An
+injected resize retained the held-key veto. Separate injected SDL
+sequences covered Ctrl, Alt, GUI and Mode. No text was submitted.
+The [headless regression](../tests/talk_clock.cpp) supplies the two
+modifier states independently and checks recovery and safety clicks.
 
 ## Earlier narrow modes
 
