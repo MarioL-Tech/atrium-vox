@@ -49,6 +49,72 @@ physical safety controls on the device. Do not fork chat history per speaker.
 5. Without Relay, indicate unavailability locally and keep local controls
    responsive. Never queue microphone input for later transmission.
 
+## Continue on Node or Vox
+
+**Hx1 is an offline exercise.** Run `bash build.sh handoff` with C++17
+from the Vox checkout, then `./build/vox-handoff --check` to repeat the
+local status walkthrough. No window, account, model, audio device, shared
+runtime or service. The [peer](../tests/handoff.cpp) prints fictional
+DE/EN examples and checks the [local gates](../tests/handoff.hpp).
+It does not move an existing private Virtual Vox session.
+
+| Supplied directed statement in one connected conversation | Requested next handler |
+| --- | --- |
+| I’m working at my PC now. / Ich arbeite jetzt am PC. | Node |
+| I’m back by Vox. / Ich bin wieder bei Vox. | Vox |
+
+These are supplied transcripts with directed intent, **not** recognition,
+location tracking or spoken permission. Repeating the current selection,
+unclear or undirected speech, quotes, future plans, unrelated mentions
+and multiple destinations should not switch handlers. The local walkthrough
+injects decisions, including the other endpoint's confirmation. Only the
+separate Relay-led exercise can test routing, real offline thread IDs,
+the Node peer and one handler for the next fresh turn.
+
+- **Before stopping:** check the exact destination, online, visible and
+  already approved. If unavailable, say “Still on Vox” only with fresh
+  confirmation that Vox is still active and authorized. No queued switch.
+- **Once stopping begins:** fence submissions and revoke local input and
+  output immediately. Discard buffered input and queued output. Keep any
+  admitted turn in Relay under its original ID, without forwarding,
+  cancelling, speaking or resubmitting it. The local ticket is not that ID.
+- **After confirmed cleanup:** recheck the same target before selection.
+  Selection is text only. Simulated mic input additionally needs local
+  opt-in, unmute, a free listener and a fresh rendered listening indicator.
+  Playback requires its own grant. Neither a lock nor a speaker preference
+  selects a handler. No L1 lock is opened or transferred here.
+- **Uncertain after the break:** pause new work on both sides, request
+  local Stop where possible and choose again privately. Missing confirmation
+  is not evidence of shutdown. Never restore the old handler automatically.
+
+### Headless peer boundary
+
+For the joint exercise only, Relay starts a fresh process per leg as
+`build/vox-handoff source|target FAULT`. The process binds the fictional
+owner, conversation, Vox identity and generation for this one attempt.
+One ASCII command and one flushed response per LF on private pipes;
+no utterances, audio or chat IDs pass through them. EOF ends the fixture.
+
+| Command | Successful response | Meaning |
+| --- | --- | --- |
+| `probe` | `ready` | Advisory only; target still idle |
+| `retire` | `quiet` | Source fenced and cleanup confirmed |
+| `take` | `taken` | Exact target rechecked; runner supplies prior break confirmation |
+| `state` | `active` or `idle` | Local handler eligibility, not voice permission |
+| `stop` | `idle` | Terminal local veto; no reactivation |
+
+`blocked` never authorizes a transition. With `ok`, the source fixture
+starts with a prior synthetic output block playing, another queued and
+a late worker result pending. Capture abort is also tested separately
+during partial input, not simultaneously with playback. The driver
+confirms drain at local 20 ms, followed by the existing synthetic 120 ms
+guard. At the 140 ms check, `drain` lacks confirmation, `guard` received
+it one millisecond late, and `worker` lacks worker cleanup. Each blocks
+acknowledgment despite local silence. Worker completion is a controlled
+future, not an engine test. The target faults are `unavailable` at probe
+and `lost`, `replaced` or `revoked` at take. No native clock comparison,
+actual acoustic drain, physical scanout or production trust is established.
+
 ## Integration gates
 
 - Reconcile with Relay's current text contract before implementing an adapter.

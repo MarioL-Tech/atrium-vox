@@ -42,6 +42,8 @@ tests/check.cpp
 tests/conversation.cpp
 tests/dual_speech.cpp
 tests/german_score.hpp
+tests/handoff.cpp
+tests/handoff.hpp
 tests/hf1.cpp
 tests/holdout.hpp
 tests/local_voice.cpp

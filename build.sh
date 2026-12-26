@@ -4,9 +4,14 @@ cd "$(dirname "$0")"
 mkdir -p build
 compile=("${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -pedantic -O2)
 case "${1:-all}" in
-  all|test|sim|voice|studio|relay|voice-contract|onboarding|wake-probe|conversation|pipeline|dual-speech|virtual|virtual-trial|talk|talk-check) ;;
-  *) echo 'Usage: bash build.sh [all|test|sim|voice|studio|relay|voice-contract|onboarding|wake-probe|conversation|pipeline|dual-speech|virtual|virtual-trial|talk|talk-check]' >&2; exit 2 ;;
+  all|test|sim|voice|studio|relay|voice-contract|onboarding|wake-probe|conversation|pipeline|dual-speech|virtual|virtual-trial|talk|talk-check|handoff) ;;
+  *) echo 'Usage: bash build.sh [all|test|sim|voice|studio|relay|voice-contract|onboarding|wake-probe|conversation|pipeline|dual-speech|virtual|virtual-trial|talk|talk-check|handoff]' >&2; exit 2 ;;
 esac
+if [[ ${1:-all} == handoff ]]; then
+  "${compile[@]}" tests/handoff.cpp -o build/vox-handoff
+  ./build/vox-handoff --check
+  exit
+fi
 if [[ ${1:-all} == talk || ${1:-all} == talk-check ]]; then
   modules=(whisper espeak-ng samplerate nlohmann_json sdl2 SDL2_ttf)
   pkg-config --exists "${modules[@]}" || { echo "Check development packages: ${modules[*]}" >&2; exit 2; }

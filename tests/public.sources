@@ -113,6 +113,8 @@ tests/display_first.cpp
 tests/dual_speech.cpp
 tests/german_score.hpp
 tests/greetings.cpp
+tests/handoff.cpp
+tests/handoff.hpp
 tests/hf1.cpp
 tests/holdout.hpp
 tests/lan.cpp

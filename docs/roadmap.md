@@ -42,6 +42,11 @@ conversation and optional dual-input experiments do not run in that application.
 
 ## Desktop queue
 
+- [x] [Hx1 Vox endpoint](ecosystem.md#continue-on-node-or-vox):
+  DE/EN supplied location statements and separate local status check.
+  Capture abort, output veto, drain, guard, late worker cleanup, target
+  recheck and no replay verified with synthetic inputs. Relay owns the
+  joint exercise and thread IDs; not a live handoff or speech test.
 - [x] [Desktop recognition deadline](talk.md#recognition-deadline-checks):
   keep the original 12 s deadline through pickup and check the earliest
   decode, session or display cutoff just before writing. Synthetic peer
