@@ -39,6 +39,7 @@ class SessionCore {
     Speech blocks;
     size_t pos=0;
     Time cap,idle,sent{},quiet{},decodeBy{},displayBy{};
+    static constexpr unsigned inputLimit=30;
     unsigned attempts=0;
     bool loud=false,closing=false;
     void finishStop(bool wait) {
@@ -96,6 +97,9 @@ class SessionCore {
     }
     void pause(Time now) {
         stage=Stage::Quiet;
+        if(conversation && !remainingInputs())
+            notice=de ? "Eingabelimit erreicht. Das Gespräch endet. Mikrofon aus." :
+                        "Input limit reached. Session ending. Mic off.";
         quiet=now+500ms; // no capture while the output driver settles
         blocks.clear();
     }
@@ -183,6 +187,9 @@ public:
     int seconds(Time now) const {
         if(now>=limit()) return 0;
         return std::max<int>(0,std::chrono::ceil<std::chrono::seconds>(limit()-now).count());
+    }
+    unsigned remainingInputs() const {
+        return running() && attempts<inputLimit ? inputLimit-attempts : 0;
     }
     bool begin(Time presented) {
         if(!consent || stage!=Stage::Setup || !present(presented)) return false;
@@ -329,7 +336,7 @@ public:
             const auto writeBy=std::min(decodeBy,until);
             sent=Timer::now();
             if(!valid(sent)) return;
-            if(sent>=writeBy || ++attempts>30) {
+            if(sent>=writeBy || ++attempts>inputLimit) {
                 stop(de ? "Limit erreicht. Diesmal nichts gesendet. Kein neuer Versuch." :
                           "Limit reached. Nothing sent this time. No retry.");
                 break;
@@ -380,7 +387,7 @@ public:
         }
         case Stage::Quiet:
             if(now>=quiet) {
-                if(attempts>=30) stop(message("Session complete.","Sitzung abgeschlossen."));
+                if(attempts>=inputLimit) stop(message("Session complete.","Sitzung abgeschlossen."));
                 else listen();
             }
             break;

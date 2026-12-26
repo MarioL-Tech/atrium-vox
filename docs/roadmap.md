@@ -96,6 +96,11 @@ conversation and optional dual-input experiments do not run in that application.
   and click starts queued before the changed setup frame's SDL marker.
   Guarded controller checks covered repeat, delayed release, fresh input,
   focus loss and immediate Stop. Not proof of physical visibility.
+- [x] [Inputs left](talk.md#open-conversation--one-explicit-session):
+  DE/EN open conversations show remaining local submissions beside the
+  timer. Guarded fictional turns verified local withholding, ignored
+  submissions, zero during the last pending turn and closure without
+  listening again. No change to session limits.
 - [x] [Generated German sky pair](talk.md#generated-german-recognition-miss):
   isolated two recognition errors from endpoint trimming and Relay
   eligibility. The existing German prompt reduced word edits but did

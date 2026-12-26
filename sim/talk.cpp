@@ -139,6 +139,8 @@ struct Canvas {
         std::string timer=de ? "Mikrofon aus · keine Wiederholung" : "Mic off · no replay";
         if(!closed) timer=std::to_string(s.seconds(now))+
             (de ? " s übrig · max. 5 Min.\n" : "s left · 5 min maximum\n")+(s.de ? "Deutsch" : "English");
+        if(conversation && s.running())
+            timer+=(de ? " · Eingaben übrig: " : " · Inputs left: ")+std::to_string(s.remainingInputs());
         text({28,setup ? 459 : 470,335,59},timer,sub);
         if(setup) {
             button(Language,de ? "DE  /  Zu Englisch" : s.de ? "DE  /  Switch to EN" : "EN  /  Switch to DE");
@@ -195,7 +197,7 @@ struct Canvas {
             else if(!previous) question+=de ? "   /   lokal erkannt" : "   /   local transcript";
             text({398,101,520,26},question,mint);
             box({381,208,553,246},card);
-            if(conversation && s.ignored && !closed) {
+            if(conversation && s.ignored && s.remainingInputs()) {
                 reading.reply={};
                 // Local guidance only. Never put this in the reply or speech queue.
                 text({398,220,520,27},de ? "VOX   /   Hinweis" : "VOX   /   Tip",mint);

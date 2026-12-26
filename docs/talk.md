@@ -151,7 +151,15 @@ The local mic closes during recognition, the reply and playback. It
 reopens only after the settling guard and a fresh listening indication.
 The 30-second budget starts at Relay readiness and renews from an
 admitted turn, not from answer completion or ignored speech. Processing
-and playback count. Hard limits: five minutes and 30 candidates.
+and playback count. Hard limits: five minutes and 30 local submissions.
+
+**Inputs left** / **Eingaben übrig** counts how many more transcripts
+Vox can submit to Relay in this session. Empty or invalid recognition
+withheld locally costs nothing. A submission counts even if Relay
+ignores it. This is not a reply count, an account quota or confirmation
+of delivery. The counter shows **0** while the last submission is still
+pending. Vox can finish that turn but won't listen again. The counter
+disappears when the session ends.
 
 In all desktop voice modes the 12-second recognition deadline starts
 when Vox starts the decode, not when it reads the result. A late result
