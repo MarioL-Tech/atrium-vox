@@ -40,6 +40,17 @@ bash build.sh talk
 bash talk.sh --check-conversation
 ```
 
+Once the prerequisites are present, the terminal shows two steps:
+
+1. **Checking Vox, font and local speech assets.** Relay has not started.
+   The desktop compatibility check and the model/voice check each allow
+   30 seconds. Font lookup allows 5 seconds.
+2. **Waiting for offline Relay.** The local checks passed. Vox allows
+   up to 90 seconds for Relay to answer, then closes the test session.
+
+If either step fails, the terminal names the step and suggests what to
+check. There is no automatic retry or launch.
+
 **Offline preflight passed** means the check loaded the font, local
 multilingual model and voice data, verified the desktop executable and
 received the exact open-topic **offline** Relay handshake. It closes the
@@ -187,8 +198,10 @@ device ends the session rather than switching devices.
 
 The headless `python3 -IB tests/talk_launch_check.py` requires Linux
 namespace support as below, Python 3.12+ and fontconfig. It uses
-disposable stand-ins for the UI and runner, including stale builds,
-crossed readiness, a delayed exit and a child ignoring termination.
+disposable stand-ins for the UI and runner. Delayed children check that
+each progress line is already visible when their work begins. Other
+cases cover stale builds, wrong readiness, local speech failure,
+failed cleanup, a delayed exit and a child ignoring termination.
 It never starts a display or loads a model.
 
 With the same dependencies, a built offline Relay and the variables

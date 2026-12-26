@@ -67,9 +67,15 @@ with tempfile.TemporaryDirectory(dir="build") as directory:
     ui.write_text("""#!/usr/bin/env bash
 set -eu
 case "$1" in
-    --supports-conversation) echo 'vox-talk conversation 1' ;;
+    --supports-conversation)
+        if [[ $(<case) == check ]]; then
+            [[ $(<progress) == '1/2 Checking Vox'* && $(<progress) != *'2/2'* ]]
+            sleep 0.1
+        fi
+        echo 'vox-talk conversation 1' ;;
     --check-conversation)
         touch checked
+        if [[ $(<case) == check ]]; then [[ $(<progress) != *'2/2'* ]]; fi
         if [[ $(<case) == speech ]]; then echo fixture-detail >&2; exit 13; fi ;;
     --conversation-offline) touch window ;;
     *) exit 2 ;;
@@ -89,12 +95,16 @@ def term(*args):
     if case != "stuck":
         sys.exit(5)
 signal.signal(signal.SIGTERM, term)
+if case == "check":
+    lines = Path("progress").read_text().splitlines()
+    assert len(lines) == 2 and "Waiting for offline Relay" in lines[1]
+    time.sleep(0.1)
 if case == "old":
     sys.exit(1)
 if case == "early":
     print("READY conversation-offline", file=sys.stderr, flush=True)
     sys.exit(1)
-if case == "mismatch":
+if case in ("mismatch", "crossed"):
     print("READY offline\nfixture-detail", file=sys.stderr, flush=True)
 else:
     print("READY conversation-offline", file=sys.stderr, flush=True)
@@ -104,6 +114,8 @@ if case == "stuck":
     time.sleep(20)
 if case == "slow":
     time.sleep(2.2)
+if case == "cleanup":
+    sys.exit(5)
 Path("clean").touch()
 if case == "check":
     sys.exit(1)  # intentional EOF in Relay's scoped Rust reader
@@ -115,31 +127,40 @@ if case == "check":
             b"private foreground terminal")
     assert not any((root / name).exists() for name in ("child", "checked", "window"))
 
-    for case in ("old", "mismatch", "slow", "stuck", "check", "early", "speech", "stale"):
+    for case in ("old", "mismatch", "slow", "stuck", "check", "early", "speech", "crossed", "cleanup", "stale"):
         for name in ("window", "checked", "child", "term", "eof", "clean"):
             (root / name).unlink(missing_ok=True)
         (root / "case").write_text(case)
         if case == "stale":
             ui.write_text("#!/usr/bin/env bash\nexit 2\n")
-        checking = case in ("check", "early", "speech")
+        checking = case in ("check", "early", "speech", "crossed", "cleanup")
         mode = "--check-conversation" if checking else "--conversation-offline"
         # This is an inert shell stub, never an SDL executable or X client.
         config = env if checking else dict(env, DISPLAY="synthetic-invalid")
         start = time.monotonic()
-        result = sp.run(["bash", "talk.sh", mode], cwd=root, env=config, stdin=sp.DEVNULL,
-                        capture_output=True, timeout=12)
+        # A file, not a terminal: delayed children can verify that the
+        # owner saw each flushed line before that child started work.
+        with (root / "progress").open("wb") as out:
+            result = sp.run(["bash", "talk.sh", mode], cwd=root, env=config, stdin=sp.DEVNULL,
+                            stdout=out, stderr=sp.PIPE, timeout=12)
         elapsed = time.monotonic() - start
-        assert b"fixture-detail" not in result.stderr + result.stdout
+        stdout = (root / "progress").read_bytes()
+        for secret in (b"fixture-detail", str(root).encode(), b"READY "):
+            assert secret not in result.stderr + stdout
+        assert stdout.count(b"1/2 Checking Vox") == int(checking)
+        assert stdout.count(b"Waiting for offline Relay") == int(checking and case != "speech")
         assert (root / "window").exists() == (case in ("slow", "stuck"))
         assert (root / "checked").exists() == checking
         assert (result.returncode == 0) == (case in ("slow", "check"))
-        assert (b"Offline preflight passed" in result.stdout) == (case == "check")
+        assert (b"Offline preflight passed" in stdout) == (case == "check")
         if case == "check":
-            assert b"not tested" in result.stdout and b"bash talk.sh --conversation-offline" in result.stdout
-            assert b"--conversation-chatgpt" in result.stdout and b"separate authorization" in result.stdout
-            assert b"Real microphone after N" in result.stdout and b"Relay ready." not in result.stdout
-        if case in ("early", "speech"):
-            assert b"preflight failed" in result.stderr and b"--check-conversation" in result.stderr
+            assert b"not tested" in stdout and b"bash talk.sh --conversation-offline" in stdout
+            assert b"--conversation-chatgpt" in stdout and b"separate authorization" in stdout
+            assert b"Real microphone after N" in stdout and b"Relay ready." not in stdout
+        elif checking:
+            phase = b"local assets" if case == "speech" else b"offline Relay"
+            assert b"preflight failed (" + phase + b")" in result.stderr
+            assert b"--check-conversation" in result.stderr
         if case == "speech":
             assert not (root / "child").exists() and b"VOX_WHISPER_MODEL" in result.stderr
             continue
@@ -151,14 +172,16 @@ if case == "check":
         if case == "early":
             assert b"unexpected data" in result.stderr
             continue
-        if case in ("old", "mismatch"):
+        if case in ("old", "mismatch", "crossed"):
             assert b"cargo build --locked" in result.stderr and b"No fallback" in result.stderr
         if case != "old":
             assert (root / "eof").exists()
-        if case == "stuck":
+        if case == "cleanup":
+            assert b"did not close" in result.stderr
+        elif case == "stuck":
             assert (root / "term").exists() and not (root / "clean").exists()
             assert 5.9 <= elapsed < 10 and b"cleanup timed out" in result.stderr
         elif case != "old":
             assert (root / "clean").exists() and not (root / "term").exists()
-    print("PASS: private setup checklist, no eager launch, stale builds, wrong scope, preflight, "
+    print("PASS: private setup checklist, no eager launch, stale builds, wrong scope, flushed preflight phases, "
           "EOF cleanup beyond 2s, stuck peer reaped")

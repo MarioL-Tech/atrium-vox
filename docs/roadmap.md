@@ -265,6 +265,9 @@ conversation and optional dual-input experiments do not run in that application.
   child starts. Distinguish an offline handshake from audio readiness
   and show the separate manual open-conversation command. Checked
   redaction, refusal and successful cleanup with isolated stand-ins.
+- [x] Show local asset checks and the offline Relay wait before each
+  begins. Label failures by step, including timeouts and Relay cleanup.
+  Verified progress with delayed stand-ins and simulated timeout paths.
 - [ ] Physical routing, audibility, live account confirmation, latency
   and real-room recognition remain unverified, owner-only boundaries.
 - [x] On 560×364 the old launch margins left only 517×329. Prefer a

@@ -50,8 +50,12 @@ def desktop_check(program, base, *args):
     try:
         result = sp.run([program, *args], env=base, stdin=sp.DEVNULL,
                         stdout=sp.PIPE, stderr=sp.DEVNULL, timeout=30)
-    except (OSError, sp.TimeoutExpired):
-        raise LaunchError("Cannot check Vox. Rebuild and run bash build.sh talk in the same shell.") from None
+    except sp.TimeoutExpired:
+        hint = ("Check model load time and available memory." if args[0] == "--check-conversation"
+                else "Check the Vox build in the talk shell.")
+        raise LaunchError(f"Vox check timed out (30 s). {hint}") from None
+    except OSError:
+        raise LaunchError("Cannot check Vox. Rebuild with bash build.sh talk in the same shell.") from None
     if result.returncode:
         raise LaunchError(explain(result.returncode))
     if args[0] == "--supports-conversation" and result.stdout != b"vox-talk conversation 1\n":
@@ -83,7 +87,7 @@ def finish_relay(peer):
 
 
 @contextmanager
-def pair(mode, *, check=False):
+def pair(mode, *, check=False, progress=None):
     preflight = mode == "--check-conversation"
     if preflight:
         mode = "--conversation-offline"
@@ -91,10 +95,11 @@ def pair(mode, *, check=False):
         raise ValueError
     if check and mode != "--offline":
         raise ValueError
+    if preflight and progress:
+        progress("local assets", "1/2 Checking Vox, font and local speech assets. No audio.")
     model = Path(os.environ["VOX_WHISPER_MODEL"]).resolve(strict=True)
-    relay = Path(os.environ["VOX_RELAY_ROOT"]).resolve(strict=True) / "speech/session.sh"
     program = Path(__file__).resolve().parents[1] / "build" / ("vox-talk-check" if check else "vox-talk")
-    if not program.is_file() or not model.is_file() or not relay.is_file():
+    if not program.is_file() or not model.is_file():
         raise ValueError
     base = environment("HOME PATH LANG LC_ALL TMPDIR XDG_RUNTIME_DIR XDG_DATA_HOME XDG_CONFIG_HOME XDG_CACHE_HOME")
     scope = base.copy()
@@ -111,10 +116,17 @@ def pair(mode, *, check=False):
                                timeout=5, stderr=sp.DEVNULL).decode()
         if not Path(font).is_file():
             raise ValueError
+    except sp.TimeoutExpired:
+        raise LaunchError("Font lookup timed out (5 s). Check fontconfig in the talk shell.") from None
     except (OSError, ValueError, sp.SubprocessError):
         raise LaunchError("Font unavailable. Install fontconfig and a sans font before starting Vox.") from None
     if preflight:
         desktop_check(program, base, "--check-conversation", model, font)
+        if progress:
+            progress("offline Relay", "2/2 Local checks passed. Waiting for offline Relay (up to 90 s).")
+    relay = Path(os.environ["VOX_RELAY_ROOT"]).resolve(strict=True) / "speech/session.sh"
+    if not relay.is_file():
+        raise LaunchError("Check VOX_RELAY_ROOT and speech/session.sh.")
     # Foreground process group is preserved for Relay's owner-only /dev/tty.
     # No account commands or provider credentials are passed to the window.
     with sp.Popen(["bash", relay, mode], env=scope, stdin=sp.PIPE, stdout=sp.PIPE,
@@ -152,11 +164,18 @@ def pair(mode, *, check=False):
                     raise LaunchError("Relay did not close the offline check cleanly. Check the matching build.")
 
 
-if __name__ == "__main__":
+def main():
+    phase = None
+
+    def progress(name, message):
+        nonlocal phase
+        phase = name
+        print(message, flush=True)
+
     try:
         if len(sys.argv) != 2:
             sys.exit("Use bash talk.sh with exactly one mode.")
-        with pair(sys.argv[1]) as app:
+        with pair(sys.argv[1], progress=progress) as app:
             if app is not None:
                 status = app.wait()
                 if status:
@@ -168,13 +187,21 @@ if __name__ == "__main__":
                   "  bash talk.sh --conversation-offline   Test replies only\n"
                   "  bash talk.sh --conversation-chatgpt   Live OpenAI replies, separate authorization\n"
                   "Real microphone after N (consent) and Enter (Begin). X stops.")
-    except LaunchError as error:
-        if sys.argv[1:] == ["--check-conversation"]:
-            sys.exit(f"Offline preflight failed. {error}\n"
+    except (LaunchError, OSError, KeyError, ValueError, sp.SubprocessError) as error:
+        # Only LaunchError contains owner-safe text. OS errors may quote paths.
+        if phase:
+            hint = ("Check VOX_RELAY_ROOT and the matching Relay build." if phase == "offline Relay"
+                    else "Check the Vox build, VOX_WHISPER_MODEL and font in the talk shell.")
+            detail = str(error) if isinstance(error, LaunchError) else hint
+            sys.exit(f"Offline preflight failed ({phase}). {detail}\n"
                      "After fixing setup, rerun bash talk.sh --check-conversation")
-        sys.exit(str(error))
-    except (OSError, KeyError, ValueError, TimeoutError, sp.SubprocessError):
+        if isinstance(error, LaunchError):
+            sys.exit(str(error))
         sys.exit("No session opened. Check the local model, Relay build and font. "
                  "Run bash talk.sh --check-conversation in the talk shell.")
     except KeyboardInterrupt:
         sys.exit(130)
+
+
+if __name__ == "__main__":
+    main()
