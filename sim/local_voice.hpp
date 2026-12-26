@@ -3,10 +3,10 @@
 #include "../tests/synthetic_speech.hpp"
 #include "../tests/whisper_cpu.hpp"
 #include "relay_turn.hpp"
+#include "talk_clock.hpp"
 #include <future>
 
 namespace vox::talk {
-using Clock=std::chrono::steady_clock;
 using namespace std::chrono_literals;
 using Speech=std::vector<Block>;
 using Json=sim::RelayTurn::Json;
@@ -61,9 +61,24 @@ inline bool plain(const std::string& value,size_t limit) {
 class VoiceWork {
 protected:
     std::atomic<bool> cancelled{false};
+    std::atomic<Time> authorizedUntil{Time::max()};
+    bool permitted() const {
+        return !cancelled.load() && Clock::now()<authorizedUntil.load();
+    }
+    Time decodeDeadline() const {
+        const auto start=Clock::now();
+        return start==Time::max() || !permitted() ? Time{} : start+12s;
+    }
+    struct DecodeBudget {
+        const VoiceWork& owner;
+        Time deadline;
+        bool expired() const { return !owner.permitted() || Clock::now()>=deadline; }
+        static bool abort(void* data) { return static_cast<DecodeBudget*>(data)->expired(); }
+    };
     std::future<std::string> decoding;
     std::future<Speech> speaking;
 public:
+    void present(Time until) { authorizedUntil=until; }
     void cancel() { cancelled=true; }
     // Never consume a late result. Poll after Stop, join on teardown.
     bool discard(bool wait) {
@@ -91,9 +106,10 @@ public:
         espeak_Terminate();
     }
     Clock::time_point decode(std::vector<float> audio,bool de) {
-        auto deadline=Clock::now()+12s;
+        const auto deadline=decodeDeadline();
+        if(deadline==Time{}) return deadline;
         decoding=std::async(std::launch::async,[this,a=std::move(audio),de,deadline] {
-            synthetic::DecodeWindow budget{deadline,0,&cancelled};
+            DecodeBudget budget{*this,deadline};
             auto text=model.decode(a,de ? "de" : "en",true,&budget);
             if(budget.expired()) throw std::runtime_error("decode expired");
             auto start=text.find_first_not_of(" \t\r\n");
@@ -108,11 +124,13 @@ public:
         return true;
     }
     void say(std::string text,bool de) {
-        speaking=std::async(std::launch::async,[text=std::move(text),de] {
+        if(!permitted()) return;
+        speaking=std::async(std::launch::async,[this,text=std::move(text),de] {
             // eSpeak plain text only. No inline controls, phoneme
             // escapes, SSML, files or command-line arguments.
-            if(!plain(text,1200)) return Speech{};
-            return synthetic::tryGenerate<24000>(de ? "de" : "en",165,text.c_str(),35);
+            if(!plain(text,1200) || !permitted()) return Speech{};
+            auto result=synthetic::tryGenerate<24000>(de ? "de" : "en",165,text.c_str(),35);
+            return permitted() ? std::move(result) : Speech{};
         });
     }
     bool spoken(Speech& blocks) {

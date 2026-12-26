@@ -28,6 +28,7 @@ sim/profile.hpp
 sim/relay_turn.hpp
 sim/talk.cpp
 sim/talk_audio.hpp
+sim/talk_clock.hpp
 sim/talk_pipe.hpp
 sim/talk_session.hpp
 sim/virtual.cpp

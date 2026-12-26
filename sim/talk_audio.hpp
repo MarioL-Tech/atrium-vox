@@ -12,10 +12,12 @@ class MicBuffer {
     Clock::time_point visibleUntil{};
 public:
     void reset() { size=0; fault=false; visibleUntil={}; input.fill(0); }
-    void present(Clock::time_point until) {
+    bool present(Time until) {
         // A late redraw cannot revive audio accepted under an old frame.
-        if(visibleUntil!=Clock::time_point{} && Clock::now()>=visibleUntil) fault=true;
+        const auto now=Clock::now();
+        if(now>=until || (visibleUntil!=Time{} && now>=visibleUntil)) fault=true;
         visibleUntil=until;
+        return !fault;
     }
     static void collect(void* ctx,Uint8* bytes,int n) {
         auto& self=*static_cast<MicBuffer*>(ctx);
@@ -25,10 +27,11 @@ public:
             return;
         }
         std::memcpy(self.input.data()+self.size,bytes,n);
+        if(Clock::now()>=self.visibleUntil) { self.fault=true; return; }
         self.size+=unsigned(n);
     }
     int take(CaptureBlock& block) {
-        if(fault || Clock::now()>=visibleUntil) return -1;
+        if(fault || Clock::now()>=visibleUntil) { fault=true; return -1; }
         if(size<block.size()) return 0;
         std::memcpy(block.data(),input.data(),block.size());
         size-=block.size();
@@ -82,15 +85,16 @@ public:
         chosen.clear();
         return true;
     }
-    bool bindOutput() {
+    bool bindOutput(Time until) {
         if(chosen.empty() || !unique()) return false;
         SDL_AudioSpec want{};
         want.freq=24000;
         want.format=AUDIO_S16SYS;
         want.channels=1;
         want.samples=512;
+        if(Clock::now()>=until) return false;
         out=SDL_OpenAudioDevice(chosen.c_str(),0,&want,nullptr,0);
-        return out!=0;
+        return out!=0 && Clock::now()<until;
     }
     bool bound() const { return out && SDL_GetAudioDeviceStatus(out)!=SDL_AUDIO_STOPPED; }
     bool openedMic() const { return mic!=0; }
@@ -117,9 +121,9 @@ public:
         return e.iscapture ? mic!=0 : !chosen.empty();
     }
     // Called only after a freshly presented Listening indicator.
-    bool listen(bool de,Clock::time_point until) {
+    bool listen(bool de,Time until) {
 #ifdef VOX_TALK_CHECK
-        buffer.present(until);
+        if(!buffer.present(until)) return false;
         if(generated.empty()) {
             if(turn>=2) return true;
             espeak_ng_SetRandSeed(123);
@@ -148,16 +152,17 @@ public:
             want.samples=512;
             want.userdata=&buffer;
             want.callback=MicBuffer::collect;
+            if(Clock::now()>=until) return false;
             mic=SDL_OpenAudioDevice(nullptr,1,&want,nullptr,0);
-            if(!mic || Clock::now()>=until) return false;
-            buffer.present(until);
+            if(!mic || !buffer.present(until) || Clock::now()>=until) return false;
             SDL_PauseAudioDevice(mic,0);
         } else {
             SDL_LockAudioDevice(mic);
-            buffer.present(until);
+            const bool valid=buffer.present(until);
             SDL_UnlockAudioDevice(mic);
+            if(!valid) return false;
         }
-        return SDL_GetAudioDeviceStatus(mic)==SDL_AUDIO_PLAYING;
+        return SDL_GetAudioDeviceStatus(mic)==SDL_AUDIO_PLAYING && Clock::now()<until;
 #endif
     }
     int read(CaptureBlock& block) {
@@ -185,13 +190,18 @@ public:
     }
     // Keep at most three 20 ms blocks on the SDL side. Do not reopen a
     // lost output, and do not queue an entire answer beyond Stop.
-    int play(const Speech& blocks,size_t& pos) {
+    int play(const Speech& blocks,size_t& pos,Time until) {
         if(!bound() || !unique()) return -1;
         while(pos<blocks.size() && SDL_GetQueuedAudioSize(out)<2*sizeof(Block)) {
-            if(SDL_QueueAudio(out,blocks[pos].data(),sizeof(Block))) return -1;
+            if(Clock::now()>=until || SDL_QueueAudio(out,blocks[pos].data(),sizeof(Block))) return -1;
             ++pos;
+            if(Clock::now()>=until) return -1;
         }
-        if(SDL_GetAudioDeviceStatus(out)==SDL_AUDIO_PAUSED) SDL_PauseAudioDevice(out,0);
+        if(SDL_GetAudioDeviceStatus(out)==SDL_AUDIO_PAUSED) {
+            if(Clock::now()>=until) return -1;
+            SDL_PauseAudioDevice(out,0);
+        }
+        if(Clock::now()>=until) return -1;
         return pos==blocks.size() && SDL_GetQueuedAudioSize(out)==0 ? 1 : 0;
     }
 };

@@ -93,6 +93,7 @@ sim/relay_turn.hpp
 sim/setup_demo.hpp
 sim/talk.cpp
 sim/talk_audio.hpp
+sim/talk_clock.hpp
 sim/talk_launch.py
 sim/talk_pipe.hpp
 sim/talk_session.hpp
@@ -145,6 +146,7 @@ tests/studio.cjs
 tests/synthetic_speech.hpp
 tests/talk.py
 tests/talk.sh
+tests/talk_clock.cpp
 tests/talk_launch_check.py
 tests/talk_owner.py
 tests/update.cpp

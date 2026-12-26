@@ -34,7 +34,8 @@ nix develop "path:$src#talk"
 On other Linux distributions use Bash, C++17, pkg-config, SDL2,
 SDL2_ttf, whisper.cpp, eSpeak NG with German and English data,
 libsamplerate, nlohmann/json, Python 3 and fontconfig with a sans font.
-Build once, then launch from a private terminal:
+The launcher and desktop need Linux `CLOCK_BOOTTIME`. Rebuild the desktop
+with the matching launcher after updating. From a private terminal:
 
 ```bash
 export VOX_RELAY_ROOT=/absolute/path/to/atrium-relay
@@ -219,6 +220,29 @@ is half-duplex: use Stop to interrupt playback, not voice. There is
 a brief settling pause, not acoustic echo cancellation. A prolonged
 display stall, focus loss or moving the window during a session ends it.
 
+### Sleep and session expiry
+
+**Stop before putting the computer to sleep.** Time asleep counts
+toward the existing limits. Once a limit expires, Vox cannot resume
+listening or restart a reply. Relaunch and opt in again. Vox asks the
+driver to stop and clears its queue; audio already handed to a driver
+may still be heard. It cannot retract submitted text either.
+
+The local 90 s launch budget starts before spawning the scoped runner.
+The 30 s setup budget includes the readiness line from its first
+observed byte, desktop startup and model loading. Normal **awake**
+review before that byte does not spend the setup budget. The launcher
+compares elapsed boot and awake time to charge sleep even if the whole
+line was buffered. Sleep **before** readiness can therefore shorten or
+prevent startup. The final newline never resets the budget. This is a
+local bound, not a timestamp from Relay: ordinary awake buffering before
+first readability and external delays are not measured by Vox.
+
+The launcher checks the desktop capability in every mode. Its private
+fourth argument is `boot1:` followed by decimal boot-clock nanoseconds.
+Untagged monotonic timestamps and mixed versions are refused. This does
+not change the Relay readiness line, permissions or turn format.
+
 ## Optional ChatGPT
 
 Only the owner should run `bash talk.sh --conversation-chatgpt` for
@@ -257,6 +281,29 @@ each progress line is already visible when their work begins. Other
 cases cover stale builds, wrong readiness, local speech failure,
 failed cleanup, a delayed exit and a child ignoring termination.
 It never starts a display or loads a model.
+
+The [clock regression](../tests/talk_clock.cpp) uses fake time, speech
+and SDL operations with real anonymous pipes. Run in an isolated Linux
+test environment with the talk development headers and GNU linker:
+
+```bash
+mkdir -p build
+c++ -std=c++17 -O2 -pthread -DVOX_GGML_LIBDIR='""' \
+  $(pkg-config --cflags whisper espeak-ng samplerate nlohmann_json sdl2) \
+  tests/talk_clock.cpp -Wl,--wrap=clock_gettime -Wl,--wrap=getrandom \
+  -Wl,--wrap=read -o build/talk-clock
+./build/talk-clock </dev/null >/dev/null
+```
+
+In the old steady-clock path, a modeled 31 s sleep and delayed EOF
+allowed a new open, callback, rearm or playback. Even immediate EOF
+could follow an already buffered reply. The regression contrasts
+boot-only elapsed time, both clocks advancing and normal awake frames,
+with and without immediate EOF. It checks staging **before** reading a
+block, no receive on expiry, and waits inside operations. Expiry during
+the first enqueue permits no second enqueue or unpause; the first
+handoff already happened. Checks around calls cannot make them atomic.
+No actual suspend, device, model, provider or driver drain is tested.
 
 With the same dependencies, a built offline Relay and the variables
 above, use Xvfb, xdotool, ImageMagick 7 and the mandatory

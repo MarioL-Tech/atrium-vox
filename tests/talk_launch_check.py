@@ -6,6 +6,7 @@ import subprocess as sp
 import sys
 import tempfile
 import time
+from unittest.mock import patch
 
 if not __debug__ or not sys.flags.isolated:
     sys.exit("Use python3 -IB tests/talk_launch_check.py")
@@ -13,6 +14,60 @@ sys.path.insert(0, str(Path("tests").resolve()))
 from private_x import isolate
 
 isolate()
+sys.path.insert(0, str(Path("sim").resolve()))
+import talk_launch as launch
+
+
+def startup(first, awake, tail, expected):
+    # Independent fake epochs. Simulate an already buffered banner, or
+    # delay just its final LF. No real wait or clock adjustment.
+    ns = 1_000_000_000
+    boot, mono = 800 * ns, 100 * ns
+    line = b"READY offline\n"
+    r, w = os.pipe()
+    with os.fdopen(w, "wb") as writer:
+        writer.write(line)
+    remaining = len(line)
+
+    def readable(readers, *args):
+        nonlocal boot, mono, remaining
+        if remaining == len(line):
+            boot += first * ns
+            mono += awake * ns
+        elif remaining == 1:
+            boot += tail * ns
+        remaining -= 1
+        return readers, [], []
+
+    with os.fdopen(r, "rb", buffering=0) as reader, \
+            patch.object(launch.select, "select", readable), \
+            patch.object(launch.time, "monotonic_ns", lambda: mono), \
+            patch.object(launch, "boot_ns", lambda: boot):
+        try:
+            stamp = launch.wait_ready(reader, "--offline")
+        except launch.LaunchError:
+            assert expected is None
+        else:
+            assert expected is not None and stamp == (800 + expected) * ns
+
+
+startup(75, 75, 0, 75)     # ordinary awake review
+startup(75, 70, 2, 70)     # 5 s hidden suspend + 2 s delayed LF count
+startup(31, 0, 0, None)    # buffered before resume
+startup(1, 1, 31, None)    # delayed LF
+startup(31, 1, 0, None)    # exact idle boundary
+startup(90, 90, 0, None)   # launch cap
+startup(2, -1, 0, None)
+startup(1, 2, 0, None)
+startup(-1, 1, 0, None)
+with patch.object(launch.time, "clock_gettime_ns", side_effect=OSError):
+    try:
+        launch.boot_ns()
+    except launch.LaunchError:
+        pass
+    else:
+        raise AssertionError("clock failure accepted")
+print("PASS: awake review, buffered READY, delayed LF, suspend, bad clocks and launch cap")
 env = dict(PATH=os.environ["PATH"], LANG="C.UTF-8", HOME="/tmp/home",
            TMPDIR="/tmp/scratch", XDG_RUNTIME_DIR="/tmp/runtime")
 assert not Path("build").is_symlink()
@@ -72,16 +127,27 @@ case "$1" in
             [[ $(<progress) == '1/2 Checking Vox'* && $(<progress) != *'2/2'* ]]
             sleep 0.1
         fi
-        echo 'vox-talk conversation 1' ;;
+        echo 'vox-talk conversation 2 boot1' ;;
     --check-conversation)
         touch checked
         if [[ $(<case) == check ]]; then [[ $(<progress) != *'2/2'* ]]; fi
         if [[ $(<case) == speech ]]; then echo fixture-detail >&2; exit 13; fi ;;
-    --conversation-offline) touch window ;;
+    --conversation-offline) [[ $4 =~ ^boot1:[1-9][0-9]*$ ]]; touch window ;;
     *) exit 2 ;;
 esac
 """)
     ui.chmod(0o700)
+    # A previous desktop response is insufficient even for narrow modes.
+    with patch.dict(os.environ, env), patch.object(launch, "__file__", str(root / "sim/talk_launch.py")), \
+            patch.object(launch.sp, "run", return_value=sp.CompletedProcess([], 0, b"vox-talk conversation 1\n")), \
+            patch.object(launch.sp, "Popen", side_effect=AssertionError("unexpected child")):
+        for mode in ("--offline", "--chatgpt", "--conversation-offline", "--conversation-chatgpt",
+                     "--check-conversation"):
+            try:
+                with launch.pair(mode):
+                    raise AssertionError("old desktop accepted")
+            except launch.LaunchError as error:
+                assert "clock support" in str(error)
     (root / "speech/session.sh").write_text(r"""set -eu
 [[ $# == 1 && $1 == --conversation-offline ]]
 exec python3 -IB peer.py

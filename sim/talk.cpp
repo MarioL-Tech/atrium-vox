@@ -249,11 +249,14 @@ int run(const char* model,const char* font,bool live,bool conversation,Time read
     Time shown{};
     Action pressed=None;
     Reading reading;
-    auto fresh=[&] { return front() && Clock::now()-shown<120ms; };
+    auto fresh=[&] {
+        return front() && freshFrame(shown,Clock::now());
+    };
     auto dispatch=[&](Action action) {
         if(action==Exit) { running=false; return; }
         if(action==Mute || action==Stop) { s.stopLocal(); return; }
         if(!fresh() || s.stage!=Stage::Setup) return;
+        const auto presented=shown;
         shown={};
         if(action==(conversation ? Conversation : Consent)) s.consent=!s.consent;
         if(action==Language) {
@@ -266,7 +269,7 @@ int run(const char* model,const char* font,bool live,bool conversation,Time read
             reading.output.startAtEnd=true;
         }
         if(action==Public && !s.output().empty()) s.publicOutput=!s.publicOutput;
-        if(action==Start) s.begin(Clock::now());
+        if(action==Start) s.begin(presented);
     };
     while(running) {
         if(s.running() && !fresh())
@@ -334,18 +337,25 @@ int run(const char* model,const char* font,bool live,bool conversation,Time read
 #endif
         if(title!=SDL_GetWindowTitle(win.get())) SDL_SetWindowTitle(win.get(),title.c_str());
         auto paint=Clock::now();
+        if(paint==Time::max()) s.stopSafety(s.de ? "Zeit nicht verfügbar. Mikrofon aus." :
+                                                   "Clock unavailable. Mic off.");
         ui.paint(s,live,conversation,paint,reading);
         SDL_RenderPresent(renderer.get());
         SDL_PumpEvents();
+        const bool foreground=front();
         auto now=Clock::now();
-        if(s.running() && (!front() || now-paint>=120ms || (shown!=Time{} && now-shown>=120ms)))
+        if(now==Time::max()) s.stopSafety(s.de ? "Zeit nicht verfügbar. Mikrofon aus." :
+                                                 "Clock unavailable. Mic off.");
+        else if(s.running() && (!foreground || !freshFrame(paint,now) ||
+                                (shown!=Time{} && !freshFrame(shown,now))))
             s.stopSafety(s.de ? "Anzeige nicht aktuell. Mikrofon aus." : "Display not current. Mic off.");
-        shown=front() ? now : Time{};
+        shown=foreground && now!=Time::max() ? now : Time{};
         // A focus or Stop event queued during rendering wins over the
         // next microphone open, transcript submission or output write.
-        if(now>=s.limit() || !(SDL_HasEvent(SDL_QUIT) || SDL_HasEvent(SDL_WINDOWEVENT) ||
+        const bool pending=SDL_HasEvent(SDL_QUIT) || SDL_HasEvent(SDL_WINDOWEVENT) ||
            SDL_HasEvent(SDL_AUDIODEVICEREMOVED) || SDL_HasEvent(SDL_KEYDOWN) ||
-           SDL_HasEvent(SDL_MOUSEBUTTONDOWN) || SDL_HasEvent(SDL_MOUSEBUTTONUP))) s.advance(now,stage);
+           SDL_HasEvent(SDL_MOUSEBUTTONDOWN) || SDL_HasEvent(SDL_MOUSEBUTTONUP);
+        s.advance(now,stage,pending);
         // A successful submission replaces both cards, even for repeated text.
         if(stage==Stage::Decoding && s.stage==Stage::Waiting) reading={};
         SDL_WaitEventTimeout(nullptr,s.running() ? 12 : 32);
@@ -356,13 +366,18 @@ int run(const char* model,const char* font,bool live,bool conversation,Time read
 }
 
 int main(int argc,char** argv) try {
-#ifndef VOX_TALK_CHECK
     // Version check before any session authorization. Neither path starts
     // SDL video/audio, runs a decode or opens a conversation channel.
     if(argc==2 && std::string_view(argv[1])=="--supports-conversation") {
-        std::puts("vox-talk conversation 1");
+        if(Clock::now()==Time::max()) return 14;
+#ifdef VOX_TALK_CHECK
+        std::puts("vox-talk-check conversation 2 boot1");
+#else
+        std::puts("vox-talk conversation 2 boot1");
+#endif
         return 0;
     }
+#ifndef VOX_TALK_CHECK
     if(argc==4 && std::string_view(argv[1])=="--check-conversation") {
         if(TTF_Init()) return 11;
         auto font=TTF_OpenFont(argv[3],18);
@@ -379,6 +394,8 @@ int main(int argc,char** argv) try {
     bool conversation=mode=="--conversation-offline" || mode=="--conversation-chatgpt";
     bool live=mode=="--chatgpt" || mode=="--conversation-chatgpt";
     if(!live && !conversation && mode!="--offline") return 2;
+    Time ready;
+    if(!readiness(argv[4],ready)) return 14;
 #ifdef VOX_TALK_CHECK
     if(live || conversation) return 2;
     SDL_setenv("SDL_AUDIODRIVER","dummy",1);
@@ -387,7 +404,6 @@ int main(int argc,char** argv) try {
     SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION,"0");
     if(SDL_Init(SDL_INIT_VIDEO)) return 10;
     if(TTF_Init()) return 11;
-    auto ready=Time(std::chrono::nanoseconds(std::stoll(argv[4])));
     int code=run(argv[2],argv[3],live,conversation,ready);
     TTF_Quit();
     SDL_Quit();

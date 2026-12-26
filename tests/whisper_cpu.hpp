@@ -64,8 +64,9 @@ public:
                 germanTopics.push_back(id);
         }
     }
+    template<class Window=DecodeWindow>
     std::string decode(const std::vector<float>& audio,const char* lang,bool baseline=false,
-                       DecodeWindow* window=nullptr) {
+                       Window* window=nullptr) {
         if(window && window->expired()) return {};
         if(audio.empty() || audio.size()>30*16000) return {};
         auto p=whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
@@ -86,7 +87,7 @@ public:
             p.logits_filter_callback_user_data=this;
         }
         if(window) {
-            p.abort_callback=DecodeWindow::abort;
+            p.abort_callback=Window::abort;
             p.abort_callback_user_data=window;
         }
         int status=whisper_full(ctx.get(),p,audio.data(),int(audio.size()));

@@ -1,0 +1,348 @@
+// Headless Linux regression. Link-time fake clocks, devices and speech;
+// actual SessionCore, callback, endpoint and two anonymous Channel pipes.
+#include "../sim/talk_session.hpp"
+#include <cassert>
+#include <cstdio>
+#ifdef NDEBUG
+#error Run the clock regression with assertions enabled
+#endif
+
+using namespace vox::talk;
+static Time boot,awake;
+static bool failed=false;
+enum class Wait { None, Init, Open, Bind, Status, Receive, CloseMic, Pickup, Prepare,
+                  QueueStatus, Enqueue, Unpause };
+static Wait stall=Wait::None;
+static void waitAt(Wait where) {
+    if(where==stall) {
+        stall=Wait::None;
+        boot+=31s;
+    }
+}
+extern "C" int __wrap_clock_gettime(clockid_t id,timespec* t) {
+    assert(id==CLOCK_BOOTTIME);
+    if(failed) return -1;
+    t->tv_sec=boot.time_since_epoch().count()/1000000000;
+    t->tv_nsec=boot.time_since_epoch().count()%1000000000;
+    return 0;
+}
+extern "C" ssize_t __wrap_getrandom(void* out,size_t len,unsigned) {
+    waitAt(Wait::Prepare);
+    std::memset(out,9,len);
+    return len;
+}
+static unsigned polls=0;
+extern "C" ssize_t __real_read(int,void*,size_t);
+extern "C" ssize_t __wrap_read(int fd,void* data,size_t n) {
+    auto result=__real_read(fd,data,n);
+    if(fd==0) { ++polls; waitAt(Wait::Receive); }
+    return result;
+}
+
+static SDL_AudioSpec mic;
+static int inputs,unmuted,outs,queued,requests,started,decodes,cleared;
+int SDL_InitSubSystem(Uint32 f) { assert(f==SDL_INIT_AUDIO); waitAt(Wait::Init); return 0; }
+int SDL_GetNumAudioDevices(int c) { assert(!c); waitAt(Wait::Bind); return 1; }
+const char* SDL_GetAudioDeviceName(int i,int c) { assert(i==0 && !c); return "Fixture"; }
+SDL_AudioDeviceID SDL_OpenAudioDevice(const char* name,int c,const SDL_AudioSpec* spec,
+                                      SDL_AudioSpec*,int) {
+    waitAt(Wait::Open);
+    if(c) {
+        assert(spec->callback==MicBuffer::collect);
+        mic=*spec;
+        ++inputs;
+        return 1;
+    }
+    assert(name && std::string_view(name)=="Fixture");
+    ++outs;
+    return 2;
+}
+void SDL_CloseAudioDevice(SDL_AudioDeviceID id) {
+    if(id==1) { mic={}; waitAt(Wait::CloseMic); }
+}
+SDL_AudioStatus SDL_GetAudioDeviceStatus(SDL_AudioDeviceID id) {
+    waitAt(Wait::Status);
+    if(queued==2) waitAt(Wait::Unpause);
+    return id==1 ? SDL_AUDIO_PLAYING : SDL_AUDIO_PAUSED;
+}
+void SDL_LockAudioDevice(SDL_AudioDeviceID) {}
+void SDL_UnlockAudioDevice(SDL_AudioDeviceID) {}
+void SDL_PauseAudioDevice(SDL_AudioDeviceID id,int pause) {
+    if(id==1 && !pause) ++unmuted;
+    if(id==2 && !pause) ++started;
+}
+Uint32 SDL_GetQueuedAudioSize(SDL_AudioDeviceID) {
+    waitAt(Wait::QueueStatus);
+    return queued*sizeof(vox::Block);
+}
+int SDL_QueueAudio(SDL_AudioDeviceID id,const void*,Uint32 n) {
+    assert(id==2 && n==sizeof(vox::Block));
+    ++queued;
+    waitAt(Wait::Enqueue);
+    return 0;
+}
+void SDL_ClearQueuedAudio(SDL_AudioDeviceID) { ++cleared; }
+
+struct Voice:VoiceWork {
+    using VoiceWork::DecodeBudget;
+    using VoiceWork::decodeDeadline;
+    using VoiceWork::permitted;
+    Time decode(std::vector<float> samples,bool) {
+        ++decodes;
+        assert(samples.size()==320*44);
+        return decodeDeadline();
+    }
+    bool decoded(std::string& value) {
+        waitAt(Wait::Pickup);
+        value="Synthetic question?";
+        return true;
+    }
+    void say(std::string value,bool) {
+        assert(value=="Synthetic response." && permitted());
+        ++requests;
+    }
+    bool spoken(Speech& b) { b.resize(2); return true; }
+};
+
+struct Trial {
+    Voice voice;
+    Channel channel;
+    SessionCore<Voice,Channel,Independent> session;
+    int writer,reader;
+
+    explicit Trial(bool loud=false):session(voice,channel,Time(100s)) {
+        awake=boot=Time(100s);
+        inputs=unmuted=outs=queued=requests=started=decodes=cleared=0;
+        int a[2],b[2];
+        assert(!pipe(a) && !pipe(b));
+        assert(dup2(a[0],0)==0 && dup2(b[1],1)==1);
+        close(a[0]); close(b[1]);
+        writer=a[1]; reader=b[0];
+        assert(channel.connect() && Clock::now()==boot);
+        if(loud) { session.choose(); session.publicOutput=true; }
+        session.consent=true;
+    }
+    ~Trial() {
+        session.stopLocal();
+        assert(stall==Wait::None && !session.begin(Clock::now()));
+        char extra;
+        assert(read(reader,&extra,1)==0); // no extra submissions
+        close(reader);
+        eof();
+        assert(open("/dev/null",O_RDONLY)==0 && open("/dev/null",O_WRONLY)==1);
+    }
+    void eof() { if(writer>=0) close(writer); writer=-1; }
+    void begin() { assert(session.begin(Clock::now()) && session.stage==Stage::Listening); }
+    void frame(std::chrono::milliseconds elapsed=0ms) {
+        awake+=elapsed;
+        boot+=elapsed;
+        session.advance(Clock::now(),session.stage);
+    }
+    void utter() {
+        frame();
+        for(int i=0;i<44;++i) {
+            vox::CaptureBlock block{};
+            if(i<4) for(int j=0;j<320;++j) {
+                int sample=std::lround(8000*std::sin(6.283185307179586*j/16));
+                block[2*j]=uint8_t(sample);
+                block[2*j+1]=uint8_t(uint16_t(sample)>>8);
+            }
+            mic.callback(mic.userdata,block.data(),int(block.size()));
+            frame(20ms);
+        }
+    }
+    void bufferReply() {
+        assert(session.stage==Stage::Decoding);
+        frame();
+        assert(session.stage==Stage::Waiting);
+        char bytes[4096];
+        int n=read(reader,bytes,sizeof bytes);
+        assert(n>0);
+        auto obj=Json::parse(bytes,bytes+n);
+        assert(obj.at("type")=="turn.submit");
+        auto reply=Json{{"v","atrium.draft1"},{"type","turn.snapshot"},{"request_id",obj.at("request_id")},
+                        {"state","succeeded"},{"reply","Synthetic response."}}.dump()+'\n';
+        assert(write(writer,reply.data(),reply.size())==ssize_t(reply.size()));
+    }
+};
+
+enum class Path { BeforeOpen, Callback, Rearm, Buffered, Speaking };
+enum class Gap { Awake, Suspended, Both };
+static void run(Path path,Gap gap,bool eof) {
+    const bool loud=path==Path::Buffered || path==Path::Speaking;
+    Trial t(loud);
+    auto& s=t.session;
+    t.begin();
+    if(path==Path::Callback) t.frame();
+    if(path==Path::Rearm || loud) {
+        t.utter();
+        t.bufferReply();
+        if(path==Path::Speaking) {
+            t.frame(); t.frame();
+            assert(s.stage==Stage::Speaking && requests==1 && !queued);
+        } else if(path==Path::Rearm) {
+            t.frame();
+            for(int i=0;i<24;++i) t.frame(20ms);
+            assert(s.stage==Stage::Quiet && inputs==1);
+        }
+    }
+    const int oldInputs=inputs,oldRequests=requests;
+    const auto oldPolls=polls;
+    const bool current=gap==Gap::Awake;
+    if(!current) boot+=31s;
+    if(gap==Gap::Both) awake+=31s;
+    assert((boot<s.limit())==current && (awake<s.limit())==(gap!=Gap::Both));
+    if(eof) t.eof();
+    if(path==Path::Callback) {
+        vox::CaptureBlock block{},read{};
+        block.fill(0x5a);
+        // Inspect the inert buffer before take(): its own deadline veto
+        // must not mask a stale callback copying the marker into staging.
+        auto* buffer=static_cast<MicBuffer*>(mic.userdata);
+        auto staged=[&] {
+            std::array<unsigned char,sizeof(MicBuffer)> bytes;
+            std::memcpy(bytes.data(),buffer,bytes.size());
+            return std::search(bytes.begin(),bytes.end(),block.begin(),block.end())!=bytes.end();
+        };
+        assert(!staged());
+        mic.callback(mic.userdata,block.data(),int(block.size()));
+        assert(staged()==current);
+        int accepted=buffer->take(read);
+        assert(accepted==(current ? 1 : -1) && (!current || read==block));
+    }
+    t.frame(20ms);
+    const bool rearmed=s.stage==Stage::Listening && path==Path::Rearm;
+    if(path==Path::Rearm) t.frame(20ms);
+    if(path==Path::Buffered) { t.frame(20ms); t.frame(20ms); }
+    const bool admitted=current && !eof;
+    assert(inputs-oldInputs==int(admitted && (path==Path::BeforeOpen || path==Path::Rearm)));
+    assert(rearmed==(admitted && path==Path::Rearm));
+    assert(requests-oldRequests==int(current && path==Path::Buffered));
+    assert(queued==2*int(admitted && loud) && started==int(admitted && loud));
+    if(path==Path::Buffered) assert(s.reply.empty()!=current);
+    if(!current) assert(polls==oldPolls);
+    assert((s.stage==Stage::Closed)==!admitted);
+    t.eof();
+    t.frame(20ms);
+    assert(s.stage==Stage::Closed);
+}
+
+static void midCall() {
+    for(auto at:{Wait::Init,Wait::Open,Wait::CloseMic,Wait::Pickup,Wait::Prepare}) {
+        Trial t;
+        t.begin();
+        stall=at;
+        if(at==Wait::Init || at==Wait::Open) {
+            t.frame();
+            assert(inputs==int(at==Wait::Open) && !unmuted);
+        } else {
+            t.utter();
+            t.frame();
+            assert(decodes==int(at!=Wait::CloseMic));
+        }
+        assert(t.session.stage==Stage::Closed);
+    }
+    for(auto at:{Wait::Bind,Wait::Open}) {
+        Trial t(true);
+        stall=at;
+        assert(!t.session.begin(boot) && t.session.stage==Stage::Closed);
+        assert(outs==int(at==Wait::Open) && !inputs && !started);
+    }
+    for(auto at:{Wait::Status,Wait::Receive,Wait::QueueStatus,Wait::Enqueue,Wait::Unpause}) {
+        Trial t(true);
+        t.begin();
+        t.utter();
+        t.bufferReply();
+        const auto before=polls;
+        if(at==Wait::Status || at==Wait::Receive) {
+            stall=at;
+            t.frame();
+            assert(!requests && polls-before==unsigned(at==Wait::Receive));
+            assert(t.session.reply.empty()==(at==Wait::Status));
+        } else {
+            t.frame(); t.frame();
+            assert(t.session.stage==Stage::Speaking);
+            stall=at;
+            t.frame();
+        }
+        assert(t.session.stage==Stage::Closed && !started && cleared==1);
+        assert(queued==(at==Wait::Unpause ? 2 : int(at==Wait::Enqueue)));
+    }
+}
+
+static void bounds() {
+    boot=Time(100s);
+    Time ready;
+    for(auto bad:{"100000000000","100000000000:boot1","boot1:1x","boot1:+1","boot1:01",
+                  "boot1:100000000001","boot1:70000000000","boot1:9223372036854775808"})
+        assert(!readiness(bad,ready));
+    assert(readiness("boot1:70000000001",ready) && ready+30s==boot+1ns);
+    for(auto elapsed:{119ms,120ms}) {
+        Trial t;
+        t.begin();
+        boot+=elapsed;
+        t.frame();
+        assert(inputs==int(elapsed==119ms));
+    }
+    {
+        Trial t;
+        t.begin();
+        t.utter();
+        t.bufferReply();
+        t.frame();
+        for(int i=0;i<25;++i) t.frame(20ms);
+        // Keep renewing from actual submits, not just fresh UI frames.
+        while(boot<Time(380s)) {
+            for(int i=0;i<250;++i) t.frame(100ms);
+            t.utter();
+            t.bufferReply();
+            t.frame();
+            for(int i=0;i<25;++i) t.frame(20ms);
+        }
+        assert(t.session.limit()==Time(400s));
+        while(boot+100ms<Time(400s)) t.frame(100ms);
+        boot=Time(400s);
+        const auto before=polls;
+        t.frame();
+        assert(t.session.stage==Stage::Closed && polls==before);
+    }
+    Voice voice;
+    voice.present(boot+20s);
+    auto by=voice.decodeDeadline();
+    Voice::DecodeBudget window{voice,by};
+    boot+=12s-1ns;
+    assert(!window.expired());
+    boot+=1ns;
+    assert(window.expired());
+    boot+=8s;
+    assert(!voice.permitted());
+}
+
+static void clockFailure() {
+    Trial t;
+    t.begin();
+    t.frame();
+    failed=true;
+    assert(t.voice.decodeDeadline()==Time{});
+    failed=false; // no revival, including repeated failed paint stamps
+    const auto invalid=Clock::now();
+    assert(invalid==Time::max() && !freshFrame(invalid,Clock::now()));
+    assert(!t.voice.permitted());
+    vox::CaptureBlock block{};
+    mic.callback(mic.userdata,block.data(),int(block.size()));
+    assert(static_cast<MicBuffer*>(mic.userdata)->take(block)<0);
+    const auto before=polls;
+    t.frame(); t.frame();
+    assert(polls==before && t.session.stage==Stage::Closed);
+}
+
+int main() {
+    for(auto gap:{Gap::Awake,Gap::Suspended,Gap::Both})
+        for(bool eof:{false,true})
+            for(Path p:{Path::BeforeOpen,Path::Callback,Path::Rearm,Path::Buffered,Path::Speaking})
+                run(p,gap,eof);
+    midCall();
+    bounds();
+    clockFailure();
+    std::fprintf(stderr,"PASS: 30 suspend/awake cases, mid-call cutoffs, launch, deadlines and clock failure\n");
+}

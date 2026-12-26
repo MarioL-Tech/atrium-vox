@@ -4,7 +4,6 @@
 #include <cctype>
 
 namespace vox::talk {
-using Time=Clock::time_point;
 enum class Stage { Setup, Listening, Decoding, Waiting, Synthesis, Speaking, Quiet, Closed };
 
 // Explicitly public sessions only. Conservative local vetoes are not a
@@ -35,7 +34,7 @@ class SessionCore {
     Endpoint endpoint;
     Speech blocks;
     size_t pos=0;
-    Time cap,idle,sent{},quiet{},decodeBy{};
+    Time cap,idle,sent{},quiet{},decodeBy{},displayBy{};
     unsigned attempts=0;
     bool loud=false,closing=false;
     void finishStop(bool wait) {
@@ -55,9 +54,34 @@ class SessionCore {
                   "Recognition timed out. Nothing sent this time. Relaunch for a new session.");
         return false;
     }
+    // Recheck after calls that can wait, not just at the top of a frame.
+    // Never refresh a lapsed presentation or do arithmetic on a failure.
+    bool valid(Time now) {
+        if(now==Time::max())
+            stopSafety(de ? "Zeit nicht verfügbar. Mikrofon aus." : "Clock unavailable. Mic off.");
+        else if(now>=limit())
+            stopSafety(de ? "Sitzung abgelaufen. Mikrofon aus. Für eine neue Sitzung neu starten." :
+                            "Session expired. Mic off. Relaunch for a new session.");
+        else if(displayBy!=Time{} && now>=displayBy)
+            stopSafety(de ? "Anzeige nicht aktuell. Mikrofon aus." : "Display not current. Mic off.");
+        else return stage!=Stage::Decoding || timely(now);
+        return false;
+    }
+    bool present(Time presented) {
+        const auto now=Timer::now();
+        if(!valid(now)) return false;
+        if(!freshFrame(presented,now)) {
+            stopSafety(de ? "Anzeige nicht aktuell. Mikrofon aus." : "Display not current. Mic off.");
+            return false;
+        }
+        displayBy=presented+120ms;
+        voice.present(std::min(displayBy,limit()));
+        return true;
+    }
     void listen() {
-        if(!current()) return;
+        if(!current() || !valid(Timer::now())) return;
         if(!endpoint.arm()) { stop("Capture gate unavailable."); return; }
+        if(!valid(Timer::now())) return;
         if(!withheld) notice="Speak now. Pause to send. Stop ends the session.";
         stage=Stage::Listening;
     }
@@ -75,7 +99,12 @@ public:
     const char* notice="Mic off. Review the session before you start.";
     const char* safetyDetail=nullptr;
     SessionCore(Voice& v,Link& c,Time ready)
-        :voice(v),relay(c),cap(ready+300s),idle(ready+30s) {}
+        :voice(v),relay(c),cap{},idle{} {
+        if(ready>Time{} && ready<Time::max()-300s) {
+            cap=ready+300s;
+            idle=ready+30s;
+        }
+    }
     ~SessionCore() { stop("Closed"); finishStop(true); }
     bool running() const { return stage!=Stage::Setup && stage!=Stage::Closed; }
     const std::string& output() const { return sound.output(); }
@@ -142,30 +171,36 @@ public:
         return std::min(cap,stage==Stage::Waiting ? sent+30s : idle);
     }
     int seconds(Time now) const {
+        if(now>=limit()) return 0;
         return std::max<int>(0,std::chrono::ceil<std::chrono::seconds>(limit()-now).count());
     }
-    bool begin(Time now) {
-        if(!consent || stage!=Stage::Setup || now>=limit()) return false;
+    bool begin(Time presented) {
+        if(!consent || stage!=Stage::Setup || !present(presented)) return false;
         if(!handler.acquire()) {
             stop("Voice busy or unavailable. Mic off. Relaunch for a new session.");
             return false;
         }
+        if(!valid(Timer::now())) return false;
         loud=publicOutput && !output().empty();
-        if(loud && !sound.bindOutput()) { stop("Output unavailable. Check system sound or relaunch in text mode."); return false; }
+        if(loud && !sound.bindOutput(std::min(displayBy,limit()))) {
+            if(valid(Timer::now())) stop("Output unavailable. Check system sound or relaunch in text mode.");
+            return false;
+        }
         listen();
         return stage==Stage::Listening;
     }
     // Called after rendering, never in the same frame that arms a follow-up.
-    void advance(Time presented,Stage shown) {
+    void advance(Time presented,Stage shown,bool pendingEvent=false) {
         if(stage==Stage::Closed) { finishStop(false); return; }
+        if(running()) {
+            if(!present(presented)) return;
+        } else if(!valid(Timer::now())) return;
+        if(pendingEvent) return;
         if(running() && !current()) return;
-        auto now=Timer::now();
-        if(now>=limit()) {
-            stopSafety(de ? "Sitzung abgelaufen. Mikrofon aus. Für eine neue Sitzung neu starten." :
-                            "Session expired. Mic off. Relaunch for a new session.");
-            return;
-        }
+        if(!valid(Timer::now())) return;
         if(loud && !sound.bound()) { stop("Output unavailable. Mic off."); return; }
+        auto now=Timer::now();
+        if(!valid(now)) return;
         auto result=relay.receive(reply);
         if(result==Channel::Lost) {
             if(stage==Stage::Waiting)
@@ -182,19 +217,17 @@ public:
                 ignored=true;
                 notice="No reply. Listening resumes within the original time limit.";
                 pause(now);
+                valid(Timer::now());
                 return;
             }
             idle=sent+30s;
-            if(now>=limit()) {
-                stopSafety(de ? "Sitzung abgelaufen. Mikrofon aus. Antwort nur als Text." :
-                                "Session expired. Mic off. Text reply only.");
-                return;
-            }
+            if(!valid(Timer::now())) return;
             if(loud && publicPhrase(heard) && publicPhrase(reply)) {
                 std::string line=reply;
                 for(auto& c:line) if(c=='\n' || c=='\r' || c=='\t') c=' ';
-                if(!current()) return;
+                if(!current() || !valid(Timer::now())) return;
                 voice.say(std::move(line),de);
+                if(!valid(Timer::now())) return;
                 stage=Stage::Synthesis;
                 notice="Preparing local speech. Mic off.";
             } else {
@@ -204,12 +237,13 @@ public:
             }
             return;
         }
-        if(shown!=stage) return;
+        if(!valid(Timer::now()) || shown!=stage) return;
+        const auto until=std::min(limit(),displayBy);
         switch(stage) {
         case Stage::Listening: {
-            auto until=std::min(limit(),presented+120ms);
-            if(!current()) return;
-            if(now>=until || !sound.listen(de,until)) {
+            if(!current() || !valid(Timer::now())) return;
+            if(!sound.listen(de,until)) {
+                if(!valid(Timer::now())) return;
                 stop(sound.openedMic() ? "Mic start stalled. Check system audio and display load." :
                      "Cannot open mic. Check default input and microphone permission.");
                 return;
@@ -217,33 +251,34 @@ public:
             for(int i=0;i<6;++i) {
                 CaptureBlock frame{};
                 int status=sound.read(frame);
+                if(!valid(Timer::now())) return;
                 if(status<0) { stop("Mic overrun. Nothing retried."); return; }
                 if(!status) break;
                 auto state=endpoint.push(frame);
                 if(state==Endpoint::Reject) { stop("Input interrupted or too long."); return; }
                 if(state==Endpoint::Ready) {
                     sound.closeMic();
-                    if(!current()) return;
+                    if(!current() || !valid(Timer::now())) return;
                     ignored=withheld=false; // Retire the last hint at the next decode.
                     stage=Stage::Decoding;
                     notice="Recognizing locally. Mic off.";
                     decodeBy=voice.decode(endpoint.take(),de);
+                    valid(Timer::now());
                     break;
                 }
             }
             break;
         }
         case Stage::Decoding: {
-            if(!timely(now)) return;
             std::string final;
             try {
-                if(!voice.decoded(final)) break;
+                const bool ready=voice.decoded(final);
+                if(!valid(Timer::now()) || !ready) break;
             } catch(const std::runtime_error&) {
                 // A worker can expire between the clock check and get().
-                if(!timely(Timer::now())) return;
+                if(!valid(Timer::now())) return;
                 throw;
             }
-            if(!timely(Timer::now())) return;
             if(!plain(final,2048) || final.find_first_of("[]<>")!=final.npos) {
                 withheld=true;
                 if(final.empty())
@@ -256,8 +291,9 @@ public:
                 break;
             }
             if(!current()) return;
-            const auto writeBy=std::min({decodeBy,limit(),presented+120ms});
+            const auto writeBy=std::min(decodeBy,until);
             sent=Timer::now();
+            if(!valid(sent)) return;
             if(sent>=writeBy || ++attempts>30) {
                 stop(de ? "Limit erreicht. Diesmal nichts gesendet. Kein neuer Versuch." :
                           "Limit reached. Nothing sent this time. No retry.");
@@ -273,19 +309,26 @@ public:
             stage=Stage::Waiting;
             notice=de ? "Text an Relay abgeschickt. Stopp holt ihn nicht zurück. Mikrofon aus." :
                         "Text sent to Relay. Stop cannot recall it. Mic off.";
+            const auto after=Timer::now();
+            if(valid(after) && after>=writeBy)
+                stopSafety(de ? "Sendefrist abgelaufen. Mikrofon aus." : "Send deadline expired. Mic off.");
             break;
         }
-        case Stage::Synthesis:
-            if(voice.spoken(blocks)) {
+        case Stage::Synthesis: {
+            const bool ready=voice.spoken(blocks);
+            if(!valid(Timer::now())) return;
+            if(ready) {
                 if(blocks.empty()) { stop("Local voice unavailable. Text only."); break; }
                 pos=0;
                 stage=Stage::Speaking;
                 notice="Mic off. Stop interrupts playback and ends the session.";
             }
             break;
+        }
         case Stage::Speaking: {
-            if(!current()) return;
-            int state=sound.play(blocks,pos);
+            if(!current() || !valid(Timer::now())) return;
+            int state=sound.play(blocks,pos,until);
+            if(!valid(Timer::now())) return;
             if(state<0) { stop("Output interrupted. No fallback."); break; }
             if(state>0) { notice="Waiting for quiet before listening."; pause(now); }
             break;

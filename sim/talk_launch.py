@@ -11,13 +11,49 @@ class LaunchError(Exception):
     """Only fixed local guidance. Never echo a child error or argument."""
 
 
-def wait_ready(stream, mode):
-    deadline = time.monotonic() + 90
+def boot_ns():
+    try:
+        value = time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+    except (AttributeError, OSError, ValueError, OverflowError):
+        raise LaunchError("Suspend-aware clock unavailable. Session refused.") from None
+    if value <= 0:
+        raise LaunchError("Suspend-aware clock unavailable. Session refused.")
+    return value
+
+
+def wait_ready(stream, mode, launch=None):
+    boot_start, awake_start = launch or (boot_ns(), time.monotonic_ns())
+    deadline = boot_start + 90_000_000_000
+    ready = None
+    last = boot_start
     for byte in ("READY " + mode[2:] + "\n").encode():
-        left = deadline - time.monotonic()
+        before = boot_ns()
+        if before < last:
+            raise LaunchError("Startup clock unavailable. Session refused.")
+        left = (deadline - before) / 1_000_000_000
+        if ready is not None:
+            left = min(left, (ready + 30_000_000_000 - before) / 1_000_000_000)
         if left <= 0 or not select.select([stream], [], [], left)[0]:
             raise LaunchError("Relay timed out before startup (90 s). Check the scoped runner.")
+        if ready is None:
+            # Charge suspend hidden inside launch/select even when READY
+            # was already buffered. Compare elapsed durations, never epochs.
+            # Awake review before the first byte is not session time.
+            awake = time.monotonic_ns() - awake_start
+            before_first = boot_ns()
+            if awake < 0 or before_first < before or awake > before_first - boot_start:
+                raise LaunchError("Startup clock unavailable. Session refused.")
+            ready = boot_start + awake
+            before = before_first
         actual = stream.read(1)
+        now = boot_ns()
+        if now < before:
+            raise LaunchError("Startup clock unavailable. Session refused.")
+        last = now
+        if now >= deadline:
+            raise LaunchError("Relay timed out before startup (90 s). Check the scoped runner.")
+        if now - ready >= 30_000_000_000:
+            raise LaunchError(explain(14))
         if actual != bytes([byte]):
             if not actual and mode.endswith("chatgpt"):
                 raise LaunchError("Live session not authorized or Relay unavailable. "
@@ -27,6 +63,7 @@ def wait_ready(stream, mode):
                                   "Check VOX_RELAY_ROOT, update speech/session.sh and rebuild "
                                   "the matching Relay with cargo build --locked. No fallback.")
             raise LaunchError("Relay did not confirm the requested mode. Check the matching Relay build.")
+    return ready
 
 
 def explain(status):
@@ -58,8 +95,10 @@ def desktop_check(program, base, *args):
         raise LaunchError("Cannot check Vox. Rebuild with bash build.sh talk in the same shell.") from None
     if result.returncode:
         raise LaunchError(explain(result.returncode))
-    if args[0] == "--supports-conversation" and result.stdout != b"vox-talk conversation 1\n":
-        raise LaunchError("Vox conversation support missing. Rebuild with bash build.sh talk.")
+    if args[0] == "--supports-conversation":
+        expected = program.name.encode() + b" conversation 2 boot1\n"
+        if result.stdout != expected:
+            raise LaunchError("Vox clock support missing. Rebuild the matching desktop and launcher.")
 
 
 def retire(child):
@@ -109,8 +148,8 @@ def pair(mode, *, check=False, progress=None):
                                       "FONTCONFIG_FILE FONTCONFIG_PATH"))
     if check:
         desktop.update(SDL_AUDIODRIVER="dummy", SDL_VIDEODRIVER="x11")
-    if mode.startswith("--conversation-"):
-        desktop_check(program, base, "--supports-conversation")
+    boot_ns()
+    desktop_check(program, base, "--supports-conversation")
     try:
         font = sp.check_output(["fc-match", "-f", "%{file}", "sans"], env=desktop,
                                timeout=5, stderr=sp.DEVNULL).decode()
@@ -129,10 +168,11 @@ def pair(mode, *, check=False, progress=None):
         raise LaunchError("Check VOX_RELAY_ROOT and speech/session.sh.")
     # Foreground process group is preserved for Relay's owner-only /dev/tty.
     # No account commands or provider credentials are passed to the window.
+    launch = boot_ns(), time.monotonic_ns()
     with sp.Popen(["bash", relay, mode], env=scope, stdin=sp.PIPE, stdout=sp.PIPE,
                   stderr=sp.PIPE, bufsize=0) as peer:
         try:
-            wait_ready(peer.stderr, mode)
+            ready = wait_ready(peer.stderr, mode, launch)
             if preflight:
                 # READY followed by immediate exit or unsolicited output
                 # is not a usable session. Do not consume any child text.
@@ -142,10 +182,11 @@ def pair(mode, *, check=False, progress=None):
                 # even a synthetic turn. Never carry it over to a launch.
                 yield None
                 return
-            ready = time.monotonic_ns()
             if not check:
                 print("Relay ready. Loading local speech; microphone off.", flush=True)
-            with sp.Popen([program, mode, model, font, str(ready)], env=desktop,
+            if not 0 <= boot_ns() - ready < 30_000_000_000:
+                raise LaunchError(explain(14))
+            with sp.Popen([program, mode, model, font, f"boot1:{ready}"], env=desktop,
                           stdin=peer.stdout, stdout=peer.stdin, stderr=sp.DEVNULL) as ui:
                 peer.stdout.close()
                 peer.stdin.close()

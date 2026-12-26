@@ -55,6 +55,11 @@ conversation and optional dual-input experiments do not run in that application.
   keep the original 12 s deadline through pickup and check the earliest
   decode, session or display cutoff just before writing. Synthetic peer
   and separate local pipe checks only; no change to HF1 or admission.
+- [x] [Sleep and session expiry](talk.md#sleep-and-session-expiry):
+  Linux suspend time counts against the existing desktop bounds. Checked
+  delayed and buffered readiness, crossed launch versions, 30 fake-clock
+  cases plus mid-call cutoffs and unknown time. No real suspend or device
+  test; stopping cannot recall audio already given to the driver.
 - [x] [Mid-question cutoff](talk.md#mid-question-cutoff): after 39 quiet
   blocks the first DE/EN clip includes the final word; after 40 it
   does not. Later recovery was not measured.

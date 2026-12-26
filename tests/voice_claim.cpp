@@ -280,7 +280,11 @@ static void withheld(bool de) {
         present();
     };
     auto rearm=[&] {
-        Ticks::time+=499ms;
+        for(int i=0;i<4;++i) {
+            Ticks::time+=100ms;
+            present();
+        }
+        Ticks::time+=99ms;
         present();
         assert(s.stage==Stage::Quiet);
         Ticks::time+=1ms;
@@ -340,6 +344,7 @@ static void timing(int readyMs,int pickupMs,int expectedRemainingMs,bool stop=fa
     if(stop) s.stop("Stop");
     Ticks::time=start+std::chrono::milliseconds(pickupMs);
     assert(Ticks::now()<s.limit());
+    const auto polls=peer.polls;
     present();
     present(); // no retry
     if(expectedRemainingMs) {
@@ -347,6 +352,7 @@ static void timing(int readyMs,int pickupMs,int expectedRemainingMs,bool stop=fa
         assert(peer.bound==Ticks::now()+std::chrono::milliseconds(expectedRemainingMs));
     } else {
         assert(s.stage==Stage::Closed && !peer.calls && s.heard.empty() && stopped && retired);
+        assert(peer.polls==polls);
     }
 }
 
