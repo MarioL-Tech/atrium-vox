@@ -100,7 +100,7 @@ class SessionCore {
         if(conversation && !remainingInputs())
             notice=de ? "Eingabelimit erreicht. Das Gespräch endet. Mikrofon aus." :
                         "Input limit reached. Session ending. Mic off.";
-        quiet=now+500ms; // no capture while the output driver settles
+        quiet=now+500ms;
         blocks.clear();
     }
 public:
@@ -378,7 +378,8 @@ public:
         case Stage::Speaking: {
             if(!current() || !valid(Timer::now())) return;
             int state=sound.play(blocks,pos,until);
-            if(!valid(Timer::now())) return;
+            const auto afterPlay=Timer::now();
+            if(!valid(afterPlay)) return;
             if(state<0) {
                 stopSafety(de ? "Wiedergabe unterbrochen. Mikrofon aus. Kein Wechsel und keine Wiederholung." :
                                 "Output interrupted. Mic off. No fallback or replay.");
@@ -386,7 +387,8 @@ public:
             }
             if(state>0) {
                 notice=message("Waiting for quiet before listening.","Kurze Pause. Bitte auf „Vox hört zu“ warten.");
-                pause(now);
+                // Count from observing an empty SDL queue, not frame entry.
+                pause(afterPlay);
             }
             break;
         }

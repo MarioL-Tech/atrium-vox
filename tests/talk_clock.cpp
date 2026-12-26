@@ -3,6 +3,7 @@
 #include "../sim/talk_session.hpp"
 #include <cassert>
 #include <cstdio>
+#include <optional>
 #ifdef NDEBUG
 #error Run the clock regression with assertions enabled
 #endif
@@ -43,6 +44,8 @@ enum class OutputFault { None, Removal, Bind, Status, EmptyVoice, Queue };
 static OutputFault fault=OutputFault::None;
 static SDL_AudioSpec mic;
 static int inputs,unmuted,outs,queued,requests,started,decodes,cleared;
+static std::optional<std::chrono::milliseconds> emptyDelay;
+static Time emptyAt;
 int SDL_InitSubSystem(Uint32 f) { assert(f==SDL_INIT_AUDIO); waitAt(Wait::Init); return 0; }
 int SDL_GetNumAudioDevices(int c) { assert(!c); waitAt(Wait::Bind); return 1; }
 const char* SDL_GetAudioDeviceName(int i,int c) { assert(i==0 && !c); return "Fixture"; }
@@ -67,7 +70,7 @@ SDL_AudioStatus SDL_GetAudioDeviceStatus(SDL_AudioDeviceID id) {
     waitAt(Wait::Status);
     if(id==2 && fault==OutputFault::Status) return SDL_AUDIO_STOPPED;
     if(queued==2) waitAt(Wait::Unpause);
-    return id==1 ? SDL_AUDIO_PLAYING : SDL_AUDIO_PAUSED;
+    return id==1 || started ? SDL_AUDIO_PLAYING : SDL_AUDIO_PAUSED;
 }
 void SDL_LockAudioDevice(SDL_AudioDeviceID) {}
 void SDL_UnlockAudioDevice(SDL_AudioDeviceID) {}
@@ -77,6 +80,14 @@ void SDL_PauseAudioDevice(SDL_AudioDeviceID id,int pause) {
 }
 Uint32 SDL_GetQueuedAudioSize(SDL_AudioDeviceID) {
     waitAt(Wait::QueueStatus);
+    if(emptyDelay) {
+        assert(started==1 && queued==2 && !mic.callback);
+        boot+=*emptyDelay;
+        awake+=*emptyDelay;
+        emptyDelay.reset();
+        emptyAt=boot;
+        return 0; // software queue observation only
+    }
     return queued*sizeof(vox::Block);
 }
 int SDL_QueueAudio(SDL_AudioDeviceID id,const void*,Uint32 n) {
@@ -300,6 +311,46 @@ static void run(Path path,Gap gap,bool eof) {
     assert(s.stage==Stage::Closed);
 }
 
+enum class Cutoff { None, Stop, Idle };
+static void spokenRearm(std::chrono::milliseconds delay,Cutoff cut=Cutoff::None) {
+    Trial t(true,true);
+    auto& s=t.session;
+    t.begin();
+    t.utter();
+    t.bufferReply();
+    t.frame(); t.frame(); t.frame();
+    assert(s.stage==Stage::Speaking && queued==2 && started==1 && inputs==1);
+    const auto deadline=s.limit();
+    if(cut==Cutoff::Idle)
+        while(deadline-boot>500ms) t.frame(100ms);
+
+    const auto shown=boot+40ms;
+    emptyDelay=delay;
+    t.frame(40ms);
+    assert(!emptyDelay && emptyAt==shown+delay && s.limit()==deadline);
+    if(delay==120ms) {
+        assert(s.stage==Stage::Closed && inputs==1);
+        return;
+    }
+    assert(s.stage==Stage::Quiet);
+    if(cut==Cutoff::Idle) {
+        assert(deadline==emptyAt+400ms);
+        for(int i=0;i<4;++i) t.frame(100ms);
+        assert(boot==deadline && s.stage==Stage::Closed && inputs==1);
+        return;
+    }
+    for(int i=0;i<24;++i) t.frame(20ms);
+    t.frame(19ms);
+    assert(boot==emptyAt+499ms && s.stage==Stage::Quiet && inputs==1);
+    if(cut==Cutoff::Stop) s.stopLocal();
+    t.frame(1ms);
+    const bool stopped=cut==Cutoff::Stop;
+    assert(boot==emptyAt+500ms && s.stage==(stopped ? Stage::Closed : Stage::Listening));
+    assert(inputs==1 && unmuted==1); // only Quiet was presented
+    t.frame(1ms); // first subsequent frame presenting the new state
+    assert(inputs==(stopped ? 1 : 2) && unmuted==inputs);
+}
+
 static void midCall() {
     for(auto at:{Wait::Init,Wait::Open,Wait::CloseMic,Wait::Pickup,Wait::Prepare}) {
         Trial t;
@@ -416,6 +467,12 @@ int main() {
                 run(p,gap,eof);
     outputLoss();
     std::fprintf(stderr,"PASS: DE/EN output loss before submission, unread and consumed replies, no extra poll\n");
+    spokenRearm(0ms);
+    spokenRearm(60ms);
+    spokenRearm(60ms,Cutoff::Stop);
+    spokenRearm(60ms,Cutoff::Idle);
+    spokenRearm(120ms);
+    std::fprintf(stderr,"PASS: spoken rearm after observed empty, fresh indication, Stop and earlier bounds\n");
     midCall();
     bounds();
     clockFailure();

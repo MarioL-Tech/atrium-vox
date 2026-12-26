@@ -159,6 +159,11 @@ does not pause listening, extend the session or send anything.
 
 The local mic closes during recognition, the reply and playback. It
 reopens only after the settling guard and a fresh listening indication.
+After a spoken reply, the 500 ms pause starts when Vox has observed
+that SDL's playback queue is empty. This does not confirm that the
+driver or speaker has finished playing. The pause does not extend
+the session.
+
 The 30-second budget starts at Relay readiness and renews from an
 admitted turn, not from answer completion or ignored speech. Processing
 and playback count. Hard limits: five minutes and 30 local submissions.
@@ -365,6 +370,14 @@ block, no receive on expiry, and waits inside operations. Expiry during
 the first enqueue permits no second enqueue or unpause; the first
 handoff already happened. Checks around calls cannot make them atomic.
 No actual suspend, device, model, provider or driver drain is tested.
+
+The spoken follow-up check delays the final empty-queue observation
+by 0 or 60 ms on the fake clock. Previously the 60 ms wait counted
+toward the pause, allowing Listening just 440 ms after the observation.
+Both cases now stay in Quiet at +499 ms and enter Listening at +500 ms
+with the mic still closed. The next simulated frame shows Listening
+and opens the fake input. Stop, idle expiry and a stale frame still
+prevent reopening.
 
 With the same dependencies, a built offline Relay and the variables
 above, use Xvfb, xdotool, ImageMagick 7 and the mandatory

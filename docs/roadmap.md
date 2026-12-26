@@ -89,6 +89,11 @@ conversation and optional dual-input experiments do not run in that application.
   unread. Also checked failed output binding, empty synthesis and an
   interrupted queue with anonymous pipes. No extra receive, replay or
   change to device selection.
+- [x] [Spoken follow-up](talk.md#synthetic-checks-only): count the full
+  500 ms from the observed empty SDL queue, not the earlier frame time.
+  Headless clock and device doubles verified a delayed observation, a
+  fresh Listening indication, Stop and earlier deadlines. This is not
+  evidence of physical playback completion.
 - [x] [Speaker review](talk.md#check-the-speaker-before-enabling-speech):
   DE/EN setup shows the suffix first and scrolls the full output name.
   Verified shared prefixes, duplicates, failed cycles, recovery and
