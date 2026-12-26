@@ -261,6 +261,10 @@ conversation and optional dual-input experiments do not run in that application.
   escalation and reap the child even if it ignores termination.
   Synthetic pending renewal completed before launcher return without
   a model call. No live credentials or provider validation.
+- [x] First-run launcher: list missing setup items together before any
+  child starts. Distinguish an offline handshake from audio readiness
+  and show the separate manual open-conversation command. Checked
+  redaction, refusal and successful cleanup with isolated stand-ins.
 - [ ] Physical routing, audibility, live account confirmation, latency
   and real-room recognition remain unverified, owner-only boundaries.
 - [x] On 560×364 the old launch margins left only 517×329. Prefer a

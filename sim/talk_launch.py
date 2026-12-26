@@ -35,7 +35,8 @@ def explain(status):
         10: "No video display. Start Vox from your graphical session.",
         11: "No usable font. Check SDL2_ttf and the system sans font.",
         12: "Window unavailable. Check the desktop and SDL software renderer.",
-        13: "Speech startup failed. Check the multilingual Whisper model and eSpeak DE/EN data.",
+        13: "Speech startup failed. Check VOX_WHISPER_MODEL (multilingual, not .en), "
+            "the whisper.cpp CPU backend and eSpeak DE/EN data in the talk shell.",
         14: "Relay expired while loading. Check model load time and launch again.",
         127: "Vox runtime missing. Build and launch in the same development shell.",
     }.get(status, "Vox stopped unexpectedly. Check the desktop and local speech dependencies.")
@@ -161,11 +162,19 @@ if __name__ == "__main__":
                 if status:
                     sys.exit(explain(status))
         if app is None:
-            print("Offline conversation ready: Vox, font, local speech and Relay handshake. "
-                  "No window, audio or message. Live access not checked.")
+            print("Offline preflight passed: Vox, font, local speech assets and Relay handshake.\n"
+                  "No window or message. Microphone, speakers and live access were not tested.\n"
+                  "Next, choose one in a private graphical terminal:\n"
+                  "  bash talk.sh --conversation-offline   Test replies only\n"
+                  "  bash talk.sh --conversation-chatgpt   Live OpenAI replies, separate authorization\n"
+                  "Real microphone after N (consent) and Enter (Begin). X stops.")
     except LaunchError as error:
+        if sys.argv[1:] == ["--check-conversation"]:
+            sys.exit(f"Offline preflight failed. {error}\n"
+                     "After fixing setup, rerun bash talk.sh --check-conversation")
         sys.exit(str(error))
     except (OSError, KeyError, ValueError, TimeoutError, sp.SubprocessError):
-        sys.exit("No session opened. Check the local model, Relay build, font and owner confirmation.")
+        sys.exit("No session opened. Check the local model, Relay build and font. "
+                 "Run bash talk.sh --check-conversation in the talk shell.")
     except KeyboardInterrupt:
         sys.exit(130)

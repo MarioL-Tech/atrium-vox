@@ -19,7 +19,7 @@ if [[ ${1:-all} == talk || ${1:-all} == talk-check ]]; then
     echo 'Synthetic only: bash tests/talk.sh'
   else
     "${compile[@]}" sim/talk.cpp $flags -o build/vox-talk
-    echo 'Owner only: see docs/talk.md before running bash talk.sh --offline'
+    echo 'Desktop built. Check setup without audio: bash talk.sh --check-conversation (docs/talk.md)'
   fi
   exit
 fi

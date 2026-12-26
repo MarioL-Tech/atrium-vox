@@ -8,6 +8,12 @@ it for secrets. It does not listen on startup.
 
 ## First run
 
+From the Vox checkout, run **`bash talk.sh --check-conversation`**.
+No display is needed. If setup is incomplete, it lists the missing
+prerequisites together without starting the desktop, Relay or speech
+engine. It prints example paths, not your settings. Run `bash talk.sh`
+without arguments to see the modes without starting anything.
+
 Use an existing, trusted Relay checkout with its scoped
 `speech/session.sh` and a matching debug binary, and a local
 **multilingual** whisper.cpp model. The checked example uses Small,
@@ -32,15 +38,20 @@ export VOX_RELAY_ROOT=/absolute/path/to/atrium-relay
 export VOX_WHISPER_MODEL=/absolute/path/to/ggml-small.bin
 bash build.sh talk
 bash talk.sh --check-conversation
-bash talk.sh --conversation-offline
 ```
 
-**Check before launch.** `--check-conversation` loads the font, local
-multilingual model and voice data, verifies the desktop executable and
-checks the exact open-topic **offline** Relay handshake. It closes the
+**Offline preflight passed** means the check loaded the font, local
+multilingual model and voice data, verified the desktop executable and
+received the exact open-topic **offline** Relay handshake. It closes the
 disposable pipes without sending a turn. No window, microphone, playback,
 inference or account access. This does not verify physical devices,
 live authorization or answer quality. It is not consent for a later run.
+
+**To start a separate conversation**, use a private graphical terminal
+with the same settings. Run `bash talk.sh --conversation-offline` for
+test replies with the **real microphone** after consent. For live answers
+see [Optional ChatGPT](#optional-chatgpt). The shorter `--offline` and
+`--chatgpt` flags select the earlier narrow modes, not open conversation.
 
 If Vox is out of date, rebuild with `bash build.sh talk`. If Relay
 doesn't confirm the requested mode, check that `VOX_RELAY_ROOT` selects
