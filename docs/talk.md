@@ -200,6 +200,13 @@ window does not restart the session.
 
 ### Check the speaker before enabling speech
 
+**P lets Vox read replies aloud. Others may hear private details.**
+The local filter can miss sensitive information in a question or reply.
+If you need privacy, keep the default **text only**.
+
+**P erlaubt das Vorlesen. Andere können trotz Filter Privates hören.**
+Wenn die Antwort vertraulich bleiben soll, bleib bei **Nur Text**.
+
 In setup, press **O** to cycle through named outputs and text only.
 Check the full-width name above the bottom buttons. For a long name,
 Vox shows the **end** first so you can see which room or port it names.
@@ -318,8 +325,10 @@ In-memory buffers are not a secure-erasure guarantee.
 Speech is local eSpeak NG, not a cloud voice. Very long, sensitive-looking
 or unsupported answers stay text only and end speech permission. Local
 filters do not guarantee privacy. OS audio routing can change outside
-Vox; check the actual output before enabling public speech. A lost
-device ends the session rather than switching devices.
+Vox; check the actual output before enabling public speech. If Vox
+detects loss of the selected output, it ends the session instead of
+choosing another speaker. This does not pin the input: Vox requests
+the system default again when listening resumes.
 
 ## Synthetic checks only
 

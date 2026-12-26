@@ -187,9 +187,10 @@ struct Canvas {
                 if(reading.output.limit) label+=de ? "   /   ↑ ↓ mehr" : "   /   ↑ ↓ more";
                 button(Destination,label);
             }
-            button(Public,s.publicOutput ? (de ? "✓  Öffentliche Sprachausgabe erlaubt" :
-                   "✓  Public conversation · speech enabled") :
-                   (de ? "P   Nicht private Antworten öffentlich vorlesen" : "P   Allow public speech for non-private answers"),
+            button(Public,s.publicOutput ? (de ? "✓  P   Vorlesen an · Andere können Privates hören" :
+                   "✓  P   Speech on · Others may hear private details") :
+                   (de ? "P   Vorlesen · Andere können trotz Filter Privates hören" :
+                         "P   Read aloud · Others may hear secrets despite filters"),
                    s.publicOutput,!s.output().empty());
         } else {
             box(transcriptCard,card);
