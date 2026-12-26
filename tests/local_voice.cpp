@@ -59,6 +59,12 @@ int main(int argc,char** argv) try {
                 {"--more-en","en","Explain that more simply."},
                 {"--topic-de","de","Wie entsteht ein Polarlicht?"},
                 {"--more-de","de","Und wie ist das auf anderen Planeten?"},
+                {"--long-de","de","Warum sieht der Himmel am Abend manchmal orange oder rot aus, "
+                    "obwohl das Licht der Sonne den ganzen Tag über die gleiche Farbe hat und "
+                    "wir am Morgen immer einen schönen blauen Himmel sehen?"},
+                {"--long-en","en","Why does the sky sometimes turn orange or red at sunset, "
+                    "even though the sunlight stays the same color all day long and we usually "
+                    "see a beautiful blue sky in the morning?"},
                 {"--ack-de","de","Danke."},
                 {"--ack-en","en","Thank you."}}) if(std::string_view(argv[1])==p.flag) {
         struct stat info{};

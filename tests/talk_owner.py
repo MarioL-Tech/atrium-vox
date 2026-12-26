@@ -23,6 +23,9 @@ def run(mode="--owner"):
     verify(connected=True)
     if mode == "--conversation-idle":
         trial("idle")
+    elif mode == "--conversation-scroll":
+        for language in ("de", "en"):
+            trial(language, scroll=True)
     elif mode == "--conversation":
         # A narrow runner may never be mistaken for an open conversation,
         # nor vice versa. No actual provider process for these byte checks.
@@ -43,7 +46,7 @@ def run(mode="--owner"):
         trial(None)
 
 
-def trial(language):
+def trial(language, *, scroll=False):
     # Private /tmp is intentionally noexec. Keep the executable shim in
     # a fresh private directory beside the already built test binaries.
     with tempfile.TemporaryDirectory(dir=Path("build").resolve()) as d:
@@ -67,7 +70,11 @@ def trial(language):
                 os.fdopen(os.memfd_create("follow"), "wb") as second, \
                 os.fdopen(os.memfd_create("pause"), "wb") as pause:
             inputs = [("question", "--feed", first), ("next", "--follow", second)]
-            if language == "idle":
+            if scroll:
+                # The disk input opens afresh on each turn. Repeat the same
+                # clip so a text comparison cannot substitute for a reset.
+                inputs = [("question", "--long-"+language, first)]
+            elif language == "idle":
                 inputs = [("question", "--ack-en", first)]
                 second.truncate(35*44100*2)  # sparse generated silence
                 (root / "silence").symlink_to(f"/proc/{os.getpid()}/fd/{second.fileno()}")
@@ -93,11 +100,61 @@ def trial(language):
                 thread = threading.Thread(target=drain)
                 thread.start()
                 try:
-                    for case in (("conversation",) if language else ("unavailable", "output", "conversation")):
+                    cases = ("scroll",) if scroll else ("conversation",)
+                    for case in (cases if language else ("unavailable", "output", "conversation")):
                         launch(root, heard, case, language)
                 finally:
                     done.set()
                     thread.join(2)
+
+
+def cards(window, tool):
+    # Both viewports and their position markers, not the changing clock or face.
+    pixels = tool("magick", "import", "-window", window, "-crop", "529x307+398+131",
+                  "-depth", "8", "gray:-")
+    require(len(pixels) == 529*307)
+    return pixels[:529*58], pixels[-529*183:]
+
+
+def check_scroll(window, tool, preview, language):
+    def key(name):
+        tool("xdotool", "key", name)
+        time.sleep(.08)
+        return cards(window, tool)
+
+    def wheel(y, button):
+        tool("xdotool", "mousemove", "--window", window, "500", str(y), "click", str(button))
+        return cards(window, tool)
+
+    first, answer = cards(window, tool)
+    require(first[525] > 150 and answer[525] > 150)
+    preview("scroll-"+language+"-first")
+    same, moved = key("Down")
+    require(same == first and moved != answer)
+    next_page, same = key("shift+Down")
+    require(next_page != first and same == moved)
+    require(wheel(150, 4) == (first, moved))
+    require(wheel(150, 5) == (next_page, moved))
+    require(wheel(300, 4) == (next_page, answer))
+    require(wheel(300, 5) == (next_page, moved))
+
+    # Every step overlaps the previous view. Ignore the moving thumb.
+    def rows(page):
+        return [page[i:i+520] for i in range(0, len(page), 529)]
+
+    previous, current = first, next_page
+    for _ in range(32):
+        require(any(rows(previous)[step:] == rows(current)[:-step] for step in range(1, 30)))
+        if current[-4] > 150:
+            break
+        previous = current
+        current, same = key("shift+Down")
+        require(same == moved and current != previous)
+    require(current[-4] > 150 and key("shift+Down") == (current, moved))
+    preview("scroll-"+language+"-last")
+    require(key("shift+Up")[0] != current)
+    require(key("shift+Down") == (current, moved))
+    return first, answer
 
 
 def launch(root, heard, case, language):
@@ -122,6 +179,27 @@ exec ./app "$@"
     env = dict(os.environ)
     env["VOX_RELAY_ROOT"] = str(Path(env["VOX_RELAY_ROOT"]).resolve())
     env["VOX_WHISPER_MODEL"] = str(Path(env["VOX_WHISPER_MODEL"]).resolve())
+    if case == "scroll":
+        # Real offline Relay deliberately returns short excerpts. Use a
+        # disposable text-only peer with a fixed tall answer for this check.
+        (root / "speech").mkdir()
+        (root / "speech/session.sh").write_text("""set -eu
+[[ $1 == --conversation-offline ]] || exit 1
+exec target/debug/atrium-relay
+""")
+        (root / "target/debug").mkdir(parents=True)
+        peer = root / "target/debug/atrium-relay"
+        peer.write_text("""#!/usr/bin/env -S python3 -IB
+import json, sys
+print("READY conversation-offline", file=sys.stderr, flush=True)
+for i, line in enumerate(sys.stdin):
+    q = json.loads(line)
+    assert i < 2 and q["type"] == "turn.submit"
+    print(json.dumps(dict(v="atrium.draft1", type="turn.snapshot", request_id=q["request_id"],
+                          state="succeeded", reply="\\n".join(f"Line {j}" for j in range(20)))), flush=True)
+""")
+        peer.chmod(0o700)
+        env["VOX_RELAY_ROOT"] = str(root)
     cmd = ["bash", "talk.sh", "--conversation-offline" if language else "--offline"]
     if case == "unavailable":
         def refusal(changes, expected):
@@ -183,6 +261,29 @@ exec ./app "$@"
 
         try:
             expect("Setup")
+            if case == "scroll":
+                if language == "en":
+                    tool("xdotool", "key", "Tab")
+                    time.sleep(.12)
+                tool("xdotool", "key", "n")
+                time.sleep(.12)
+                tool("xdotool", "key", "Return")
+                expect("Listening")
+                expect("Decoding", 23)
+                expect("Quiet")
+                expect("Listening")
+                initial_cards = check_scroll(window, tool, preview, language)
+                expect("Decoding", 23)
+                expect("Quiet")
+                expect("Listening")
+                require(cards(window, tool) == initial_cards)
+                tool("xdotool", "key", "x")
+                expect("Closed")
+                require(not heard.is_set() and not {"Synthesis", "Speaking"} & set(seen))
+                tool("xdotool", "key", "Escape")
+                require(app.wait(5)==0)
+                print("PASS:", language, "independent transcript and reply, new turn reset, text only, Stop")
+                return
             if language=="idle":
                 start=time.monotonic()
                 for key in ("Tab", "n", "Return"):
@@ -194,6 +295,7 @@ exec ./app "$@"
                 expect("Quiet")
                 expect("Listening")
                 require(max(guidance()) > 180)
+                tool("xdotool", "key", "shift+Down", "Down")
                 expect("Closed", 32)
                 require(max(guidance()) < 80)
                 elapsed=time.monotonic()-start
@@ -240,6 +342,8 @@ exec ./app "$@"
                 expect("Listening")
                 tool("xdotool", "key", "Down")
                 require(guidance() == hint)
+                transcript, _ = cards(window, tool)
+                require(max(transcript[525::529]) < 80)  # short acknowledgement, no thumb
                 preview("conversation-"+language+"-ignored")
                 expect("Decoding")
                 require(max(guidance()) < 80)
@@ -250,6 +354,11 @@ exec ./app "$@"
             expect("Speaking")
             require(heard.wait(3))
             if language:
+                short = cards(window, tool)
+                require(all(max(card[525::529]) < 80 for card in short))
+                tool("xdotool", "key", "shift+Down", "Down")
+                time.sleep(.08)
+                require(cards(window, tool) == short)
                 preview("conversation-"+language+"-first")
             expect("Listening")
             heard.clear()

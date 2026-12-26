@@ -10,6 +10,33 @@ namespace {
 constexpr SDL_Color ink{10,14,31,255},paper{233,241,252,255},sub{170,190,218,255},
                     mint{93,228,209,255},pink{255,135,162,255},card{23,34,58,255};
 constexpr int width=960,height=640;
+constexpr SDL_Rect transcriptCard{381,90,553,105};
+constexpr SDL_Rect transcriptText{398,131,520,58},replyText{398,255,520,183};
+
+struct Scroll {
+    int offset=0,limit=0;
+    void move(int pixels) { offset=std::clamp(offset+pixels,0,limit); }
+};
+struct Reading {
+    Scroll transcript,reply;
+    void step(bool question,bool down) {
+        // Overlap consecutive views, even in the short transcript card.
+        int pixels=question ? transcriptText.h/2 : 60;
+        (question ? transcript : reply).move(down ? pixels : -pixels);
+    }
+    void wheel(const SDL_MouseWheelEvent& event) {
+        if(!event.y) return;
+#if SDL_VERSION_ATLEAST(2,26,0)
+        SDL_Point cursor{event.mouseX,event.mouseY};
+#else
+        SDL_Point cursor{};
+        SDL_GetMouseState(&cursor.x,&cursor.y);
+#endif
+        step(SDL_PointInRect(&cursor,&transcriptCard),
+             (event.y<0)!=(event.direction==SDL_MOUSEWHEEL_FLIPPED));
+    }
+};
+
 enum Action { None, Language, Consent, Conversation, Destination, Public, Start, Stop, Mute, Exit };
 struct Button { Action action; SDL_Rect box; };
 constexpr Button buttons[]={
@@ -34,9 +61,9 @@ struct Canvas {
         if(SDL_SetRenderDrawColor(r,c.r,c.g,c.b,255) || SDL_RenderFillRect(r,&b))
             throw std::runtime_error("paint");
     }
-    void text(SDL_Rect b,const std::string& line,SDL_Color c=paper,bool large=false,int scroll=0,
+    void text(SDL_Rect b,const std::string& line,SDL_Color c=paper,bool large=false,Scroll* scroll=nullptr,
               bool mustFit=false) {
-        if(line.empty()) return;
+        if(line.empty()) { if(scroll) *scroll={}; return; }
         auto font=large ? heading : body;
         std::unique_ptr<SDL_Surface,decltype(&SDL_FreeSurface)> s(
             TTF_RenderUTF8_Blended_Wrapped(font,line.c_str(),c,b.w),SDL_FreeSurface);
@@ -44,7 +71,16 @@ struct Canvas {
         if(mustFit && (s->h>b.h || s->w>b.w)) throw std::runtime_error("disclosure");
         std::unique_ptr<SDL_Texture,decltype(&SDL_DestroyTexture)> t(
             SDL_CreateTextureFromSurface(r,s.get()),SDL_DestroyTexture);
-        SDL_Rect src{0,std::clamp(scroll,0,std::max(0,s->h-b.h)),std::min(b.w,s->w),std::min(b.h,s->h)};
+        if(scroll) {
+            scroll->limit=std::max(0,s->h-b.h);
+            scroll->offset=std::min(scroll->offset,scroll->limit);
+            if(scroll->limit) {
+                int thumb=std::max(8,b.h*b.h/s->h);
+                int top=scroll->offset*(b.h-thumb)/scroll->limit;
+                box({b.x+b.w+5,b.y+top,4,thumb},mint);
+            }
+        }
+        SDL_Rect src{0,scroll ? scroll->offset : 0,std::min(b.w,s->w),std::min(b.h,s->h)};
         b.w=src.w; b.h=src.h;
         if(!t || SDL_RenderCopy(r,t.get(),&src,&b)) throw std::runtime_error("label");
     }
@@ -54,7 +90,7 @@ struct Canvas {
             text({b.box.x+12,b.box.y+11,b.box.w-22,b.box.h-12},title,!enabled ? sub : on ? ink : paper);
         }
     }
-    void paint(Session& s,bool live,bool conversation,Time now,int scroll) {
+    void paint(Session& s,bool live,bool conversation,Time now,Reading& reading) {
         const bool setup=s.stage==Stage::Setup,closed=s.stage==Stage::Closed;
         const bool de=conversation && s.de;
         auto state=closed ? vox::State::Muted : setup ? vox::State::Idle :
@@ -96,7 +132,7 @@ struct Canvas {
                 disclosure+=de ?
                     "Keine Sprachfreigaben. Ende: 30 s inaktiv, 30 Beiträge, max. 5 min oder X." :
                     "No voice approvals. Ends at 30 s idle, 30 inputs or 5 min. X stops.";
-                text({386,165,543,215},disclosure,paper,false,0,true);
+                text({386,165,543,215},disclosure,paper,false,nullptr,true);
                 button(Conversation,s.consent ? (de ? "✓  Gespräch erlaubt" : "✓  Conversation allowed") :
                     (de ? "N   Zuhören + Text erlauben" : "N   Allow mic + text sharing"),s.consent);
             } else {
@@ -114,11 +150,14 @@ struct Canvas {
                    (de ? "P   Nicht private Antworten vorlesen" : "P   Allow speech for non-private answers"),
                    s.publicOutput,!s.output().empty());
         } else {
-            box({381,90,553,105},card);
-            text({398,101,520,26},"YOU   /   local transcript",mint);
-            text({398,131,520,58},s.heard.empty() ? "—" : s.heard);
+            box(transcriptCard,card);
+            text(transcriptText,s.heard.empty() ? "—" : s.heard,paper,false,&reading.transcript);
+            text({398,101,520,26},!reading.transcript.limit ? "YOU   /   local transcript" :
+                 de ? "DU   /   Umschalt + Pfeile · Mausrad hier" :
+                      "YOU   /   Shift + Up/Down · wheel here",mint);
             box({381,208,553,246},card);
             if(conversation && s.ignored && !closed) {
+                reading.reply={};
                 // Local guidance only. Never put this in the reply or speech queue.
                 text({398,220,520,27},de ? "VOX   /   Hinweis" : "VOX   /   Tip",mint);
                 text({398,255,520,183},de ?
@@ -126,11 +165,13 @@ struct Canvas {
                      "Falls du etwas fragen wolltest, nenne das Thema und stelle die ganze Frage noch einmal." :
                      "No reply · ignored by local Relay\n\n"
                      "If you meant to ask something, name the subject and repeat the full question.",
-                     paper,false,0,true);
+                     paper,false,nullptr,true);
             } else {
-                text({398,220,520,27},"ACTUARIUS   /   scroll with wheel or arrows",mint);
-                text({398,255,520,183},s.ignored ? "No reply · ignored by local Relay" :
-                     s.reply.empty() ? "—" : s.reply,paper,false,scroll);
+                text(replyText,s.ignored ? "No reply · ignored by local Relay" :
+                     s.reply.empty() ? "—" : s.reply,paper,false,&reading.reply);
+                text({398,220,520,27},!reading.reply.limit ? "ACTUARIUS" :
+                     de ? "ACTUARIUS   /   Pfeile · Mausrad hier" :
+                          "ACTUARIUS   /   Up/Down · wheel here",mint);
             }
             text({388,465,541,40},closed ? "Output off" : s.publicOutput ?
                  "Speech  /  "+s.output() : "Text only  /  no playback",sub);
@@ -174,7 +215,7 @@ int run(const char* model,const char* font,bool live,bool conversation,Time read
     bool running=true;
     Time shown{};
     Action pressed=None;
-    int scroll=0;
+    Reading reading;
     auto fresh=[&] { return front() && Clock::now()-shown<120ms; };
     auto dispatch=[&](Action action) {
         if(action==Exit) { running=false; return; }
@@ -204,7 +245,7 @@ int run(const char* model,const char* font,bool live,bool conversation,Time read
                 shown={}; pressed=None;
             }
             if(e.type==SDL_AUDIODEVICEREMOVED) s.deviceLost(e.adevice);
-            if(e.type==SDL_MOUSEWHEEL) scroll=std::clamp(scroll-e.wheel.y*60,0,200000);
+            if(e.type==SDL_MOUSEWHEEL) reading.wheel(e.wheel);
             if((e.type==SDL_MOUSEBUTTONDOWN || e.type==SDL_MOUSEBUTTONUP) && e.button.button==SDL_BUTTON_LEFT) {
                 auto a=hit(e.button.x,e.button.y);
                 bool quiet=a==Stop || a==Mute || a==Exit;
@@ -221,8 +262,7 @@ int run(const char* model,const char* font,bool live,bool conversation,Time read
             if(k==SDLK_ESCAPE) dispatch(Exit);
             if(k==SDLK_x || k==SDLK_m) dispatch(Stop);
             if(e.key.keysym.mod&(KMOD_CTRL|KMOD_GUI|KMOD_ALT|KMOD_MODE)) continue;
-            if(k==SDLK_UP) scroll=std::max(0,scroll-60);
-            if(k==SDLK_DOWN) scroll=std::min(200000,scroll+60);
+            if(k==SDLK_UP || k==SDLK_DOWN) reading.step(e.key.keysym.mod&KMOD_SHIFT,k==SDLK_DOWN);
             if(k==SDLK_c) dispatch(Consent);
             if(k==SDLK_n) dispatch(Conversation);
             if(k==SDLK_o) dispatch(Destination);
@@ -232,7 +272,6 @@ int run(const char* model,const char* font,bool live,bool conversation,Time read
         }
         if(!running) break;
         auto stage=s.stage;
-        if(stage==Stage::Decoding) scroll=0;
         // State only; never put the reply, transcript or device name into a title.
         static constexpr const char* names[]={"Setup","Listening","Decoding","Waiting",
             "Synthesis","Speaking","Quiet","Closed"};
@@ -248,7 +287,7 @@ int run(const char* model,const char* font,bool live,bool conversation,Time read
 #endif
         if(title!=SDL_GetWindowTitle(win.get())) SDL_SetWindowTitle(win.get(),title.c_str());
         auto paint=Clock::now();
-        ui.paint(s,live,conversation,paint,scroll);
+        ui.paint(s,live,conversation,paint,reading);
         SDL_RenderPresent(renderer.get());
         SDL_PumpEvents();
         auto now=Clock::now();
@@ -260,6 +299,8 @@ int run(const char* model,const char* font,bool live,bool conversation,Time read
         if(now>=s.limit() || !(SDL_HasEvent(SDL_QUIT) || SDL_HasEvent(SDL_WINDOWEVENT) ||
            SDL_HasEvent(SDL_AUDIODEVICEREMOVED) || SDL_HasEvent(SDL_KEYDOWN) ||
            SDL_HasEvent(SDL_MOUSEBUTTONDOWN) || SDL_HasEvent(SDL_MOUSEBUTTONUP))) s.advance(now,stage);
+        // A successful submission replaces both cards, even for repeated text.
+        if(stage==Stage::Decoding && s.stage==Stage::Waiting) reading={};
         SDL_WaitEventTimeout(nullptr,s.running() ? 12 : 32);
     }
     s.stop("Closed");

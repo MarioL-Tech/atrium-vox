@@ -120,7 +120,7 @@ from private_x import verify
 try:
     os.environ["DISPLAY"] = verify()
     os.environ["XAUTHORITY"] = str(Path.home() / "isolated")
-    if sys.argv[1:] in (["--owner"], ["--conversation"], ["--conversation-idle"]):
+    if sys.argv[1:] in (["--owner"], ["--conversation"], ["--conversation-idle"], ["--conversation-scroll"]):
         import talk_owner
         talk_owner.run(sys.argv[1])
     else:

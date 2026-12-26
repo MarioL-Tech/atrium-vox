@@ -82,7 +82,7 @@ Offline Relay uses a synthetic responder, not a live model.
    meant to ask something, name the subject and repeat the full question.
    The hint clears when the next utterance enters recognition or the
    session ends. It does not erase earlier turns or extend the session.
-   If **YOU / local transcript** shows a different question, the reply
+   If the **YOU** or **DU** transcript shows a different question, the reply
    may be about that question instead. Wait for **Listening**, then
    restate your whole question, including the subject. If you want
    to leave the previous conversation behind, stop and start a fresh
@@ -90,6 +90,13 @@ Offline Relay uses a synthetic responder, not a live model.
 4. **X** stops, **M** mutes and ends, **Esc** exits. No spoken approval,
    tools or voice barge-in. Stopping cannot recall already shared text.
    Only a new launch and fresh opt-in can start another conversation.
+
+**Reading long turns.** Use **Up/Down** for the reply and **Shift+Up/Down**
+for your transcript, or use the wheel over the card you want to read.
+Each card shows its controls and position marker only when the text
+overflows. The positions are independent. Both reset to the top when
+a new transcript is submitted, even if the words are identical. Scrolling
+does not pause listening, extend the session or send anything.
 
 The local mic closes during recognition, the reply and playback. It
 reopens only after the settling guard and a fresh listening indication.
@@ -126,7 +133,7 @@ retries with a broader or narrower session.
 5. **X** stops, **M** mutes and ends, **Esc** exits. Ending closes
    capture, playback and the chat scope. It cannot retract text already
    sent. No automatic replay, restart or reconnect. Relaunch for a new
-   conversation. The mouse wheel and arrow keys scroll the reply.
+   conversation. The same independent scrolling controls apply here.
 
 A session expires after 30 seconds from Relay readiness or the last
 admitted question, including processing and playback, and at most
@@ -221,6 +228,15 @@ do not establish conversational continuity. No live provider is used.
 The separate `bash tests/talk.sh --conversation-idle` check supplies
 an acknowledgement followed by generated silence, waits for the real
 idle deadline and verifies that the closed window cannot restart.
+
+`bash tests/talk.sh --conversation-scroll` repeats a long generated
+question in each language through the owner binary. It substitutes a
+disposable text-only peer with a fixed 20-line reply because offline
+Relay returns only short excerpts. The check compares overlapping
+transcript pixels, wheel and keyboard routing, independent reply position,
+the lower bound and both positions after a repeat. Inspect the synthetic
+`build/owner-scroll-*` previews for the first and last lines. This checks
+the UI, not transcription accuracy or Relay integration.
 
 ### Generated German recognition miss
 

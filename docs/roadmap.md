@@ -47,10 +47,11 @@ conversation and optional dual-input experiments do not run in that application.
   eligibility. The existing German prompt reduced word edits but did
   not recover either utterance. Comparison closed without changing
   the CPU decoder or admission rules.
-- [ ] Long local transcripts can be clipped. At 18 pt DejaVu Sans,
-  generated DE and EN examples needed 63 px in a 58 px field. Only
-  the reply scrolls. A local way to read the entire transcript would
-  help identify misheard words without resubmitting anything.
+- [x] [Independent transcript scrolling](talk.md#open-conversation--one-explicit-session):
+  Shift+Up/Down or wheel over the transcript. A 29 px step overlaps
+  the 58 px viewport. Generated DE and EN first and last lines, reply
+  position and repeat reset checked with a disposable long-answer peer.
+  Separate offline Relay checks cover short turns and playback.
 - [x] Open conversations: a local DE/EN hint stays visible after an
   ignored turn. Generated acknowledgements produced one cancelled
   submission each and no speech. Checked persistence through Listening,
