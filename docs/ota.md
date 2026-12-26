@@ -60,6 +60,16 @@ A reset after confirmation is not an automatic rollback.
 Keep the affected assembly off. Do not repeat that installation. See the
 [offline diagnostic](gc9a01.md); it is not selected by this build.
 
+**Neither signed OTA nor rollback isolates panel power.** The confirmed
+display build attempts panel initialization before Wi-Fi and the update
+service are available. Rejection during manifest or compatibility checks
+leaves the older non-display fallback intact. Staging targets that fallback
+slot: an interrupted transfer or failed image check can leave it erased
+or incomplete. Until boot selection changes, the display build remains
+selected. If a replacement boots but resets before confirmation, rollback
+is intended to return to the confirmed display build, not the older
+non-display build. This rollback path is unverified on hardware.
+
 Only after verifying [wiring, supply and load](wiring.md), use
 `bash build-c3.sh ota-display` **instead of** the `ota` build step below.
 Both use the same release directory, signer and partition layout. Never
