@@ -74,6 +74,9 @@ lock.unlink()
 alias.rename(lock)
 print("PASS: missing, malformed, unsafe, nonempty, linked and FIFO inputs denied")
 
+check(b"timing", env, "timing")
+print("PASS: timely and 7 s submissions, decode tie, delayed pickup, Stop and earlier bounds")
+
 with owner() as child:
     check()
     assert child.communicate(timeout=3) == (b"", b"") and child.returncode == 0

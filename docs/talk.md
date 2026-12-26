@@ -129,6 +129,12 @@ The 30-second budget starts at Relay readiness and renews from an
 admitted turn, not from answer completion or ignored speech. Processing
 and playback count. Hard limits: five minutes and 30 candidates.
 
+In all desktop voice modes the 12-second recognition deadline starts
+when Vox starts the decode, not when it reads the result. A late result
+ends the session without retry, even if the worker finished in time.
+Before writing to Relay, Vox checks the earliest of that same deadline,
+session expiry and the current frame's 120 ms freshness limit.
+
 ## Earlier narrow modes
 
 `bash talk.sh --offline` and `bash talk.sh --chatgpt` still use the
@@ -266,6 +272,21 @@ run. This tests cooperative exclusion on one trusted inode, not other
 users, independent filesystem views, uncooperative apps, physical
 devices or handoff. No trusted deployment mechanism for that identity
 has been selected. A lock is not consent or a choice of audio destination.
+
+### Recognition deadline checks
+
+The [headless supervisor above](#same-pc-handler-fixture) also exercises
+the session with a fake clock, worker and peer. A 7 s result can still
+pass. A result ready at 11,999 ms passes at that instant but not when
+collected at 12,000 or 12,001 ms. Stop wins. The peer checks the supplied
+deadline and call count, not the pipe write.
+
+A separate disposable check used the real async wrapper and
+`Channel::submit` with a fake recognizer, clock and anonymous pipes.
+When request preparation reached the decode, display or earlier idle
+deadline, the pipe received zero bytes; timely controls wrote one line.
+This is a last local check, not an atomic timing guarantee or evidence
+of Relay acceptance.
 
 ### Owner binary under isolation
 

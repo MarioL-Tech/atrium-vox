@@ -10,6 +10,8 @@ using namespace vox::talk;
 namespace {
 bool stopped=false,retired=false;
 unsigned opens=0,closes=0;
+SDL_AudioSpec mic{};
+bool feeding=false;
 struct Voice : VoiceWork {
     void cancel() { VoiceWork::cancel(); stopped=true; }
     // Deliberately keep a worker alive past Stop, without any real engine.
@@ -24,7 +26,7 @@ struct Voice : VoiceWork {
             decoding=std::async(std::launch::async,[f=std::move(late)] { f(); return std::string("late"); });
     }
     bool cleared() const { return !decoding.valid() && !speaking.valid(); }
-    void decode(std::vector<float>,bool) { std::abort(); }
+    Time decode(std::vector<float>,bool) { std::abort(); }
     bool decoded(std::string&) { std::abort(); }
     void say(std::string,bool) { std::abort(); }
     bool spoken(Speech&) { std::abort(); }
@@ -32,20 +34,21 @@ struct Voice : VoiceWork {
 struct Link {
     void retire() { retired=true; }
     Channel::Result receive(std::string&) { return Channel::Wait; }
-    bool submit(const std::string&) { std::abort(); }
+    bool submit(const std::string&,Time) { std::abort(); }
 };
 }
 
-// Link-time stand-ins only. No driver starts and no samples are supplied.
+// Link-time stand-ins only. No driver starts.
 int SDL_InitSubSystem(Uint32 flags) { assert(flags==SDL_INIT_AUDIO); return 0; }
 SDL_AudioDeviceID SDL_OpenAudioDevice(const char*,int capture,const SDL_AudioSpec* spec,
                                       SDL_AudioSpec*,int) {
     assert(capture && spec->callback==MicBuffer::collect && !stopped && !retired);
+    mic=*spec;
     ++opens;
     return 1;
 }
 void SDL_CloseAudioDevice(SDL_AudioDeviceID) {
-    assert(stopped && retired);
+    assert(feeding || (stopped && retired));
     ++closes;
 }
 SDL_AudioStatus SDL_GetAudioDeviceStatus(SDL_AudioDeviceID) { return SDL_AUDIO_PLAYING; }
@@ -58,8 +61,95 @@ Uint32 SDL_GetQueuedAudioSize(SDL_AudioDeviceID) { std::abort(); }
 int SDL_QueueAudio(SDL_AudioDeviceID,const void*,Uint32) { std::abort(); }
 void SDL_ClearQueuedAudio(SDL_AudioDeviceID) { std::abort(); }
 
+// Same fake device, with a known endpoint and a controlled result. Only
+// the session clock advances; no sleeps, real recognition or Relay.
+struct Ticks {
+    static inline Time time;
+    static Time now() { return time; }
+};
+struct Result : Voice {
+    Time ready{},due{};
+    Time decode(std::vector<float> samples,bool) {
+        assert(samples.size()==44*320 && closes==1);
+        return due=Ticks::now()+12s;
+    }
+    bool decoded(std::string& text) {
+        if(Ticks::now()<ready) return false;
+        text="Synthetic question?";
+        return true;
+    }
+};
+struct Peer : Link {
+    unsigned calls=0;
+    Time bound{};
+    bool submit(const std::string& text,Time by) {
+        assert(!retired && text=="Synthetic question?");
+        ++calls;
+        bound=by;
+        return true;
+    }
+};
+
+static void timing(int readyMs,int pickupMs,int expectedRemainingMs,bool stop=false,int priorMs=0) {
+    stopped=retired=false;
+    opens=closes=0;
+    Result voice;
+    Peer peer;
+    Ticks::time=Clock::now();
+    SessionCore<Result,Peer,fixture::Claim,Ticks> s(voice,peer,Ticks::now()-std::chrono::milliseconds(priorMs));
+    auto present=[&]{ s.advance(Ticks::now(),s.stage); };
+    s.consent=true;
+    assert(s.begin(Ticks::now()));
+    present();
+    feeding=true;
+    for(int i=0;i<44;++i) {
+        vox::CaptureBlock block{};
+        if(i<4) for(int j=0;j<320;++j) {
+            int sample=std::lround(8000*std::sin(6.283185307179586*j/16));
+            block[j*2]=uint8_t(sample);
+            block[j*2+1]=uint8_t(uint16_t(sample)>>8);
+        }
+        Ticks::time+=20ms;
+        mic.callback(mic.userdata,block.data(),int(block.size()));
+        present();
+    }
+    feeding=false;
+    const auto start=Ticks::now();
+    assert(s.stage==Stage::Decoding && voice.due==start+12s);
+    voice.ready=start+std::chrono::milliseconds(readyMs);
+    while(Ticks::now()+20ms<voice.ready) {
+        Ticks::time+=20ms;
+        present();
+    }
+    Ticks::time=voice.ready;
+    assert(s.stage==Stage::Decoding && !peer.calls);
+    if(stop) s.stop("Stop");
+    Ticks::time=start+std::chrono::milliseconds(pickupMs);
+    assert(Ticks::now()<s.limit());
+    present();
+    present(); // no retry
+    if(expectedRemainingMs) {
+        assert(s.stage==Stage::Waiting && peer.calls==1);
+        assert(peer.bound==Ticks::now()+std::chrono::milliseconds(expectedRemainingMs));
+    } else {
+        assert(s.stage==Stage::Closed && !peer.calls && s.heard.empty() && stopped && retired);
+    }
+}
+
 int main(int argc,char** argv) {
     std::string_view mode=argc==2 ? argv[1] : "";
+    if(mode=="timing") {
+        timing(100,120,120); // presentation bound
+        timing(7000,7000,120);
+        timing(11999,11999,1); // decode bound
+        timing(11999,12000,0);
+        timing(11999,12001,0);
+        timing(12000,12000,0);
+        timing(7000,7000,0,true);
+        timing(7000,7000,20,false,22100); // earlier idle bound, including 880 ms input
+        std::puts("timing");
+        return 0;
+    }
     assert(argc==1 || mode=="decode" || mode=="synthesis");
     Voice voice;
     Link link;

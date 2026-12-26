@@ -26,7 +26,7 @@ inline bool publicPhrase(std::string value) {
     return true;
 }
 
-template<class Voice,class Link,class Handler>
+template<class Voice,class Link,class Handler,class Timer=Clock>
 class SessionCore {
     Voice& voice;
     Link& relay;
@@ -35,7 +35,7 @@ class SessionCore {
     Endpoint endpoint;
     Speech blocks;
     size_t pos=0;
-    Time cap,idle,sent{},quiet{};
+    Time cap,idle,sent{},quiet{},decodeBy{};
     unsigned attempts=0;
     bool loud=false,closing=false;
     void finishStop(bool wait) {
@@ -47,6 +47,11 @@ class SessionCore {
     bool current() {
         if(handler.current()) return true;
         stop("Voice ownership lost. Mic off. No retry.");
+        return false;
+    }
+    bool timely(Time now) {
+        if(now<decodeBy) return true;
+        stop("Recognition timed out. Nothing sent. Relaunch for a new session.");
         return false;
     }
     void listen() {
@@ -120,7 +125,7 @@ public:
     void advance(Time presented,Stage shown) {
         if(stage==Stage::Closed) { finishStop(false); return; }
         if(running() && !current()) return;
-        auto now=Clock::now();
+        auto now=Timer::now();
         if(now>=limit()) { stop("Session expired. Mic off. Relaunch for a new session."); return; }
         if(loud && !sound.bound()) { stop("Output unavailable. Mic off."); return; }
         auto result=relay.receive(reply);
@@ -172,15 +177,23 @@ public:
                     ignored=false; // Retire the last hint even if decoding yields no text.
                     stage=Stage::Decoding;
                     notice="Recognizing locally. Mic off.";
-                    voice.decode(endpoint.take(),de);
+                    decodeBy=voice.decode(endpoint.take(),de);
                     break;
                 }
             }
             break;
         }
         case Stage::Decoding: {
+            if(!timely(now)) return;
             std::string final;
-            if(!voice.decoded(final)) break;
+            try {
+                if(!voice.decoded(final)) break;
+            } catch(const std::runtime_error&) {
+                // A worker can expire between the clock check and get().
+                if(!timely(Timer::now())) return;
+                throw;
+            }
+            if(!timely(Timer::now())) return;
             if(final.empty()) { notice="No speech recognized."; pause(now); break; }
             if(!plain(final,2048) || final.find_first_of("[]<>")!=final.npos) {
                 notice="Unclear speech. Nothing sent.";
@@ -188,9 +201,12 @@ public:
                 break;
             }
             if(!current()) return;
-            sent=Clock::now();
-            if(sent>=limit() || sent>=presented+120ms || ++attempts>30 ||
-               !relay.submit(final)) { stop("Turn not confirmed. No retry."); break; }
+            const auto writeBy=std::min({decodeBy,limit(),presented+120ms});
+            sent=Timer::now();
+            if(sent>=writeBy || ++attempts>30 || !relay.submit(final,writeBy)) {
+                stop("Turn not confirmed. No retry.");
+                break;
+            }
             heard=std::move(final);
             reply.clear();
             stage=Stage::Waiting;

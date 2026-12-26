@@ -34,7 +34,7 @@ public:
         buffer.clear();
     }
     ~Channel() { retire(); }
-    bool submit(const std::string& text) {
+    bool submit(const std::string& text,Clock::time_point writeBy) {
         if(!open || !id.empty() || !plain(text,2048) || !sim::RelayTurn::validSubmission(text)) return false;
         unsigned char bytes[16];
         if(getrandom(bytes,sizeof bytes,GRND_NONBLOCK)!=sizeof bytes) return false;
@@ -45,8 +45,10 @@ public:
         }
         auto line=Json{{"v","atrium.draft1"},{"type","turn.submit"},
                        {"request_id",id},{"message",text}}.dump()+'\n';
+        // ID generation and serialization also consume the remaining time.
         // Never retry a partial write or ambiguous submission.
-        return line.size()<=4096 && write(1,line.data(),line.size())==ssize_t(line.size());
+        return line.size()<=4096 && Clock::now()<writeBy &&
+               write(1,line.data(),line.size())==ssize_t(line.size());
     }
     Result receive(std::string& reply) try {
         if(!open) return Lost;

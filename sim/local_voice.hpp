@@ -90,7 +90,7 @@ public:
         discard(true);
         espeak_Terminate();
     }
-    void decode(std::vector<float> audio,bool de) {
+    Clock::time_point decode(std::vector<float> audio,bool de) {
         auto deadline=Clock::now()+12s;
         decoding=std::async(std::launch::async,[this,a=std::move(audio),de,deadline] {
             synthetic::DecodeWindow budget{deadline,0,&cancelled};
@@ -100,6 +100,7 @@ public:
             if(start==text.npos) return std::string{};
             return text.substr(start,text.find_last_not_of(" \t\r\n")-start+1);
         });
+        return deadline; // The session and pipe must not start a new budget.
     }
     bool decoded(std::string& text) {
         if(cancelled || !decoding.valid() || decoding.wait_for(0s)!=std::future_status::ready) return false;

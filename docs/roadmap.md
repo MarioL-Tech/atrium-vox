@@ -42,6 +42,10 @@ conversation and optional dual-input experiments do not run in that application.
 
 ## Desktop queue
 
+- [x] [Desktop recognition deadline](talk.md#recognition-deadline-checks):
+  keep the original 12 s deadline through pickup and check the earliest
+  decode, session or display cutoff just before writing. Synthetic peer
+  and separate local pipe checks only; no change to HF1 or admission.
 - [x] [Mid-question cutoff](talk.md#mid-question-cutoff): a headless
   DE/EN control retains the final word at 39 quiet blocks but loses it
   at 40. Characterizes a limitation, not a desired turn-taking rule.
