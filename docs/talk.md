@@ -9,6 +9,13 @@ The normal launcher does **not** prevent another app from listening.
 Stop other listeners first. The [shared handler check](#same-pc-handler-fixture)
 is a developer test, not a desktop feature.
 
+**Before consent, check the system default input.** In both open and
+narrow modes, Vox requests the default input each time listening starts.
+It closes the mic between turns. If the default changes, the next turn
+can use a different input without asking again. Vox does not pin a
+physical microphone. **Stop with X before changing inputs.** O and P
+control playback only.
+
 ## First run
 
 From the Vox checkout, run **`bash talk.sh --check-conversation`**.
@@ -131,8 +138,11 @@ when consent appears.
    tools or voice barge-in. Stopping cannot recall already shared text.
    Only a new launch and fresh opt-in can start another conversation.
 
-**Freies Gespräch auf Deutsch.** Mit **N** erlaubst du das Zuhören und
-die Textweitergabe. **Enter** startet das Gespräch. Sprich erst, wenn
+**Freies Gespräch auf Deutsch.** Prüfe zuerst den Standardeingang des
+Systems. Vox nutzt ihn bei jedem neuen Zuhören. Er kann sich von Frage
+zu Frage ändern, ohne dass Vox erneut nachfragt. **Vor dem Wechsel mit X
+stoppen.** O und P regeln nur die Ausgabe. Mit **N** erlaubst du das
+Zuhören und die Textweitergabe. **Enter** startet das Gespräch. Sprich erst, wenn
 **Vox hört zu** angezeigt wird. Eine Pause sendet den erkannten Text.
 Bei **Lokale Erkennung**, **Warte auf Relay** und während der Antwort
 ist das Mikrofon aus. Warte für die nächste Frage erneut auf **Vox hört zu**.

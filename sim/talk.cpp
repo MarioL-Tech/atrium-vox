@@ -145,8 +145,13 @@ struct Canvas {
         if(setup) {
             button(Language,de ? "DE  /  Zu Englisch" : s.de ? "DE  /  Switch to EN" : "EN  /  Switch to DE");
             text({610,115,319,35},de ? "Nur allein nutzen" : "One speaker · quiet room",mint);
+            std::string disclosure=de ?
+                "Vox nutzt den Standardeingang des Systems. Er kann sich von Frage zu Frage ändern. "
+                "Vor dem Wechsel mit X stoppen. O/P: nur Ausgabe.\n" :
+                "Vox uses the system default input. It can change between turns. "
+                "Stop (X) before changing it. O/P: output only.\n";
             if(conversation) {
-                std::string disclosure=de ?
+                disclosure+=de ?
                     "Alle Themen, kein Weckwort. Nach jeder Antwort hört Vox wieder zu. "
                     "Auch fremde Stimmen, TV und Erkennungsfehler können geteilt werden. Audio bleibt lokal. " :
                     "Any topic, no wake word. Listening resumes after replies. "
@@ -163,9 +168,10 @@ struct Canvas {
                 button(Conversation,s.consent ? (de ? "✓  Gespräch erlaubt" : "✓  Conversation allowed") :
                     (de ? "N   Zuhören + Text erlauben" : "N   Allow mic + text sharing"),s.consent);
             } else {
-                text({386,170,545,149},live ?
-                "Audio stays here. Relay checks final transcripts locally. Eligible text and this session’s context go to OpenAI. No tools or approvals. Listening resumes after replies. Stop ends the session." :
-                "Local mic and recognition. Final text goes to disposable offline Relay, not a provider. No tools or approvals. Listening resumes after replies. Stop ends the session.");
+                disclosure+=live ?
+                    "Audio stays here. Relay checks final transcripts locally. Eligible text and this session’s context go to OpenAI. No tools or approvals. Listening resumes after replies. Stop ends the session." :
+                    "Local mic and recognition. Final text goes to disposable offline Relay, not a provider. No tools or approvals. Listening resumes after replies. Stop ends the session.";
+                text({386,170,545,149},disclosure);
                 button(Consent,s.consent ? "✓  I agree to this listening and text sharing" :
                                        "C   Allow listening and text sharing",s.consent);
             }
