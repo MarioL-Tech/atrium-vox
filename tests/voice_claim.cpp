@@ -133,15 +133,17 @@ struct Result : Voice {
 struct Peer : Link {
     unsigned calls=0,polls=0;
     bool written=true;
+    const char* expected="Synthetic question?";
+    const char* answer="Synthetic answer.";
     Time bound{};
     Channel::Result next=Channel::Wait;
     Channel::Result receive(std::string& reply) {
         ++polls;
-        if(next==Channel::Reply) reply="Synthetic answer.";
+        if(next==Channel::Reply) reply=answer;
         return std::exchange(next,Channel::Wait);
     }
     bool submit(const std::string& text,Time by) {
-        assert(!retired && text=="Synthetic question?");
+        assert(!retired && text==expected);
         ++calls;
         bound=by;
         return written;
@@ -198,7 +200,12 @@ static void delivery(bool de,End end) {
                 peer.next=Channel::Lost;
                 present();
             }
-        } else assert(s.heard.empty());
+        } else {
+            assert(s.heard.empty() && !s.unconfirmedFollowup);
+            assert(std::string_view(s.notice)==(de ?
+                "Senden nicht bestätigt. Zustellung unklar. Kein neuer Versuch." :
+                "Write not confirmed. Delivery unknown. No retry."));
+        }
         if(end!=End::Waiting) assert(says(de ? "Zustellung unklar" : "Delivery unknown"));
     }
     assert(s.stage==Stage::Closed && stopped && retired);
@@ -208,6 +215,59 @@ static void delivery(bool de,End end) {
     assert(s.notice==reason && s.reply.empty() && !s.begin(Ticks::now()));
     assert(peer.calls==(end==End::Before ? 0u : 1u));
     if(end==End::Waiting) assert(peer.next==Channel::Reply);
+}
+
+static void followup(bool de,bool ignored,bool written) {
+    stopped=retired=false;
+    opens=closes=0;
+    Result voice;
+    Peer peer;
+    Ticks::time=Clock::now();
+    SessionCore<Result,Peer,fixture::Claim,Ticks> s(voice,peer,Ticks::now(),true);
+    s.de=de;
+    s.consent=true;
+    assert(s.begin(Ticks::now()));
+    auto present=[&]{ s.advance(Ticks::now(),s.stage); };
+    utter(present);
+    present();
+    assert(s.stage==Stage::Waiting && peer.calls==1);
+    peer.next=ignored ? Channel::Ignore : Channel::Reply;
+    present();
+    assert(s.stage==Stage::Quiet && s.ignored==ignored && s.heard==peer.expected);
+    assert(s.reply==(ignored ? "" : peer.answer));
+    for(int i=0;i<5;++i) {
+        Ticks::time+=100ms;
+        present();
+    }
+    assert(s.stage==Stage::Listening);
+    voice.result=peer.expected="New question?";
+    peer.answer="New answer.";
+    peer.written=written;
+    utter(present);
+    assert(s.stage==Stage::Decoding && !s.ignored);
+    auto polls=peer.polls;
+    present();
+    assert(peer.calls==2 && peer.polls==polls+1);
+    if(written) {
+        assert(s.stage==Stage::Waiting && s.heard==peer.expected && s.reply.empty());
+        peer.next=Channel::Reply;
+        present();
+        assert(s.stage==Stage::Quiet && s.reply==peer.answer);
+        s.stopLocal();
+    } else {
+        assert(s.heard=="Synthetic question?" && s.reply==(ignored ? "" : "Synthetic answer."));
+        assert(std::string_view(s.notice)==(de ?
+            "Neue Eingabe (nicht angezeigt): Senden nicht bestätigt. Zustellung unklar. Kein neuer Versuch." :
+            "New input (not shown): write not confirmed. Delivery unknown. No retry."));
+    }
+    assert(s.stage==Stage::Closed && stopped && retired && !s.withheld && !s.ignored);
+    assert(s.unconfirmedFollowup==!written && !s.safetyDetail);
+    const std::string notice=s.notice;
+    polls=peer.polls;
+    s.stopLocal();
+    present();
+    assert(!s.begin(Ticks::now()) && s.notice==notice && s.unconfirmedFollowup==!written);
+    assert(peer.calls==2 && peer.polls==polls);
 }
 
 enum class Cut { Before, Waiting, Consumed, Answered, Ignored };
@@ -368,6 +428,8 @@ int main(int argc,char** argv) {
     if(mode=="delivery") {
         for(bool de:{true,false}) {
             for(auto end:{End::Before,End::Waiting,End::Lost,End::WriteFailed}) delivery(de,end);
+            for(bool ignored:{false,true})
+                for(bool written:{false,true}) followup(de,ignored,written);
             for(auto cut:{Cut::Before,Cut::Waiting,Cut::Consumed,Cut::Answered,Cut::Ignored}) safety(de,cut);
         }
         std::puts("delivery");

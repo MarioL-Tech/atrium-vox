@@ -107,6 +107,7 @@ public:
     bool de=true,consent=false,publicOutput=false,ignored=false;
     bool outputUnavailable=false;
     bool withheld=false; // Local recognition miss, not a Relay decision.
+    bool unconfirmedFollowup=false; // Closed with the previous cards still on screen.
     Stage stage=Stage::Setup;
     std::string heard,reply;
     const char* notice="Mic off. Review the session before you start.";
@@ -345,8 +346,13 @@ public:
                 break;
             }
             if(!relay.submit(final,writeBy)) {
-                stop(de ? "Senden nicht bestätigt. Zustellung unklar. Kein neuer Versuch." :
-                          "Write not confirmed. Delivery unknown. No retry.");
+                unconfirmedFollowup=!heard.empty();
+                if(unconfirmedFollowup)
+                    stop(de ? "Neue Eingabe (nicht angezeigt): Senden nicht bestätigt. Zustellung unklar. Kein neuer Versuch." :
+                              "New input (not shown): write not confirmed. Delivery unknown. No retry.");
+                else
+                    stop(de ? "Senden nicht bestätigt. Zustellung unklar. Kein neuer Versuch." :
+                              "Write not confirmed. Delivery unknown. No retry.");
                 break;
             }
             heard=std::move(final);

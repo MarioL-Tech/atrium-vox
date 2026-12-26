@@ -195,8 +195,8 @@ struct Canvas {
         } else {
             box(transcriptCard,card);
             text(transcriptText,s.heard.empty() ? "—" : s.heard,paper,false,&reading.transcript);
-            const bool previous=s.withheld && !s.heard.empty();
-            const bool german=s.withheld ? s.de : de;
+            const bool previous=s.unconfirmedFollowup || (s.withheld && !s.heard.empty());
+            const bool german=s.withheld || s.unconfirmedFollowup ? s.de : de;
             std::string question=previous ? (german ? "VORHER · DU" : "PREVIOUS · YOU") :
                 (de || (german && reading.transcript.limit) ? "DU" : "YOU");
             if(reading.transcript.limit)
@@ -215,10 +215,14 @@ struct Canvas {
                      "If you meant to ask something, name the subject and repeat the full question.",
                      paper,false,nullptr,true);
             } else {
-                text(replyText,s.ignored ? (de ? "Keine Antwort · vom lokalen Relay ignoriert" :
-                                                 "No reply · ignored by local Relay") :
+                // Only an ignored submission can rearm without an answer.
+                // Its old result is not a decision on the unconfirmed input.
+                const bool priorIgnore=s.unconfirmedFollowup && s.reply.empty();
+                text(replyText,s.ignored || priorIgnore ?
+                     (german ? "Keine Antwort · vom lokalen Relay ignoriert" : "No reply · ignored by local Relay") :
                      s.reply.empty() ? "—" : s.reply,paper,false,&reading.reply);
-                std::string answer=previous && !s.reply.empty() ?
+                std::string answer=priorIgnore ? (german ? "VORHER · RELAY" : "PREVIOUS · RELAY") :
+                    previous && !s.reply.empty() ?
                     (german ? "VORHER · ACTUARIUS" : "PREVIOUS · ACTUARIUS") : "ACTUARIUS";
                 if(reading.reply.limit)
                     answer+=german ? "   /   Pfeile · Mausrad hier" : "   /   Up/Down · wheel here";

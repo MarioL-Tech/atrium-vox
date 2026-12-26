@@ -195,6 +195,11 @@ cancellation request, nor retries. Read the final notice:
   that Relay read the text or that a provider saw or answered it.
 - **Delivery unknown:** Vox could not confirm the write or lost the
   channel while waiting. Do not assume the turn was cancelled or unsent.
+  If the notice says **New input (not shown)** / **Neue Eingabe (nicht
+  angezeigt)**, it refers to a later attempt, not the visible cards.
+  **PREVIOUS** / **VORHER** marks the earlier question and its answer
+  or Relay's earlier decision to ignore it. You can still scroll them.
+  Vox does not put the unconfirmed text on either card or retry it.
 
 If the session expires, loses focus or stops because of a display change,
 display stall or device removal, Vox shows the reason and mic-off status
@@ -658,6 +663,13 @@ both cases, loss after write, a closed reader, Stop after a reply and
 Stop during a later decode or after a locally withheld attempt. The
 mock peer saw no extra message. The headless check also leaves a reply
 ready at Stop and verifies Vox never polls for it or restarts.
+
+The two-turn check compares a confirmed and an unconfirmed second
+write after either an answer or an ignore. A disposable DE/EN desktop
+check closed the pipe reader before the write. It verified the first
+failure notice, previous-card labels, preserved scroll positions and
+the new-input warning. A successful write instead replaced the cards
+and reset scrolling. These checks used fictional text, not live Relay.
 
 ### Generated German recognition miss
 

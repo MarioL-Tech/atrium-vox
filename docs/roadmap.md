@@ -78,6 +78,10 @@ conversation and optional dual-input experiments do not run in that application.
   sent, a local write with unknown outcome, and uncertain delivery.
   A later local miss does not undo a previous submission. Verified
   DE/EN notices against disposable pipes, including loss and no replay.
+- [x] [Unconfirmed follow-up](talk.md#what-stop-can-undo): the warning
+  identifies the new, undisplayed input. The prior answer or Relay
+  ignore stays labeled as previous. Inert DE/EN checks covered first
+  failure, both second-write outcomes, scrolling and no extra receive.
 - [x] [Expiry and display safety](talk.md#what-stop-can-undo): rendered
   DE/EN closures retain the cause and mic-off status separately from
   submission history. Guarded mock checks covered focus loss, window
