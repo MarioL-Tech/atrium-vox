@@ -270,15 +270,21 @@ int run(const char* model,const char* font,bool live,bool conversation,Time read
     };
     bool running=true;
     Time shown{};
+    const Uint32 reviewBoundary=SDL_RegisterEvents(1);
+    if(reviewBoundary==Uint32(-1)) return 12;
+    unsigned pendingReviews=0;
     Action pressed=None;
     Reading reading;
     auto fresh=[&] {
         return front() && freshFrame(shown,Clock::now());
     };
+    auto reviewing=[&] {
+        return s.stage==Stage::Setup && !pendingReviews && fresh();
+    };
     auto dispatch=[&](Action action) {
         if(action==Exit) { running=false; return; }
         if(action==Mute || action==Stop) { s.stopLocal(); return; }
-        if(!fresh() || s.stage!=Stage::Setup) return;
+        if(!reviewing()) return;
         const auto presented=shown;
         shown={};
         if(action==(conversation ? Conversation : Consent)) s.consent=!s.consent;
@@ -300,6 +306,10 @@ int run(const char* model,const char* font,bool live,bool conversation,Time read
                                 "Focus lost or display stalled. Mic off.");
         SDL_Event e;
         while(running && SDL_PollEvent(&e)) {
+            if(e.type==reviewBoundary) {
+                if(pendingReviews) --pendingReviews;
+                continue;
+            }
             if(e.type==SDL_QUIT || (e.type==SDL_WINDOWEVENT && e.window.event==SDL_WINDOWEVENT_CLOSE))
                 { running=false; break; }
             if(e.type==SDL_WINDOWEVENT && (e.window.event==SDL_WINDOWEVENT_FOCUS_LOST ||
@@ -320,7 +330,8 @@ int run(const char* model,const char* font,bool live,bool conversation,Time read
                 auto a=hit(e.button.x,e.button.y);
                 bool quiet=a==Stop || a==Mute || a==Exit;
                 bool modified=SDL_GetModState()&(KMOD_CTRL|KMOD_GUI|KMOD_ALT|KMOD_MODE);
-                if(e.type==SDL_MOUSEBUTTONDOWN) pressed=quiet || (fresh() && !modified) ? a : None;
+                if(e.type==SDL_MOUSEBUTTONDOWN)
+                    pressed=quiet || (reviewing() && !modified) ? a : None;
                 else {
                     if(a==pressed && (quiet || !modified)) dispatch(a);
                     pressed=None;
@@ -373,6 +384,15 @@ int run(const char* model,const char* font,bool live,bool conversation,Time read
         else if(s.running() && (!foreground || !freshFrame(paint,now) ||
                                 (shown!=Time{} && !freshFrame(shown,now))))
             s.stopSafety(s.de ? "Anzeige nicht aktuell. Mikrofon aus." : "Display not current. Mic off.");
+        if(s.stage==Stage::Setup && foreground && shown==Time{}) {
+            // A key or button press queued during a changed setup frame
+            // must not approve it on the next poll. Leave safety events
+            // in order. This marks SDL submission, not physical scanout.
+            SDL_Event boundary{};
+            boundary.type=reviewBoundary;
+            if(SDL_PushEvent(&boundary)!=1) return 12;
+            ++pendingReviews;
+        }
         shown=foreground && now!=Time::max() ? now : Time{};
         // A focus or Stop event queued during rendering wins over the
         // next microphone open, transcript submission or output write.

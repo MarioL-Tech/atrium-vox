@@ -92,6 +92,10 @@ conversation and optional dual-input experiments do not run in that application.
   German state labels, countdown, instructions, recovery and Stop.
   Checked the rendered journey with fictional text and inert events,
   not speech recognition or a live session. Reply content is not translated.
+- [x] [Setup event ordering](talk.md#setup-event-ordering): reject keys
+  and click starts queued before the changed setup frame's SDL marker.
+  Guarded controller checks covered repeat, delayed release, fresh input,
+  focus loss and immediate Stop. Not proof of physical visibility.
 - [x] [Generated German sky pair](talk.md#generated-german-recognition-miss):
   isolated two recognition errors from endpoint trimming and Relay
   eligibility. The existing German prompt reduced word edits but did

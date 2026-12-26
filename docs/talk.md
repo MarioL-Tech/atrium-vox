@@ -87,6 +87,12 @@ local Relay over a private pipe; only eligible text and up to 12 prior
 successful exchanges from this session can reach the selected responder.
 Offline Relay uses a synthetic responder, not a live model.
 
+**Review each change before the next press.** Wait for the new language,
+speaker name or permission to appear. A key or click started too early
+can be ignored. Release it, check the current setting, then press again
+only if you still want the change. Holding Enter won't start the session
+when consent appears.
+
 1. Choose **DE / EN** with Tab. Leave output as text, or explicitly
    choose a named speaker with **O** and separately enable public
    speech with **P**. [Check the name](#check-the-speaker-before-enabling-speech)
@@ -189,6 +195,22 @@ stays text only. If speakers return, choose again with **O** and approve
 again with **P**. If the approved name is missing or ambiguous at Begin,
 the session ends instead of trying a different output. A name is not
 proof of a physical speaker, a private route or a pair of headphones.
+
+### Setup event ordering
+
+On the initial or invalidated setup view, Vox submits the frame, pumps
+events and queues a marker. Setup actions need a fresh foreground frame
+and must follow the marker. A click must **start** after it; a later
+release is not enough. Stop, mute, exit and window events bypass this
+gate. The boundary orders SDL events, not physical input, unobscured
+pixels or proof that someone read the screen.
+
+In an isolated renderer check with fictional devices and no speech,
+the second key in **O → P**, **Tab → N** and **N → Enter** was blocked
+in the same poll batch and when injected at the first background fill
+of the changed frame. A fresh key after the post-submit event pump and
+marker worked. Previously the during-paint key worked too. The check
+observed permission flags and entry into Listening, not microphone use.
 
 ## Earlier narrow modes
 
