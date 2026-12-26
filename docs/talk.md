@@ -238,6 +238,37 @@ the lower bound and both positions after a repeat. Inspect the synthetic
 `build/owner-scroll-*` previews for the first and last lines. This checks
 the UI, not transcription accuracy or Relay integration.
 
+### Presentation and Stop timing
+
+Three isolated, text-only runs used a temporary instrumented build,
+the scroll check's disposable peer, generated EN/DE input and four-thread
+Small CPU recognition. No added load or CPU affinity changes. The two
+completed decodes averaged 2.52 and 3.57 process CPU cores. This was
+ordinary scheduling contention, not a controlled load level.
+
+Intervals below start just after SDL presentation and event pumping
+and end at the next such check. They include the transition out of
+the named state. These are app measurements, not physical scanout.
+
+| Starting state | Intervals | Longest gap |
+| --- | ---: | ---: |
+| Listening on the first turn | 1,759 | 26.95 ms |
+| Listening with long transcript and reply | 933 | 26.79 ms |
+| Decoding without previous long text | 843 | 39.75 ms |
+| Decoding with long text until Stop | 17 | 14.87 ms |
+
+No 120 ms cutoff fired. The longest gap included about 26 ms runnable
+but waiting for CPU. From launching the synthetic X key command to
+presenting Closed took 7.79 ms during listening and 3.46–3.97 ms during
+decoding. This measures local Stop, not worker teardown or audible output.
+
+The earlier **Display not current** shutdown was an app safeguard.
+A separate window-title query timeout was a test-driver failure, not
+proof that the app stalled. Here all 433 title queries returned within
+47 ms. The disposable peer passed readiness; this cannot diagnose a
+different runner or an earlier startup failure. These samples do not
+rule out intermittent stalls or justify changing the guard.
+
 ### Generated German recognition miss
 
 The generated examples are not an accuracy benchmark. A separate

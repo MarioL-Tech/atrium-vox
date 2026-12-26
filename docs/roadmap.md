@@ -52,6 +52,10 @@ conversation and optional dual-input experiments do not run in that application.
   the 58 px viewport. Generated DE and EN first and last lines, reply
   position and repeat reset checked with a disposable long-answer peer.
   Separate offline Relay checks cover short turns and playback.
+- [x] [Presentation and Stop timing](talk.md#presentation-and-stop-timing):
+  three generated sessions without CPU pinning did not reproduce the
+  freshness shutdown. No scheduling or guard changes. The earlier
+  startup issue remains unexplained.
 - [x] Open conversations: a local DE/EN hint stays visible after an
   ignored turn. Generated acknowledgements produced one cancelled
   submission each and no speech. Checked persistence through Listening,
