@@ -1,12 +1,18 @@
 # Hardware bring-up
 
+> **R6 hold: keep the affected assembly powered off.** The panel developed
+> darkening vertical lines. Keep USB-C and all other power disconnected.
+> Do not retry R6, hot-plug or run powered tests. See only the
+> [unpowered checks](gc9a01.md#unpowered-checks) for this assembly.
+> The checklist below is for future, separately approved bring-up.
+
 The [bare-board USB probe](native.md) passed on the ESP32-C3 SuperMini.
 The following peripheral checks remain outstanding.
 
-Vox has no user button. PTT and press/release below describe synthetic
-test events, not a physical control or permission to start listening.
-Keep real capture disabled pending an approved buttonless trigger, visible
-listening indication and independently verified microphone cutoff.
+Vox has no accessible user button. Push-to-talk (PTT) press/release
+events are simulator inputs only. Do not repurpose BOOT. Keep real
+capture disabled pending an approved buttonless trigger, visible listening
+indication and an independently verified physical mute for both microphones.
 
 Run `bash build.sh test` and `bash build.sh voice-contract` first for the
 [synthetic capture and playback checks](voice-draft1.md). These do not
@@ -45,18 +51,22 @@ contacting services or modifying other repositories. No hands-free claim.
      amplifier/load rating, reset mute and speaker terminals. No GPIO drive.
    - [ ] Confirm simultaneous RX/TX peripheral and DMA feasibility with
      ESP-IDF on the C3. Obtain permission before flashing another image.
-2. **Power and display first**
+2. **Power and display — future checks only**
+   - **Stop here for the affected R6 assembly.** Keep it powered off.
+     No retry, hot-plugging or powered tests. The
+     [unpowered checks](gc9a01.md#unpowered-checks) do not clear the hold.
    - [ ] Use current limiting; verify rails, reset, idle draw and backlight.
      Check color bars, RGB565 byte order, circular clipping and physical
      rotation. Exercise all six states and both views. Confirm the listening
      indicator precedes any capture and a failed display inhibits capture.
    - [ ] For bedtime, verify actual backlight and ring extinction (black
      pixels alone are insufficient), continued input and playback, local wake
-     while offline, and wake-to-visible latency before PTT enables RX. Release
-     before wake completes must not start capture. Check for flashes on reconnect.
+     while offline, and wake-to-visible latency. Capture must not start
+     if authorization ends before wake completes. Check for flashes on reconnect.
 3. **Microphones, output disabled**
-   - [ ] Check the maintained cutoff at reset and mid-press. Verify neither
-     mic can send audio while muted, no stale buffers, no unmute auto-start.
+   - [ ] Check the maintained physical mute at reset and during capture.
+     Neither mic may send audio while muted. Discard stale buffers.
+     Unmuting must not start capture.
    - [ ] With a controlled tone near each port, test left alone, then right
      alone. Inspect BCLK, WS, slot polarity, bit offset, signed sample packing
      and unused-slot release. Measure RMS, noise floor and clipping separately.
@@ -78,8 +88,8 @@ contacting services or modifying other repositories. No hands-free claim.
    - [ ] Check the WAIT → LISTENING transition after interruption and normal
      drain. Measure residual echo after the proposed 120 ms guard and how
      much of an immediate response is lost. Verify no pre-wake DMA samples
-     enter the first block and releasing during WAIT submits nothing.
+     enter the first block and cancelling during WAIT submits nothing.
    - [ ] Interrupt during playback, measure actual acoustic silence latency
      including DMA and amplifier, inject late frames and reconnect. Verify
-     no replay, no duplicate submission, no chat cancellation. Retain PTT
-     until a separate hands-free evaluation and consent.
+     no replay, no duplicate submission, no chat cancellation. Hands-free
+     use requires separate evaluation and consent.

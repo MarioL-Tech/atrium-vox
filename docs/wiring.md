@@ -1,5 +1,11 @@
 # Proposed wiring · Atrium-Vox
 
+> **R6 hold: keep the affected assembly powered off.** The panel developed
+> darkening vertical lines. Leave USB-C and all other power disconnected.
+> Do not retry R6, hot-plug or run powered tests. See the
+> [unpowered checks](gc9a01.md#unpowered-checks). The diagram and checks
+> below are proposals for future, separately approved hardware work.
+
 > **Unverified wiring, not a soldering guide.** The owner confirmed the
 > ESP32-C3 SuperMini and a seven-pin 240 × 240 GC9A01 SPI display.
 > The amplifier photo shows a
@@ -15,8 +21,10 @@ connection. Asterisks mark checks below, not verified connections.
 
 ## Power from one USB-C cable
 
-Only the SuperMini gets a USB-C cable. The amplifier would draw from the
-board's **5V header**, not a GPIO, the 3V3 regulator or a second USB connection.
+**Do not connect USB-C to the affected R6 assembly.** In the proposed
+design only the SuperMini would receive USB power. The amplifier would
+draw from the board's **5V header**, not a GPIO, the 3V3 regulator or a
+second USB connection.
 
 | SuperMini rail | Proposed destinations | Required check |
 | --- | --- | --- |
@@ -53,14 +61,18 @@ the amplifier **SD** pin is a control input and must not join that net.
 
 ### Display
 
+**Keep the affected R6 assembly off.** Each boot attempts display
+initialization. Do not retry R6 or hot-plug the panel. Only the
+[unpowered checks](gc9a01.md#unpowered-checks) apply; no powered tests.
+
 The 1.28-inch TFT VER1.0 header reads **VCC GND SCL SDA DC CS RST**
 from left to right on the labelled rear side. There is no BL/BLK pin.
 Do not drive GPIO 20. A black frame does not guarantee backlight shutdown.
 Header labels alone do not establish supply voltage, current draw or
-continuity. GPIO 20/21 normally serve UART0 RX/TX. Do not attach UART devices;
-check reset-time TX activity while CS is inactive and verify the display
-does not interfere with boot. Disabling application logging does not silence
-all ROM boot messages.
+continuity. GPIO 20/21 normally serve UART0 RX/TX. Do not attach UART devices.
+For future, separately approved bring-up, check reset-time TX activity
+while CS is inactive and verify the display does not interfere with boot.
+Disabling application logging does not silence all ROM boot messages.
 
 ### Both INMP441 microphones
 
