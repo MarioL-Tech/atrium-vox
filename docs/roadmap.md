@@ -55,6 +55,11 @@ conversation and optional dual-input experiments do not run in that application.
   more. [Pre-submit review](talk.md#what-vox-knows-before-sending):
   no reliable continuation signal. A local refusal leaves the transcript
   unchanged; ask the full question again when Listening returns.
+- [x] [Local recognition feedback](talk.md#what-vox-knows-before-sending):
+  DE/EN “nothing sent this time” persists into Listening. Earlier text
+  stays readable and marked as previous. Separate from a Relay ignore.
+  Verified with mocked recognition, private rendered cards and a
+  controlled clock; no new submission, playback or idle renewal.
 - [x] [Generated German sky pair](talk.md#generated-german-recognition-miss):
   isolated two recognition errors from endpoint trimming and Relay
   eligibility. The existing German prompt reduced word edits but did

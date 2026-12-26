@@ -152,9 +152,14 @@ struct Canvas {
         } else {
             box(transcriptCard,card);
             text(transcriptText,s.heard.empty() ? "—" : s.heard,paper,false,&reading.transcript);
-            text({398,101,520,26},!reading.transcript.limit ? "YOU   /   local transcript" :
-                 de ? "DU   /   Umschalt + Pfeile · Mausrad hier" :
-                      "YOU   /   Shift + Up/Down · wheel here",mint);
+            const bool previous=s.withheld && !s.heard.empty();
+            const bool german=s.withheld ? s.de : de;
+            std::string question=previous ? (german ? "VORHER · DU" : "PREVIOUS · YOU") :
+                (german && reading.transcript.limit ? "DU" : "YOU");
+            if(reading.transcript.limit)
+                question+=german ? "   /   Umschalt + Pfeile · Mausrad hier" : "   /   Shift + Up/Down · wheel here";
+            else if(!previous) question+="   /   local transcript";
+            text({398,101,520,26},question,mint);
             box({381,208,553,246},card);
             if(conversation && s.ignored && !closed) {
                 reading.reply={};
@@ -169,14 +174,16 @@ struct Canvas {
             } else {
                 text(replyText,s.ignored ? "No reply · ignored by local Relay" :
                      s.reply.empty() ? "—" : s.reply,paper,false,&reading.reply);
-                text({398,220,520,27},!reading.reply.limit ? "ACTUARIUS" :
-                     de ? "ACTUARIUS   /   Pfeile · Mausrad hier" :
-                          "ACTUARIUS   /   Up/Down · wheel here",mint);
+                std::string answer=previous && !s.reply.empty() ?
+                    (german ? "VORHER · ACTUARIUS" : "PREVIOUS · ACTUARIUS") : "ACTUARIUS";
+                if(reading.reply.limit)
+                    answer+=german ? "   /   Pfeile · Mausrad hier" : "   /   Up/Down · wheel here";
+                text({398,220,520,27},answer,mint);
             }
             text({388,465,541,40},closed ? "Output off" : s.publicOutput ?
                  "Speech  /  "+s.output() : "Text only  /  no playback",sub);
         }
-        text({28,514,910,37},s.notice,closed ? pink : sub);
+        text({28,514,910,37},s.notice,closed || s.withheld ? pink : sub);
         button(Start,setup ? (de ? "Enter   Gespräch starten" : "Enter   Begin session") :
                "One session",setup && s.consent,setup && s.consent);
         button(Stop,"X   Stop",s.running(),!closed);

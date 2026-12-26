@@ -69,19 +69,25 @@ struct Ticks {
 };
 struct Result : Voice {
     Time ready{},due{};
+    std::string result="Synthetic question?";
     Time decode(std::vector<float> samples,bool) {
-        assert(samples.size()==44*320 && closes==1);
+        assert(samples.size()==44*320 && opens && closes==opens);
         return due=Ticks::now()+12s;
     }
     bool decoded(std::string& text) {
         if(Ticks::now()<ready) return false;
-        text="Synthetic question?";
+        text=result;
         return true;
     }
 };
 struct Peer : Link {
     unsigned calls=0;
     Time bound{};
+    Channel::Result next=Channel::Wait;
+    Channel::Result receive(std::string& reply) {
+        if(next==Channel::Reply) reply="Synthetic answer.";
+        return std::exchange(next,Channel::Wait);
+    }
     bool submit(const std::string& text,Time by) {
         assert(!retired && text=="Synthetic question?");
         ++calls;
@@ -90,16 +96,7 @@ struct Peer : Link {
     }
 };
 
-static void timing(int readyMs,int pickupMs,int expectedRemainingMs,bool stop=false,int priorMs=0) {
-    stopped=retired=false;
-    opens=closes=0;
-    Result voice;
-    Peer peer;
-    Ticks::time=Clock::now();
-    SessionCore<Result,Peer,fixture::Claim,Ticks> s(voice,peer,Ticks::now()-std::chrono::milliseconds(priorMs));
-    auto present=[&]{ s.advance(Ticks::now(),s.stage); };
-    s.consent=true;
-    assert(s.begin(Ticks::now()));
+template<class Present> static void utter(Present present) {
     present();
     feeding=true;
     for(int i=0;i<44;++i) {
@@ -114,6 +111,71 @@ static void timing(int readyMs,int pickupMs,int expectedRemainingMs,bool stop=fa
         present();
     }
     feeding=false;
+}
+
+static void withheld(bool de) {
+    stopped=retired=false;
+    opens=closes=0;
+    Result voice;
+    Peer peer;
+    Ticks::time=Clock::now();
+    SessionCore<Result,Peer,fixture::Claim,Ticks> s(voice,peer,Ticks::now());
+    s.de=de;
+    s.consent=true;
+    assert(s.begin(Ticks::now()));
+    auto present=[&]{ s.advance(Ticks::now(),s.stage); };
+    auto attempt=[&](const char* text) {
+        voice.result=text;
+        utter(present);
+        assert(s.stage==Stage::Decoding && !s.withheld && !s.ignored);
+        present();
+    };
+    auto rearm=[&] {
+        Ticks::time+=499ms;
+        present();
+        assert(s.stage==Stage::Quiet);
+        Ticks::time+=1ms;
+        present();
+        assert(s.stage==Stage::Listening);
+    };
+    attempt("Synthetic question?");
+    assert(s.stage==Stage::Waiting && peer.calls==1);
+    peer.next=Channel::Reply;
+    present();
+    const auto idle=s.limit();
+    rearm();
+    for(auto invalid:{"","[invalid]"}) {
+        attempt(invalid);
+        std::string notice=s.notice;
+        assert(s.withheld && notice.find(de ? "Diesmal nichts gesendet" : "Nothing sent this time")!=notice.npos);
+        rearm();
+        assert(s.withheld && !s.ignored && notice==s.notice && peer.calls==1 && s.limit()==idle);
+        assert(s.heard=="Synthetic question?" && s.reply=="Synthetic answer.");
+    }
+    attempt("Synthetic question?");
+    peer.next=Channel::Ignore;
+    present();
+    rearm();
+    assert(s.ignored && !s.withheld && s.reply.empty() && peer.calls==2);
+    attempt("");
+    rearm();
+    assert(s.withheld && !s.ignored && s.limit()==idle);
+    if(de) s.stop("Stop");
+    else { Ticks::time=idle; present(); }
+    assert(s.stage==Stage::Closed && !s.withheld && stopped && retired && peer.calls==2);
+}
+
+static void timing(int readyMs,int pickupMs,int expectedRemainingMs,bool stop=false,int priorMs=0) {
+    stopped=retired=false;
+    opens=closes=0;
+    Result voice;
+    Peer peer;
+    Ticks::time=Clock::now();
+    SessionCore<Result,Peer,fixture::Claim,Ticks> s(voice,peer,Ticks::now()-std::chrono::milliseconds(priorMs));
+    auto present=[&]{ s.advance(Ticks::now(),s.stage); };
+    s.consent=true;
+    assert(s.begin(Ticks::now()));
+    utter(present);
     const auto start=Ticks::now();
     assert(s.stage==Stage::Decoding && voice.due==start+12s);
     voice.ready=start+std::chrono::milliseconds(readyMs);
@@ -138,6 +200,12 @@ static void timing(int readyMs,int pickupMs,int expectedRemainingMs,bool stop=fa
 
 int main(int argc,char** argv) {
     std::string_view mode=argc==2 ? argv[1] : "";
+    if(mode=="withheld") {
+        withheld(true);
+        withheld(false);
+        std::puts("withheld");
+        return 0;
+    }
     if(mode=="timing") {
         timing(100,120,120); // presentation bound
         timing(7000,7000,120);

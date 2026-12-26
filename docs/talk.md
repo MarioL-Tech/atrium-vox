@@ -100,10 +100,12 @@ Offline Relay uses a synthetic responder, not a live model.
    than teaching the subject. Topic selection is open, but not every
    utterance is eligible. Local Relay checks question, request and
    follow-up forms.
-   **No speech recognized.** or **Unclear speech. Nothing sent.** means
-   Vox did not send this attempt to Relay. The notice is brief; the
-   cards may still show the previous turn. Wait for **Listening**, then
-   ask the whole question again, not just the missing word.
+
+   **Nothing sent this time** / **Diesmal nichts gesendet** means
+   Vox did not send this attempt to Relay. **PREVIOUS** / **VORHER**
+   marks earlier text; it is still scrollable. The notice stays until
+   the next recognition starts or the session ends. Wait for **Listening**,
+   then ask the whole question again, not just the missing word.
 
    An unclear utterance, acknowledgement or other addressee can be
    ignored without a provider call or speech. The **VOX / Tip** or
@@ -464,8 +466,9 @@ or PCM hashes were retained. This recipe is not a frozen audio fixture.
    above even ends with a period. Neither punctuation nor a plausible
    sentence proves completeness. Empty text, over 2,048 bytes, control
    characters or any of `[]<>` trigger a local pause, not a cutoff
-   diagnosis. During that 500 ms pause the notice changes, not the
-   transcript. This does not extend the session.
+   diagnosis. The local notice stays through the 500 ms pause and
+   subsequent Listening without replacing the transcript or extending
+   the session. It is never spoken or sent as a message.
 3. [Submission](../sim/talk_pipe.hpp) sends the text to local Relay
    **before** Vox updates the transcript. It is not a preview. Relay
    checks the current message against its conversation context before
@@ -478,6 +481,16 @@ For a locally withheld attempt, use the existing **Listening** cue to
 ask a fresh, self-contained question within the original session. Vox
 does not append later speech, retry the old text or wait longer. Stop
 or expiry requires a new launch and consent.
+
+The [headless session check](../tests/voice_claim.cpp) uses a mock
+recognizer and peer. After a successful exchange it exercises empty and
+invalid results, Relay ignore, another empty result and Stop or expiry.
+Only the successful and ignored turns reach the peer. Separately, a
+disposable private-display check used the desktop renderer and pipes
+with generated input and mocked recognition and replies. Before the
+change the rearmed cards and notice matched the last success pixel for
+pixel. Afterward the DE/EN labels and notice changed while the prior
+text pixels and scrolling remained intact. No model or audio device ran.
 
 ### Generated German recognition miss
 

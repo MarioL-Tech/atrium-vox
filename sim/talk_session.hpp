@@ -57,7 +57,7 @@ class SessionCore {
     void listen() {
         if(!current()) return;
         if(!endpoint.arm()) { stop("Capture gate unavailable."); return; }
-        notice="Speak now. Pause to send. Stop ends the session.";
+        if(!withheld) notice="Speak now. Pause to send. Stop ends the session.";
         stage=Stage::Listening;
     }
     void pause(Time now) {
@@ -67,6 +67,7 @@ class SessionCore {
     }
 public:
     bool de=true,consent=false,publicOutput=false,ignored=false;
+    bool withheld=false; // Local recognition miss, not a Relay decision.
     Stage stage=Stage::Setup;
     std::string heard,reply;
     const char* notice="Mic off. Review the session before you start.";
@@ -95,6 +96,7 @@ public:
         endpoint.reset();
         blocks.clear();
         consent=publicOutput=loud=false;
+        withheld=false;
         notice=why;
         closing=true;
         finishStop(false);
@@ -174,7 +176,7 @@ public:
                 if(state==Endpoint::Ready) {
                     sound.closeMic();
                     if(!current()) return;
-                    ignored=false; // Retire the last hint even if decoding yields no text.
+                    ignored=withheld=false; // Retire the last hint at the next decode.
                     stage=Stage::Decoding;
                     notice="Recognizing locally. Mic off.";
                     decodeBy=voice.decode(endpoint.take(),de);
@@ -194,9 +196,14 @@ public:
                 throw;
             }
             if(!timely(Timer::now())) return;
-            if(final.empty()) { notice="No speech recognized."; pause(now); break; }
             if(!plain(final,2048) || final.find_first_of("[]<>")!=final.npos) {
-                notice="Unclear speech. Nothing sent.";
+                withheld=true;
+                if(final.empty())
+                    notice=de ? "Vox · Nichts erkannt. Diesmal nichts gesendet. Bei „Listening“ die ganze Frage stellen." :
+                                "Vox · No speech recognized. Nothing sent this time. Ask the full question when Listening.";
+                else
+                    notice=de ? "Vox · Sprache unklar. Diesmal nichts gesendet. Bei „Listening“ die ganze Frage stellen." :
+                                "Vox · Unclear speech. Nothing sent this time. Ask the full question when Listening.";
                 pause(now);
                 break;
             }
