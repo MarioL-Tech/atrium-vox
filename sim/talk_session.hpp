@@ -202,8 +202,9 @@ public:
         if(!valid(Timer::now())) return false;
         loud=publicOutput && !output().empty();
         if(loud && !sound.bindOutput(std::min(displayBy,limit()))) {
-            if(valid(Timer::now())) stop(message("Output unavailable. Check system sound or relaunch in text mode.",
-                                                "Ausgabe nicht verfügbar. Ton prüfen oder Vox im Textmodus neu starten."));
+            if(valid(Timer::now()))
+                stopSafety(de ? "Ausgabe nicht verfügbar. Mikrofon aus. Ton prüfen oder Vox im Textmodus neu starten." :
+                                "Output unavailable. Mic off. Check system sound or relaunch in text mode.");
             return false;
         }
         listen();
@@ -219,7 +220,8 @@ public:
         if(running() && !current()) return;
         if(!valid(Timer::now())) return;
         if(loud && !sound.bound()) {
-            stop(message("Output unavailable. Mic off.","Ausgabe nicht verfügbar. Mikrofon aus."));
+            stopSafety(de ? "Ausgabe nicht verfügbar. Mikrofon aus. Kein Wechsel und keine Wiederholung." :
+                            "Output unavailable. Mic off. No fallback or replay.");
             return;
         }
         auto now=Timer::now();
@@ -362,7 +364,8 @@ public:
             if(!valid(Timer::now())) return;
             if(ready) {
                 if(blocks.empty()) {
-                    stop(message("Local voice unavailable. Text only.","Lokale Stimme nicht verfügbar. Nur Text."));
+                    stopSafety(de ? "Lokale Stimme nicht verfügbar. Mikrofon aus. Nur Text." :
+                                    "Local voice unavailable. Mic off. Text only.");
                     break;
                 }
                 pos=0;
@@ -377,7 +380,8 @@ public:
             int state=sound.play(blocks,pos,until);
             if(!valid(Timer::now())) return;
             if(state<0) {
-                stop(message("Output interrupted. No fallback.","Wiedergabe unterbrochen. Kein Gerätewechsel."));
+                stopSafety(de ? "Wiedergabe unterbrochen. Mikrofon aus. Kein Wechsel und keine Wiederholung." :
+                                "Output interrupted. Mic off. No fallback or replay.");
                 break;
             }
             if(state>0) {

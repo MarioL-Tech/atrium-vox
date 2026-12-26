@@ -39,6 +39,8 @@ extern "C" ssize_t __wrap_read(int fd,void* data,size_t n) {
     return result;
 }
 
+enum class OutputFault { None, Removal, Bind, Status, EmptyVoice, Queue };
+static OutputFault fault=OutputFault::None;
 static SDL_AudioSpec mic;
 static int inputs,unmuted,outs,queued,requests,started,decodes,cleared;
 int SDL_InitSubSystem(Uint32 f) { assert(f==SDL_INIT_AUDIO); waitAt(Wait::Init); return 0; }
@@ -54,6 +56,7 @@ SDL_AudioDeviceID SDL_OpenAudioDevice(const char* name,int c,const SDL_AudioSpec
         return 1;
     }
     assert(name && std::string_view(name)=="Fixture");
+    if(fault==OutputFault::Bind) return 0;
     ++outs;
     return 2;
 }
@@ -62,6 +65,7 @@ void SDL_CloseAudioDevice(SDL_AudioDeviceID id) {
 }
 SDL_AudioStatus SDL_GetAudioDeviceStatus(SDL_AudioDeviceID id) {
     waitAt(Wait::Status);
+    if(id==2 && fault==OutputFault::Status) return SDL_AUDIO_STOPPED;
     if(queued==2) waitAt(Wait::Unpause);
     return id==1 ? SDL_AUDIO_PLAYING : SDL_AUDIO_PAUSED;
 }
@@ -77,6 +81,7 @@ Uint32 SDL_GetQueuedAudioSize(SDL_AudioDeviceID) {
 }
 int SDL_QueueAudio(SDL_AudioDeviceID id,const void*,Uint32 n) {
     assert(id==2 && n==sizeof(vox::Block));
+    if(fault==OutputFault::Queue && queued==1) return -1;
     ++queued;
     waitAt(Wait::Enqueue);
     return 0;
@@ -101,7 +106,7 @@ struct Voice:VoiceWork {
         assert(value=="Synthetic response." && permitted());
         ++requests;
     }
-    bool spoken(Speech& b) { b.resize(2); return true; }
+    bool spoken(Speech& b) { b.resize(fault==OutputFault::EmptyVoice ? 0 : 2); return true; }
 };
 
 struct Trial {
@@ -166,42 +171,71 @@ struct Trial {
     }
 };
 
-static void outputLoss() {
-    SDL_AudioDeviceEvent lost{};
-    lost.type=SDL_AUDIODEVICEREMOVED;
-    lost.which=2;
-    for(bool de:{true,false}) for(auto phase:{Stage::Setup,Stage::Waiting,Stage::Synthesis}) {
-        Trial t(true,true);
-        auto& s=t.session;
-        s.de=de;
-        if(phase!=Stage::Setup) {
-            t.begin();
-            t.utter();
-            t.bufferReply(); // a complete write and a matching answer in the pipe
-            if(phase==Stage::Synthesis) t.frame(); // consume only in this control
-        }
-        assert(s.stage==phase);
-        const auto before=polls;
+static void lossAt(bool de,Stage phase,OutputFault error) {
+    Trial t(true,true);
+    auto& s=t.session;
+    s.de=de;
+    if(phase!=Stage::Setup) {
+        t.begin();
+        t.utter();
+        t.bufferReply();
+        if(phase!=Stage::Waiting) t.frame();
+        if(phase==Stage::Speaking) t.frame();
+    }
+    assert(s.stage==phase);
+    const auto before=polls;
+    fault=error;
+    if(error==OutputFault::Removal) {
+        SDL_AudioDeviceEvent lost{};
+        lost.type=SDL_AUDIODEVICEREMOVED;
+        lost.which=2;
         s.deviceLost(lost);
-        assert(s.stage==Stage::Closed && s.safetyDetail && !s.consent && !s.publicOutput);
-        t.frame();
-        assert(polls==before && !queued && !started && requests==int(phase==Stage::Synthesis));
-        assert(std::string_view(s.notice)==(de ?
-            "Gerät getrennt. Mikrofon aus. Kein Wechsel und keine Wiederholung." :
-            "Device lost. Mic off. No fallback or replay."));
-        const std::string_view detail=s.safetyDetail;
-        if(phase==Stage::Setup) {
-            assert(!outs && s.heard.empty() && detail==(de ? "Kein Text an Relay gesendet." :
-                                                              "No text sent to Relay."));
-        } else if(phase==Stage::Waiting) {
-            assert(s.reply.empty() && detail==(de ?
-                "Text an Relay abgeschickt. Ausgang unklar. Nicht zurückholbar." :
-                "Text sent to Relay. Outcome unknown. It cannot be recalled."));
-        } else {
-            assert(s.reply=="Synthetic response." && detail==(de ?
-                "Bereits gesendete Texte lassen sich nicht zurückholen." :
-                "Previously sent text cannot be recalled."));
-        }
+    } else if(error==OutputFault::Bind) {
+        assert(!s.begin(boot));
+    } else t.frame();
+    fault=OutputFault::None;
+    assert(s.stage==Stage::Closed && !s.consent && !s.publicOutput);
+    t.frame();
+    const bool consumed=phase==Stage::Synthesis || phase==Stage::Speaking;
+    // The usual frame poll precedes synthesis pickup or playback. Binding,
+    // removal and stopped-device status all cut off before receive.
+    assert(polls-before==unsigned(error==OutputFault::EmptyVoice || error==OutputFault::Queue));
+    assert(!started && queued==int(error==OutputFault::Queue) && requests==int(consumed));
+    assert(s.reply==(consumed ? "Synthetic response." : ""));
+    assert(cleared==int(phase!=Stage::Setup));
+    const std::string_view reason=s.notice;
+    assert(reason.find(de ? "Mikrofon aus." : "Mic off.")!=reason.npos);
+    if(error==OutputFault::Removal)
+        assert(reason==(de ? "Gerät getrennt. Mikrofon aus. Kein Wechsel und keine Wiederholung." :
+                              "Device lost. Mic off. No fallback or replay."));
+    else if(error==OutputFault::EmptyVoice)
+        assert(reason.find(de ? "Lokale Stimme" : "Local voice")==0);
+    else if(error==OutputFault::Queue)
+        assert(reason.find(de ? "Wiedergabe unterbrochen" : "Output interrupted")==0);
+    else assert(reason.find(de ? "Ausgabe nicht verfügbar" : "Output unavailable")==0);
+    assert(s.safetyDetail);
+    const std::string_view detail=s.safetyDetail;
+    if(phase==Stage::Setup) {
+        assert(!inputs && !outs && s.heard.empty());
+        assert(detail==(de ? "Kein Text an Relay gesendet." : "No text sent to Relay."));
+    } else if(phase==Stage::Waiting) {
+        assert(detail==(de ? "Text an Relay abgeschickt. Ausgang unklar. Nicht zurückholbar." :
+                             "Text sent to Relay. Outcome unknown. It cannot be recalled."));
+    } else {
+        assert(detail==(de ? "Bereits gesendete Texte lassen sich nicht zurückholen." :
+                             "Previously sent text cannot be recalled."));
+    }
+}
+
+static void outputLoss() {
+    for(bool de:{true,false}) {
+        for(auto phase:{Stage::Setup,Stage::Waiting,Stage::Synthesis})
+            lossAt(de,phase,OutputFault::Removal);
+        lossAt(de,Stage::Setup,OutputFault::Bind);
+        lossAt(de,Stage::Waiting,OutputFault::Status);
+        lossAt(de,Stage::Synthesis,OutputFault::Status);
+        lossAt(de,Stage::Synthesis,OutputFault::EmptyVoice);
+        lossAt(de,Stage::Speaking,OutputFault::Queue);
     }
 }
 

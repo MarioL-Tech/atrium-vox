@@ -191,12 +191,15 @@ cancellation request, nor retries. Read the final notice:
 - **Delivery unknown:** Vox could not confirm the write or lost the
   channel while waiting. Do not assume the turn was cancelled or unsent.
 
-When a session ends because of **expiry, focus loss, a display change
-or stall, or device removal**, Vox shows the reason and mic-off status
-above a separate sending notice. A reply still unread in the pipe counts
-as **outcome unknown**. Vox closes without checking again. A reply already received
-stays on screen as text, even if speech is withheld. Returning to the
-window does not restart the session.
+If the session expires, loses focus or stops because of a display change,
+display stall or device removal, Vox shows the reason and mic-off status
+above a separate sending notice. The same applies if the chosen output
+is unavailable, the local voice fails to produce speech or playback is
+interrupted. An output failure does not tell you whether Relay answered.
+A reply still unread in the pipe counts as **outcome unknown**. Vox closes
+without checking again. A reply already received stays on screen as text,
+even if speech is withheld. Returning to the window does not restart the
+session.
 
 ### Check the speaker before enabling speech
 
