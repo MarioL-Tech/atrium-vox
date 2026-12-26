@@ -243,6 +243,17 @@ release is not enough. Stop, mute, exit and window events bypass this
 gate. The boundary orders SDL events, not physical input, unobscured
 pixels or proof that someone read the screen.
 
+**Keep the full 960 × 640 canvas available.** Both conversation and
+narrow setup require the client and renderer to agree, with an
+unclipped, unscaled viewport starting at the client origin. Vox checks
+this when accepting setup input and around frame submission. A resize
+or loss of that mapping clears consent and permission to speak. Restore
+the full window, wait for a fresh setup frame, then review and opt in
+again. A retained output name is not permission. The original timeout
+still applies. During listening or processing, losing the canvas ends
+the session. Restoring it cannot restart that session. These checks do
+not establish monitor placement or whether another window covers Vox.
+
 Use a plain click for setup. Ctrl, Alt, GUI (Super) or Mode held at
 either edge or pressed during a click cancels that setup gesture.
 Release the keys and click again. Shift alone is not blocked. Stop,
@@ -264,6 +275,13 @@ injected resize retained the held-key veto. Separate injected SDL
 sequences covered Ctrl, Alt, GUI and Mode. No text was submitted.
 The [headless regression](../tests/talk_clock.cpp) supplies the two
 modifier states independently and checks recovery and safety clicks.
+
+Private X checks resized the actual non-resizable client to 360 × 320
+(disclosure outside the client) and 960 × 500 (Begin and Stop outside).
+Both sizes blocked setup in both modes. Queued Begin, shrink and restore,
+and release of an earlier press did not revive approval. Separate tests
+injected a bad viewport origin without a resize event. The checks used
+inert devices, a simulated clock and an empty peer pipe.
 
 ## Earlier narrow modes
 

@@ -461,6 +461,48 @@ static void clockFailure() {
     assert(polls==before && t.session.stage==Stage::Closed);
 }
 
+// The fixed setup is neither a scalable logical surface nor a subset of
+// a larger rendering target. Do not initialize SDL for these samples.
+static CanvasMapping mapping;
+static bool outputError=false,clipped=false;
+void SDL_GetWindowSize(SDL_Window*,int* w,int* h) {
+    *w=mapping.clientW; *h=mapping.clientH;
+}
+int SDL_GetRendererOutputSize(SDL_Renderer*,int* w,int* h) {
+    *w=mapping.outputW; *h=mapping.outputH;
+    return outputError ? -1 : 0;
+}
+SDL_Texture* SDL_GetRenderTarget(SDL_Renderer*) { return nullptr; }
+SDL_bool SDL_RenderIsClipEnabled(SDL_Renderer*) { return clipped ? SDL_TRUE : SDL_FALSE; }
+void SDL_RenderGetViewport(SDL_Renderer*,SDL_Rect* area) { *area=mapping.viewport; }
+void SDL_RenderGetScale(SDL_Renderer*,float* x,float* y) { *x=mapping.scaleX; *y=mapping.scaleY; }
+void SDL_RenderGetLogicalSize(SDL_Renderer*,int* w,int* h) {
+    *w=mapping.logicalW; *h=mapping.logicalH;
+}
+static void canvasBounds() {
+    auto fits=[] { return completeCanvas(nullptr,nullptr); };
+    auto size=[](int w,int h) { return CanvasMapping{w,h,w,h,{0,0,w,h},1,1,0,0}; };
+    const auto full=size(960,640);
+    for(auto bounds:{CanvasMapping{},size(360,320),size(960,500),size(959,640),size(960,639)}) {
+        mapping=bounds;
+        assert(!fits());
+    }
+    mapping=size(1024,768); assert(fits());
+    mapping=full; assert(fits());
+    outputError=true; assert(!fits()); outputError=false;
+    clipped=true; assert(!fits()); clipped=false;
+    mapping.clientW+=1; assert(!fits());
+    mapping=full; mapping.outputH+=1; assert(!fits());
+    mapping=full; mapping.viewport.x=-1; assert(!fits());
+    mapping=full; mapping.viewport.y=1; assert(!fits());
+    mapping=full; mapping.viewport.w--; assert(!fits());
+    mapping=full; mapping.viewport.h--; assert(!fits());
+    mapping=full; mapping.scaleX=0; assert(!fits());
+    mapping=full; mapping.scaleY=2; assert(!fits());
+    mapping=full; mapping.logicalW=960; mapping.logicalH=640; assert(!fits());
+    mapping=full; assert(fits());
+}
+
 // The global snapshot can already be clear on both edges of a modified
 // click. Supply it independently of the ordered SDL key events.
 static void setupClicks() {
@@ -508,6 +550,8 @@ static void setupClicks() {
 }
 
 int main() {
+    canvasBounds();
+    std::fprintf(stderr,"PASS: complete canvas, client, output, viewport, clip and scale checks\n");
     setupClicks();
     std::fprintf(stderr,"PASS: ordered and current modifiers, resize, plain recovery, Shift and safety clicks\n");
     for(auto gap:{Gap::Awake,Gap::Suspended,Gap::Both})

@@ -116,6 +116,11 @@ conversation and optional dual-input experiments do not run in that application.
   public speech approval. Verified quick Ctrl bursts in private X,
   held keys through redraw, fresh plain clicks and Stop, mute and exit
   with Ctrl pressed mid-click. Inert devices and an empty peer pipe.
+- [x] [Desktop canvas bounds](talk.md#setup-event-ordering): clipped
+  setup cannot renew consent. Real private X resizes, queued Begin and
+  transient viewport faults verified fresh review after restoration
+  and terminal active loss in conversation and narrow modes. No claim
+  about physical visibility or monitor placement.
 - [x] [Inputs left](talk.md#open-conversation--one-explicit-session):
   DE/EN open conversations show remaining local submissions beside the
   timer. Guarded fictional turns verified local withholding, ignored

@@ -10,7 +10,7 @@ using namespace vt;
 namespace {
 constexpr SDL_Color ink{10,14,31,255},paper{233,241,252,255},sub{170,190,218,255},
                     mint{93,228,209,255},pink{255,135,162,255},card{23,34,58,255};
-constexpr int width=960,height=640;
+constexpr int width=CanvasMapping::width,height=CanvasMapping::height;
 constexpr SDL_Rect transcriptCard{381,90,553,105};
 constexpr SDL_Rect transcriptText{398,131,520,58},replyText{398,255,520,183};
 constexpr SDL_Rect outputName{28,508,891,42};
@@ -288,11 +288,34 @@ int run(const char* model,const char* font,bool live,bool conversation,Time read
     unsigned pendingReviews=0;
     Pointer pointer;
     Reading reading;
+    auto retireView=[&] {
+        shown={};
+        pointer.cancel();
+        if(s.stage==Stage::Setup) s.consent=s.publicOutput=false;
+    };
+    auto windowChanged=[&] {
+        if(s.running())
+            s.stopSafety(s.de ? "Fenster geändert. Mikrofon aus." : "Window changed. Mic off.");
+        retireView();
+    };
+    auto available=[&] {
+        if(!completeCanvas(win.get(),renderer.get())) {
+            // Retire once on loss. Don't cancel a new Stop/Mute/Exit
+            // press on every frame while the client remains too small.
+            if(s.running() || shown!=Time{} || s.consent || s.publicOutput) windowChanged();
+            return false;
+        }
+        if(front()) return true;
+        if(shown!=Time{} || s.consent || s.publicOutput) retireView();
+        return false;
+    };
     auto fresh=[&] {
-        return front() && freshFrame(shown,Clock::now());
+        return available() && freshFrame(shown,Clock::now());
     };
     auto reviewing=[&] {
-        return s.stage==Stage::Setup && !pendingReviews && fresh();
+        // A queued shrink and restore can leave the current dimensions
+        // looking valid before we have retired the previous frame.
+        return s.stage==Stage::Setup && !pendingReviews && !SDL_HasEvent(SDL_WINDOWEVENT) && fresh();
     };
     auto dispatch=[&](Action action) {
         if(action==Exit) { running=false; return; }
@@ -327,15 +350,11 @@ int run(const char* model,const char* font,bool live,bool conversation,Time read
                 { running=false; break; }
             if(e.type==SDL_WINDOWEVENT && (e.window.event==SDL_WINDOWEVENT_FOCUS_LOST ||
                e.window.event==SDL_WINDOWEVENT_MINIMIZED || e.window.event==SDL_WINDOWEVENT_HIDDEN ||
-               e.window.event==SDL_WINDOWEVENT_MOVED || e.window.event==SDL_WINDOWEVENT_SIZE_CHANGED)) {
-                if(s.running()) {
-                    if(e.window.event==SDL_WINDOWEVENT_FOCUS_LOST)
-                        s.stopSafety(s.de ? "Fokus verloren. Mikrofon aus." : "Focus lost. Mic off.");
-                    else
-                        s.stopSafety(s.de ? "Fenster geändert. Mikrofon aus." : "Window changed. Mic off.");
-                }
-                if(conversation && s.stage==Stage::Setup) s.consent=s.publicOutput=false;
-                shown={}; pointer.cancel();
+               e.window.event==SDL_WINDOWEVENT_MOVED || e.window.event==SDL_WINDOWEVENT_SIZE_CHANGED ||
+               e.window.event==SDL_WINDOWEVENT_RESIZED)) {
+                if(s.running() && e.window.event==SDL_WINDOWEVENT_FOCUS_LOST)
+                    s.stopSafety(s.de ? "Fokus verloren. Mikrofon aus." : "Focus lost. Mic off.");
+                windowChanged();
             }
             if(e.type==SDL_AUDIODEVICEREMOVED) s.deviceLost(e.adevice);
             if(e.type==SDL_MOUSEWHEEL) reading.wheel(e.wheel,s.stage==Stage::Setup);
@@ -363,6 +382,7 @@ int run(const char* model,const char* font,bool live,bool conversation,Time read
             if(k==SDLK_RETURN || k==SDLK_KP_ENTER) dispatch(Start);
         }
         if(!running) break;
+        const bool beforePaint=available();
         auto stage=s.stage;
         // State only; never put the reply, transcript or device name into a title.
         static constexpr const char* names[]={"Setup","Listening","Decoding","Waiting",
@@ -383,9 +403,10 @@ int run(const char* model,const char* font,bool live,bool conversation,Time read
         if(paint==Time::max()) s.stopSafety(s.de ? "Zeit nicht verfügbar. Mikrofon aus." :
                                                    "Clock unavailable. Mic off.");
         ui.paint(s,live,conversation,paint,reading);
+        const bool beforeSubmit=available();
         SDL_RenderPresent(renderer.get());
         SDL_PumpEvents();
-        const bool foreground=front();
+        const bool foreground=available() && beforePaint && beforeSubmit;
         auto now=Clock::now();
         if(now==Time::max()) s.stopSafety(s.de ? "Zeit nicht verfügbar. Mikrofon aus." :
                                                  "Clock unavailable. Mic off.");
