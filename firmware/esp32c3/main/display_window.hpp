@@ -67,7 +67,7 @@ class DisplayWindow {
         return true;
     }
 
-    bool animate() {
+    bool animate(int64_t tick) {
         if (!current(seed)) return false;
         painterActive=true;
         painter.emplace(*this);
@@ -79,15 +79,20 @@ class DisplayWindow {
             const auto elapsed=last-origin;
             const auto next=(elapsed/period+1)*period;
             if (next>=motion-patch) return true;
-            if (!waitMs(unsigned((next-elapsed+999)/1000))) return false;
+            // The sink floors milliseconds to ticks before adding one
+            // phase tick. Round the request, not the absolute slot.
+            const auto delay=((next-elapsed+tick-1)/tick)*tick;
+            if (!current(delay)) return false;
+            bus.delayMs(unsigned(delay/1000));
+            if (!current() || last-origin<next) return false;
             if (last-origin>=motion-patch) return true;
             if (!painter->draw(uint32_t(last/1000))) return false;
         }
     }
 
-    bool sequence() {
+    bool sequence(int64_t tick) {
         if (!initialize()) return false;
-        const bool ok=animate();
+        const bool ok=animate(tick);
         painterActive=false;
         painter.reset();
         if (!ok) return false;
@@ -110,11 +115,15 @@ public:
         origin=last=issuedUs;
         // Consume even a refused handoff. Require the original first slot
         // before any bus access; setup counts against the same budget.
-        if (origin<0 || !current() || last-origin>=period || !bus.open()) {
+        // Passive, fixed scheduler quantum in us. Only whole ms that
+        // divide both the original 20 ms and 150 ms minimums are supported.
+        const int64_t tick=clock.tickUs();
+        if (tick<=0 || tick%1000 || 10000%tick ||
+            origin<0 || !current() || last-origin>=period || !bus.open()) {
             state.store(State::Sealed);
             return false;
         }
-        const bool ok=sequence();
+        const bool ok=sequence(tick);
         epoch=0;
         const bool clean=bus.close();
         state.store(ok && clean ? State::UpdateOnly : State::Sealed);

@@ -85,7 +85,7 @@ void injectFailures(int calls) {
     }
 }
 
-void pacing(const Bus&,bool);
+void pacing(const Bus&);
 void checkBus() {
     Bus bus;
     vox::GC9A01<Bus> panel(bus);
@@ -157,8 +157,7 @@ void checkBus() {
     injectFailures<decltype(panel)>(bus.calls);
     injectFailures<decltype(diagnostic)>(pattern.calls);
     injectFailures<decltype(face)>(eyes.calls);
-    pacing(pattern,false);
-    pacing(pattern,true);
+    pacing(pattern);
     std::printf("PASS: GC9A01 R6/pattern/reference eyes: 97/141/141 commands, %d/%d/%d fault positions\n",
                 bus.calls,pattern.calls,eyes.calls);
 }
@@ -370,8 +369,9 @@ void idleFaults(bool seed,uint32_t from,uint32_t to,int expected) {
 
 struct Timer {
     static constexpr int64_t start=2450000, end=start+2000000;
-    int64_t us=start;
+    int64_t us=start,quantum=1000;
     int64_t nowUs() const { return us; }
+    int64_t tickUs() const { return quantum; }
 };
 
 struct TimedBus : IdleBus {
@@ -379,9 +379,10 @@ struct TimedBus : IdleBus {
     std::vector<int64_t> wake;
     std::vector<int> writeEnds,byteEnds;
     int pixels=0,opens=0;
-    enum Fault { None, Slow, ClockLost, Backward, ShortReset, EarlyLoss, Expire,
+    int phase=0,seedLag=0,firstWake=0;
+    enum Fault { None, ClockLost, Backward, ShortReset, EarlyLoss, Expire,
                  NoRoom, Retire, Interrupt, LateWake, Tail, Close,
-                 OffLate, SleepEdge, SleepFits } fault=None;
+                 OffLate, SleepEdge, SleepFits, ShortInit, ShortSleep, WakeLoss } fault=None;
     std::promise<void>* atClose=nullptr;
     std::future<void>* resume=nullptr;
 
@@ -389,9 +390,18 @@ struct TimedBus : IdleBus {
     bool open() { ++opens;return Bus::open(); }
     void delayMs(unsigned ms) {
         Bus::delayMs(ms);
-        timer.us+=1000*ms;
+        const auto q=timer.quantum;
+        if (q==1000) timer.us+=1000*ms; // original exact-delay control
+        else {
+            // C3 delayMs: floor to ticks, then add one to the current tick.
+            timer.us=(timer.us/q+ms*1000/q+1)*q;
+        }
         if (delays.size()==1 && fault==ShortReset) --timer.us;
+        if (delays.size()==4 && fault==ShortInit) --timer.us;
+        if (fault==ShortSleep && !commands.empty() && commands.back()[0]==0x10) --timer.us;
         if (delays.size()==4 && fault==EarlyLoss) ++epoch;
+        if (delays.size()==6 && fault==WakeLoss) ++epoch;
+        if (delays.size()==6 && firstWake) timer.us=Timer::start+phase+firstWake;
         if (delays.size()==6 && fault==LateWake) timer.us=Timer::end;
         wake.push_back(timer.us);
         writeEnds.push_back(writes);
@@ -408,10 +418,10 @@ struct TimedBus : IdleBus {
         return ok;
     }
     bool write(const uint8_t* p,size_t n) {
-        assert(timer.us>=Timer::start && timer.us+2*int64_t(n)<Timer::end);
+        assert(timer.us>=Timer::start+phase && timer.us+2*int64_t(n)<Timer::end+phase);
         const bool pixel=payload && commands.back()[0]==0x2c;
         if (pixel) {
-            assert(timer.us+2*int64_t(n)<Timer::end-200000);
+            assert(timer.us+2*int64_t(n)<Timer::end+phase-200000);
             ++pixels;
             if (pixels==1802 && fault==Interrupt) fail=calls+1;
         }
@@ -420,7 +430,7 @@ struct TimedBus : IdleBus {
         timer.us+=2*int64_t(n);
         if (!payload && *p==0x28 && fault==OffLate) timer.us=Timer::end-150000;
         if (pixel && pixels==1) {
-            if (fault==Slow) timer.us+=160000;
+            timer.us+=seedLag;
             if (fault==ClockLost) timer.us=-1;
             if (fault==Backward) timer.us=Timer::start;
             if (fault==Expire) timer.us=Timer::end;
@@ -439,20 +449,31 @@ struct TimedBus : IdleBus {
 using Window=vox::DisplayWindow<TimedBus,Timer>;
 static_assert(sizeof(Window)<4096);
 
-void pacing(const Bus& pattern,bool slow){
-    const auto fault=slow ? TimedBus::Slow : TimedBus::None;
+void series(const Bus& pattern,int tick,int phase=0,int seedLag=0,int firstWake=0){
     TimedBus b;
-    b.fault=fault;
+    b.phase=phase;
+    b.seedLag=seedLag;
+    b.firstWake=firstWake;
+    b.timer.quantum=tick;
+    const auto start=b.timer.us=Timer::start+phase;
     Window owner(b,b.timer);
     assert(!b.calls && !b.opens);
-    assert(owner.display(1,Timer::start));
+    assert(owner.display(1,start));
     assert(!owner.display(1,b.timer.us) && b.opens==1 && b.closed==1 && !b.selected && !b.on);
-    assert(b.resets==2 && b.timer.us<Timer::end);
+    assert(b.resets==2 && b.timer.us<Timer::end+phase);
     assert(std::equal(pattern.commands.begin(),pattern.commands.begin()+49,b.commands.begin()));
     assert(std::equal(pattern.delays.begin(),pattern.delays.begin()+5,b.delays.begin()));
     assert(std::equal(pattern.waitAfter.begin(),pattern.waitAfter.begin()+5,b.waitAfter.begin()));
     assert(b.byteEnds[4]==174 && b.delays.back()==150 && b.waitAfter.back()==b.commands.size());
     assert(std::equal(pattern.commands.end()-2,pattern.commands.end(),b.commands.end()-2));
+    assert(b.wake.back()-b.wake[b.wake.size()-2]>=
+           150000+2*(b.byteEnds.back()-b.byteEnds[b.byteEnds.size()-2]));
+    if (tick==10000 && !firstWake && seedLag<10000) {
+        const auto done=b.wake[4]-start+231060+seedLag;
+        assert(done==(phase ? 771000 : 771060));
+        assert(b.delays[5]==30 && b.wake[5]-start==(phase ? 802000 : 810000));
+        assert(b.wake[5]-start-done==(phase ? 31000 : 38940));
+    }
 
     Memory panel{};
     int frames=0,changed=0;
@@ -470,10 +491,15 @@ void pacing(const Bus& pattern,bool slow){
         if (frames && trace.bytes) ++changed;
         if (frames) {
             // Every wake must skip all slots crossed during the previous write.
-            const int64_t elapsed=b.wake[i-1]-Timer::start;
+            const int64_t elapsed=b.wake[i-1]-start;
             int64_t done=elapsed+2*(b.byteEnds[i]-b.byteEnds[i-1]);
-            if (frames==1 && fault==TimedBus::Slow) done+=160000;
-            assert((b.wake[i]-Timer::start)/50000==done/50000+1);
+            if (frames==1) done+=seedLag;
+            const auto target=(done/50000+1)*50000;
+            assert(b.delays[i]*1000==((target-done+tick-1)/tick)*tick);
+            const auto actual=b.wake[i]-start;
+            assert(actual>=target);
+            if (frames==1 && firstWake) assert(actual==firstWake);
+            else assert(actual<target+50000);
         }
         int lo=240,hi=0,top=240,bottom=0;
         for (int y=0;y<240;++y) for (int x=0;x<120;++x) if (panel.pixels[y][x]==vox::aqua) {
@@ -486,12 +512,57 @@ void pacing(const Bus& pattern,bool slow){
         ++frames;
     }
     assert(left && right && blink && changed>0);
-    std::printf("PASS: %s integrated idle: %d poses, %d changed patches, %d wire bytes, %d writes, %lld us modeled\n",
-                fault==TimedBus::Slow ? "slow" : "normal",frames,changed,b.bytes,b.writes,
-                static_cast<long long>(b.timer.us-Timer::start));
+    if (tick==10000) {
+        assert(frames==(seedLag==160000 ? 18 : firstWake==920000 ? 19 : 21));
+        assert(changed==(phase ? 15 : 16));
+    }
+    std::printf("PASS: tick/phase/lag/wake %d/%d/%d/%d us: %d poses, %d changed, %d bytes, %lld us modeled\n",
+                tick,phase,seedLag,firstWake,frames,changed,b.bytes,static_cast<long long>(b.timer.us-start));
+}
+
+void pacing(const Bus& pattern){
+    series(pattern,1000);
+    series(pattern,1000,0,160000);
+    series(pattern,10000);
+    series(pattern,10000,8000,7940);
+    series(pattern,2000);
+    series(pattern,5000);
+    series(pattern,10000,0,160000);
+    series(pattern,10000,0,0,800000); // exactly due, less than the rounded delay
+    series(pattern,10000,0,0,920000); // two missed slots, no catch-up
+}
+
+void tickCutoffs(){
+    for (int tick:{-1000,0,500,1500,3000,4000,20000,1000000000}) {
+        TimedBus b;
+        b.timer.quantum=tick;
+        Window owner(b,b.timer);
+        assert(!owner.display(1,Timer::start));
+        b.timer.quantum=10000;
+        assert(!owner.display(1,Timer::start) && !b.opens && !b.calls && b.delays.empty());
+        assert(!owner.upload([]{assert(false);}));
+    }
+    // The slot is due at +800 ms. An early wake must not retry or issue
+    // a patch or tail. A valid but very late wake may only retire cleanly.
+    for (int wake:{792000,799999,810000,1771512,1800000}) {
+        TimedBus b;
+        b.timer.quantum=10000;
+        b.firstWake=wake;
+        if (wake==810000) b.fault=TimedBus::WakeLoss;
+        Window owner(b,b.timer);
+        const bool clean=wake==1771512; // motion minus the patch floor
+        assert(owner.display(1,Timer::start)==clean);
+        assert(b.closed==1 && !b.selected && b.pixels==1800 && b.on!=clean);
+        assert(b.delays[5]==30 && b.wake[5]==Timer::start+wake);
+        assert(b.delays.size()==(clean ? 7u : 6u) && b.writes==2041+2*clean);
+        if (clean) assert(b.commands.back()[0]==0x10 && b.delays.back()==150);
+        else assert(!owner.upload([]{assert(false);}));
+    }
+    std::puts("PASS: invalid tick, early and revoked wakes, late retirement and hard motion limit");
 }
 
 void cutoffs(){
+    tickCutoffs();
     for (auto handoff:std::vector<std::pair<uint32_t,int64_t>>{
             {0,0},{2,0},{1,1},{1,-50000},{1,-2000000},{1,-Timer::start-1}}) {
         TimedBus b;
@@ -501,6 +572,7 @@ void cutoffs(){
         assert(!b.opens && !b.calls && b.delays.empty());
     }
     for (auto fault:{TimedBus::ClockLost,TimedBus::Backward,TimedBus::ShortReset,
+                     TimedBus::ShortInit,TimedBus::ShortSleep,
                      TimedBus::EarlyLoss,TimedBus::Expire,TimedBus::NoRoom,TimedBus::Retire,
                      TimedBus::Interrupt,TimedBus::LateWake,TimedBus::Tail,TimedBus::Close}) {
         TimedBus b;
@@ -509,7 +581,9 @@ void cutoffs(){
         assert(!owner.display(1,Timer::start));
         assert(b.opens==1 && b.closed==1 && !b.selected);
         if (fault==TimedBus::ShortReset) assert(!b.resets && !b.writes);
-        else if (fault==TimedBus::EarlyLoss) assert(b.commands.size()==48 && !b.on);
+        else if (fault==TimedBus::EarlyLoss || fault==TimedBus::ShortInit)
+            assert(b.commands.size()==48 && !b.on);
+        else if (fault==TimedBus::ShortSleep) assert(!b.on && b.commands.back()[0]==0x10);
         else if (fault==TimedBus::NoRoom) assert(!b.pixels && b.on);
         else if (fault==TimedBus::Interrupt) assert(b.pixels==1802 && b.failed && b.on);
         else if (fault==TimedBus::LateWake) assert(b.pixels==1800 && b.on);

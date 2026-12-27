@@ -49,6 +49,9 @@ conversation and optional dual-input experiments do not run in that application.
   setup, one seed, timed motion, retirement and cleanup under a fake owner.
   Verified slow and failed transfers, slot skipping and exclusion against
   a simulated upload. No live trigger, firmware selection or physical cutoff.
+  Motion waits now round up to the supplied tick and check the original
+  slot. Both previously failing simulated 100 Hz phases reach off/sleep;
+  an early wake stops without drawing or retrying.
 - [x] [Embedded Studio update guidance](ota.md#reading-studio-update-status):
   warn before upload about loss of the previous fallback. Distinguish an
   explicit rejection, an uncertain response and staging from trial status.
