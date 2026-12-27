@@ -11,6 +11,15 @@ class DisplayFirst {
     uint8_t bytes[8][240][2]{};
     int top=0;
     bool attempted=false;
+
+    template<class> friend class IdlePainter;
+    template<class Panel>
+    static bool window(Panel& panel,const uint8_t (&columns)[4],const uint8_t (&rows)[4],
+                       const void* pixels,size_t count) {
+        return panel.send(0x2a,columns,sizeof columns) &&
+               panel.send(0x2b,rows,sizeof rows) &&
+               panel.send(0x2c,pixels,count);
+    }
 public:
     void span(int x,int y,int n,Color c) {
         if (y<top || y>=top+8) return;
@@ -41,9 +50,7 @@ public:
                 }
             } else face(*this,State::Idle,0);
             const uint8_t rows[]={0,uint8_t(top),0,uint8_t(top+7)};
-            if (!panel.send(0x2a,columns,sizeof columns) ||
-                !panel.send(0x2b,rows,sizeof rows) ||
-                !panel.send(0x2c,bytes,sizeof bytes)) return false;
+            if (!window(panel,columns,rows,bytes,sizeof bytes)) return false;
         }
         return true;
     }

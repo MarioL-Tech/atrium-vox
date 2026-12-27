@@ -1,6 +1,8 @@
 #include "../firmware/esp32c3/main/gc9a01.hpp"
+#include "../firmware/esp32c3/main/idle_painter.hpp"
 #include <cassert>
 #include <cstdio>
+#include <type_traits>
 #include <vector>
 
 namespace {
@@ -155,6 +157,211 @@ void checkBus() {
                 bus.calls,pattern.calls,eyes.calls);
 }
 
+// An exclusive, fictional awake sink. No production bus supplies this token.
+struct IdleBus : Bus {
+    uint32_t epoch=1;
+    int retireAfter=0,writes=0,bytes=0;
+    uint32_t idleEpoch() const { return retireAfter && calls>=retireAfter ? 0 : epoch; }
+    bool select(bool active) {
+        assert(!active || idleEpoch());
+        return Bus::select(active);
+    }
+    bool data(bool active) {
+        assert(idleEpoch());
+        return Bus::data(active);
+    }
+    bool write(const uint8_t* p,size_t n) {
+        assert(idleEpoch());
+        if (payload && commands.back()[0]==0x2c)
+            assert(n%4==0 && reinterpret_cast<uintptr_t>(p)%4==0);
+        ++writes;
+        bytes+=int(n);
+        return Bus::write(p,n);
+    }
+    void clearTrace() {
+        assert(!failed && !selected && !closed && !resets && delays.empty());
+        writes=bytes=calls=0;
+        commands.clear();
+    }
+};
+using Painter=vox::IdlePainter<IdleBus>;
+static_assert(sizeof(Painter)<=3900 && !std::is_copy_constructible_v<Painter>);
+
+// Host-only panel memory. Decode inclusive DCS addresses independently of
+// the painter and compare the entire retained panel, not just written bytes.
+struct Memory : Reference {
+    int replay(const IdleBus& bus,bool full) {
+        assert(!bus.failed && !bus.selected && bus.commands.size()%3==0);
+        bool seen[240][240]{};
+        int bytes=0,writes=0,erased=0;
+        for (size_t j=0;j<bus.commands.size();j+=3) {
+            const auto &x=bus.commands[j], &y=bus.commands[j+1], &z=bus.commands[j+2];
+            assert(x.size()==5 && x[0]==0x2a && y.size()==5 && y[0]==0x2b);
+            assert(!x[1] && !x[3] && !y[1] && !y[3]);
+            int l=x[2],r=x[4],top=y[2],bottom=y[4];
+            assert(l<=r && r<240 && top<=bottom && bottom<240);
+            if (full) assert(l==0 && r==239 && top==8*int(j/3) && bottom==top+7);
+            else assert(((l>=57 && r<=106) || (l>=135 && r<=184)) && top>=75 && bottom<=145);
+            int size=2*(r-l+1)*(bottom-top+1);
+            assert(size<=3840 && int(z.size())==1+size && z[0]==0x2c);
+            bytes+=11+size;
+            writes+=5+(size+63)/64;
+            size_t k=1;
+            for (int v=top;v<=bottom;++v) for (int u=l;u<=r;++u) {
+                assert(!seen[v][u]);
+                seen[v][u]=true;
+                auto& old=pixels[v][u];
+                auto color=vox::Color(z[k]*256+z[k+1]);
+                k+=2;
+                if (old==vox::aqua && color!=vox::aqua) ++erased;
+                old=color;
+            }
+        }
+        assert(bytes==bus.bytes && writes==bus.writes);
+        assert(full ? bus.commands.size()==90 && bytes==115530 && writes==1950 :
+                      bus.commands.size()<=12 && bytes<=14244);
+        return erased;
+    }
+    int difference(uint32_t ms) const {
+        Reference expected{};
+        vox::face(expected,vox::State::Idle,ms);
+        int count=0;
+        for (int y=0;y<240;++y) for (int x=0;x<240;++x)
+            count+=pixels[y][x]!=expected.pixels[y][x];
+        return count;
+    }
+};
+
+void motion() {
+    IdleBus bus;
+    Painter painter(bus);
+    Memory panel{};
+    int bytes=0,writes=0,unchanged=0,erased=0;
+    for (uint32_t t=0;t<=4000;t+=50) {
+        bus.clearTrace();
+        assert(painter.draw(t));
+        erased+=panel.replay(bus,t==0);
+        assert(!panel.difference(t));
+        if (t==0) {
+            Bus stock;
+            vox::GC9A01<Bus> once(stock);
+            assert(once.showOnce());
+            assert(std::equal(bus.commands.begin(),bus.commands.end(),stock.commands.begin()+6));
+        } else {
+            bytes+=bus.bytes;
+            writes+=bus.writes;
+            if (!bus.bytes) ++unchanged;
+        }
+    }
+    assert(bytes==319312 && writes==5654 && unchanged==47 && erased==7300);
+    // Drop intermediate poses (including an entire blink), cross both clocks,
+    // repeat a pose, and wrap the input counter. Never commit skipped samples.
+    for (uint32_t t:std::vector<uint32_t>{0,1000,3550,63550,3550,3670,4600,7550,8200,8200,
+                                         3350,3750,3899,3900,59999,60000,UINT32_MAX,0}) {
+        bus.clearTrace();
+        assert(painter.draw(t));
+        panel.replay(bus,false);
+        assert(!panel.difference(t));
+        if (t==63550) assert(bus.bytes==9692);
+    }
+    std::printf("PASS: idle seed + 80 samples: %d bytes, %d writes, %d unchanged, %d erased; skips and wrap\n",
+                bytes,writes,unchanged,erased);
+}
+
+void continuity() {
+    IdleBus bus;
+    bus.epoch=0;
+    Painter unknown(bus);
+    bus.epoch=1;
+    assert(!unknown.draw(0) && !bus.calls);
+    Painter owner(bus);
+    assert(owner.draw(0));
+    bus.clearTrace();
+    ++bus.epoch; // retire before an external scene write
+    Memory listening{};
+    vox::face(listening,vox::State::Listening,50);
+    assert(!owner.draw(0) && !owner.draw(50) && !bus.calls);
+
+    // Counterfactual: force the same valid idle patch onto a Listening base.
+    IdleBus other;
+    Painter uninterrupted(other);
+    assert(uninterrupted.draw(0));
+    other.clearTrace();
+    assert(uninterrupted.draw(50));
+    listening.replay(other,false);
+    assert(listening.difference(50)==4773 && listening.pixels[30][120]==vox::rose &&
+           listening.pixels[2][120]==vox::aqua);
+    Painter fresh(bus);
+    assert(fresh.draw(50));
+    listening.replay(bus,true);
+    assert(!listening.difference(50));
+    bus.clearTrace();
+    fresh.invalidate(); // e.g. sleep, reset, mapping change or uncertain cleanup
+    assert(!fresh.draw(50) && !fresh.draw(1000) && !bus.calls);
+    Painter lost(bus);
+    assert(lost.draw(0));
+    bus.clearTrace();
+    bus.epoch=0;
+    assert(!lost.draw(1000));
+    bus.epoch=2; // even a faulty owner restoring the old token cannot revive it
+    assert(!lost.draw(1000) && !bus.calls);
+    std::puts("PASS: stale Listening, fresh seed and terminal invalidation");
+}
+
+// An adversarial sink calls back while the painter samples continuity.
+void interrupt() {
+    struct Interrupt : IdleBus {
+        vox::IdlePainter<Interrupt>* target=nullptr;
+        int at=0;
+        uint32_t idleEpoch() {
+            if (target && calls==at) {
+                auto p=target;
+                target=nullptr;
+                if (!at) assert(!p->draw(50));
+                else p->invalidate();
+            }
+            return epoch;
+        }
+    };
+    for (int at:{0,2}) { // first observation; after CS and D/C, before opcode
+        Interrupt bus;
+        vox::IdlePainter<Interrupt> painter(bus);
+        bus.at=at;
+        bus.target=&painter;
+        assert(!painter.draw(0) && !painter.draw(50));
+        assert(!bus.target && !bus.selected && !bus.writes);
+        assert(bus.calls==(at ? 3 : 0)); // at most release CS
+    }
+}
+
+void idleFaults(bool seed,uint32_t from,uint32_t to,int expected) {
+    for (int fault=0;fault<=expected;++fault) {
+        for (bool retire:{false,true}) {
+            IdleBus bus;
+            Painter painter(bus);
+            if (!seed) {
+                assert(painter.draw(from));
+                bus.clearTrace();
+            }
+            if (retire) bus.retireAfter=fault;
+            else bus.fail=fault;
+            assert(painter.draw(to)==!fault && !bus.selected);
+            if (!fault) {
+                assert(bus.calls==expected);
+                continue;
+            }
+            assert(bus.failed!=retire);
+            assert(bus.calls==fault || (retire && bus.calls==fault+1)); // CS release only
+            int calls=bus.calls;
+            bus.retireAfter=0;
+            assert(!painter.draw(to) && !painter.draw(from) && !painter.draw(to+50));
+            assert(bus.calls==calls);
+        }
+    }
+    std::printf("PASS: %d idle %s bus faults and %d continuity losses\n",
+                expected,seed ? "seed" : "update",expected);
+}
+
 struct Panel {
     bool enabled=false;
     int fail=0, calls=0;
@@ -197,4 +404,10 @@ int main() {
         assert(!display.show(panel) && panel.calls==(fault ? fault : 90));
     }
     std::puts("PASS: idle face, 57600 RGB565 pixels, not-ready and 90 transfer failures");
+    motion();
+    continuity();
+    interrupt();
+    idleFaults(true,0,0,2310);
+    idleFaults(false,3670,4600,274);
+    idleFaults(false,3430,3550,220);
 }

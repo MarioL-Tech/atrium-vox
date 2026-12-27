@@ -40,6 +40,11 @@ conversation and optional dual-input experiments do not run in that application.
   Disposable C3 links with fictional inputs verified the reference table
   and face path together, and its absence from normal `ota-display`
   initialization. Neither reference frame is enabled for installation.
+- [x] [Offline idle motion](gc9a01.md#offline-idle-motion): opt-in host
+  painter reuses the full face and window transport with one bounded tile.
+  Verified all pixels across blinks, glances and skips, with terminal
+  invalidation on errors or lost continuity. A separate C3 object compiled;
+  no application or diagnostic selects it. Wire cost is not device timing.
 - [x] [Embedded Studio update guidance](ota.md#reading-studio-update-status):
   warn before upload about loss of the previous fallback. Distinguish an
   explicit rejection, an uncertain response and staging from trial status.

@@ -17,6 +17,11 @@ class GC9A01 {
     bool attempted=false, configured=false;
 
     bool command(uint8_t cmd,const void* bytes=nullptr,size_t size=0) {
+        return transmit(bus,cmd,bytes,size);
+    }
+
+    template<class> friend class IdlePainter;
+    static bool transmit(Bus& bus,uint8_t cmd,const void* bytes,size_t size) {
         bool ok=bus.select(true) && bus.data(false) && bus.write(&cmd,1);
         auto p=static_cast<const uint8_t*>(bytes);
         if (ok && size) ok=bus.data(true);
