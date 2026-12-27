@@ -97,6 +97,7 @@ sim/talk_clock.hpp
 sim/talk_input.hpp
 sim/talk_launch.py
 sim/talk_pipe.hpp
+sim/talk_reply.hpp
 sim/talk_session.hpp
 sim/virtual.cpp
 sim/virtual.hpp

@@ -533,6 +533,26 @@ the lower bound and both positions after a repeat. Inspect the synthetic
 `build/owner-scroll-*` previews for the first and last lines. This checks
 the UI, not transcription accuracy or Relay integration.
 
+### Reading a long reply
+
+The desktop keeps at most one rendered reply texture per canvas, without
+copying the reply string. Scrolling moves the view over the same pixels.
+Stop leaves the current answer readable. A successful new submission
+discards the texture before the next answer arrives; an unconfirmed
+write leaves the previous card intact. Renderer resets and teardown also
+release it. Above 2,097,152 pixels the answer is drawn normally each frame.
+This cap limits retained pixels, not the initial rendering cost or peak memory.
+
+An isolated software-renderer comparison used fictional text, inert
+speech and anonymous pipes. After Stop, each sample covered 58 steady
+frames after 10 warm-up frames, twice per answer and build. For an
+8,192-byte numbered guide (520 × 3,675 pixels), process CPU fell from
+53.3–53.5% of one core to 3.2–3.4% and refresh rose from about 14 to
+30 frames/s. The 67-byte control stayed near 3% and 30 frames/s.
+All 61 sampled long-answer views matched pixel for pixel, including
+the scroll indicator. These are local synthetic results, not a guarantee
+for other fonts, systems or live conversations.
+
 ### Presentation and Stop timing
 
 Three isolated, text-only runs used a temporary instrumented build,

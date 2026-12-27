@@ -1,8 +1,10 @@
 // Headless Linux regression. Link-time fake clocks, devices and speech;
 // actual SessionCore, callback, endpoint and two anonymous Channel pipes.
 #include "../sim/talk_input.hpp"
+#include "../sim/talk_reply.hpp"
 #include "../sim/talk_session.hpp"
 #include <cassert>
+#include <climits>
 #include <cstdio>
 #include <optional>
 #ifdef NDEBUG
@@ -125,6 +127,7 @@ struct Trial {
     Voice voice;
     Channel channel;
     SessionCore<Voice,Channel,Independent> session;
+    ReplyTexture current;
     int writer,reader;
 
     explicit Trial(bool loud=false,bool conversation=false):session(voice,channel,Time(100s),conversation) {
@@ -154,6 +157,7 @@ struct Trial {
         awake+=elapsed;
         boot+=elapsed;
         session.advance(Clock::now(),session.stage);
+        current.afterAdvance(session.reply);
     }
     void utter() {
         frame();
@@ -168,7 +172,7 @@ struct Trial {
             frame(20ms);
         }
     }
-    void bufferReply() {
+    void bufferReply(const char* answer="Synthetic response.") {
         assert(session.stage==Stage::Decoding);
         frame();
         assert(session.stage==Stage::Waiting);
@@ -178,10 +182,63 @@ struct Trial {
         auto obj=Json::parse(bytes,bytes+n);
         assert(obj.at("type")=="turn.submit");
         auto reply=Json{{"v","atrium.draft1"},{"type","turn.snapshot"},{"request_id",obj.at("request_id")},
-                        {"state","succeeded"},{"reply","Synthetic response."}}.dump()+'\n';
+                        {"state","succeeded"},{"reply",answer}}.dump()+'\n';
         assert(write(writer,reply.data(),reply.size())==ssize_t(reply.size()));
     }
 };
+
+// Opaque handles only. No surfaces, renderer or display.
+struct SDL_Texture { bool released=false; };
+void SDL_DestroyTexture(SDL_Texture* p) {
+    assert(!p->released);
+    p->released=true;
+}
+static void replyLifetime() {
+    auto handle=[](SDL_Texture& t){ return ReplyTexture::Texture(&t,SDL_DestroyTexture); };
+    SDL_Texture first,second,redrawn,final;
+    {
+        Trial t;
+        auto& current=t.current;
+        t.begin();
+        t.utter();
+        t.bufferReply("Gallery one.");
+        t.frame();
+        assert(t.session.reply=="Gallery one.");
+        current.retain(handle(first),520,21);
+        for(int i=0;i<5;++i) t.frame(100ms);
+        t.utter();
+        assert(current.pixels.get()==&first);
+        t.bufferReply("Gallery two.");
+        assert(first.released && !current.pixels && t.session.reply.empty());
+        t.frame();
+        assert(t.session.reply=="Gallery two." && !current.pixels);
+        current.retain(handle(second),520,21);
+        t.session.stopLocal();
+        t.frame();
+        current.event(SDL_KEYDOWN);
+        assert(current.pixels.get()==&second);
+        current.event(SDL_RENDER_TARGETS_RESET);
+        assert(second.released && !current.pixels);
+        current.retain(handle(redrawn),520,21);
+        current.event(SDL_RENDER_DEVICE_RESET);
+        assert(redrawn.released && !current.pixels);
+        current.retain(handle(final),512,4096);
+        assert(current.pixels.get()==&final && current.w==512 && current.h==4096);
+    }
+    assert(final.released);
+    auto rejected=[&](int w,int h){
+        SDL_Texture tmp;
+        ReplyTexture current;
+        current.retain(handle(tmp),w,h);
+        assert(tmp.released && !current.pixels);
+    };
+    rejected(512,4097);
+    rejected(1,2097153);
+    rejected(INT_MAX,INT_MAX);
+    rejected(0,42);
+    rejected(42,0);
+    rejected(-1,-1);
+}
 
 static void lossAt(bool de,Stage phase,OutputFault error) {
     Trial t(true,true);
@@ -550,6 +607,8 @@ static void setupClicks() {
 }
 
 int main() {
+    replyLifetime();
+    std::fprintf(stderr,"PASS: current reply replacement, Stop, reset, teardown and pixel cap\n");
     canvasBounds();
     std::fprintf(stderr,"PASS: complete canvas, client, output, viewport, clip and scale checks\n");
     setupClicks();

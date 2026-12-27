@@ -1,5 +1,6 @@
 #define SDL_MAIN_HANDLED
 #include "talk_input.hpp"
+#include "talk_reply.hpp"
 #include "talk_session.hpp"
 #include "../firmware/display/face.hpp"
 #include <SDL_ttf.h>
@@ -72,6 +73,7 @@ struct Canvas {
     TTF_Font *body,*heading;
     vox::Color pixels[240][240]{};
     const char* faceStatus=nullptr;
+    ReplyTexture current{};
     // Override the caption only on this desktop canvas, not in firmware.
     friend void caption(Canvas& screen,std::string_view label,int top,vox::Color color) {
         vox::caption(screen,screen.faceStatus && top==189 ? screen.faceStatus : label,top,color);
@@ -81,29 +83,36 @@ struct Canvas {
         if(SDL_SetRenderDrawColor(r,c.r,c.g,c.b,255) || SDL_RenderFillRect(r,&b))
             throw std::runtime_error("paint");
     }
+    void label(SDL_Rect b,Scroll* scroll,SDL_Texture* texture,int w,int h) {
+        if(scroll) {
+            scroll->limit=std::max(0,h-b.h);
+            scroll->offset=scroll->startAtEnd ? scroll->limit : std::min(scroll->offset,scroll->limit);
+            scroll->startAtEnd=false;
+            if(scroll->limit) {
+                int thumb=std::max(8,b.h*b.h/h);
+                int top=scroll->offset*(b.h-thumb)/scroll->limit;
+                box({b.x+b.w+5,b.y+top,4,thumb},mint);
+            }
+        }
+        SDL_Rect src{0,scroll ? scroll->offset : 0,std::min(b.w,w),std::min(b.h,h)};
+        b.w=src.w; b.h=src.h;
+        if(!texture || SDL_RenderCopy(r,texture,&src,&b)) throw std::runtime_error("label");
+    }
     void text(SDL_Rect b,const std::string& line,SDL_Color c=paper,bool large=false,Scroll* scroll=nullptr,
-              bool mustFit=false) {
+              bool mustFit=false,ReplyTexture* cache=nullptr) {
         if(line.empty()) { if(scroll) *scroll={}; return; }
+        if(cache && cache->pixels) {
+            label(b,scroll,cache->pixels.get(),cache->w,cache->h);
+            return;
+        }
         auto font=large ? heading : body;
         std::unique_ptr<SDL_Surface,decltype(&SDL_FreeSurface)> s(
             TTF_RenderUTF8_Blended_Wrapped(font,line.c_str(),c,b.w),SDL_FreeSurface);
         if(!s) throw std::runtime_error("text");
         if(mustFit && (s->h>b.h || s->w>b.w)) throw std::runtime_error("disclosure");
-        std::unique_ptr<SDL_Texture,decltype(&SDL_DestroyTexture)> t(
-            SDL_CreateTextureFromSurface(r,s.get()),SDL_DestroyTexture);
-        if(scroll) {
-            scroll->limit=std::max(0,s->h-b.h);
-            scroll->offset=scroll->startAtEnd ? scroll->limit : std::min(scroll->offset,scroll->limit);
-            scroll->startAtEnd=false;
-            if(scroll->limit) {
-                int thumb=std::max(8,b.h*b.h/s->h);
-                int top=scroll->offset*(b.h-thumb)/scroll->limit;
-                box({b.x+b.w+5,b.y+top,4,thumb},mint);
-            }
-        }
-        SDL_Rect src{0,scroll ? scroll->offset : 0,std::min(b.w,s->w),std::min(b.h,s->h)};
-        b.w=src.w; b.h=src.h;
-        if(!t || SDL_RenderCopy(r,t.get(),&src,&b)) throw std::runtime_error("label");
+        ReplyTexture::Texture t(SDL_CreateTextureFromSurface(r,s.get()),SDL_DestroyTexture);
+        label(b,scroll,t.get(),s->w,s->h);
+        if(cache) cache->retain(std::move(t),s->w,s->h);
     }
     void button(Action a,const std::string& title,bool on=false,bool enabled=true) {
         for(auto b:buttons) if(b.action==a) {
@@ -218,9 +227,11 @@ struct Canvas {
                 // Only an ignored submission can rearm without an answer.
                 // Its old result is not a decision on the unconfirmed input.
                 const bool priorIgnore=s.unconfirmedFollowup && s.reply.empty();
-                text(replyText,s.ignored || priorIgnore ?
-                     (german ? "Keine Antwort · vom lokalen Relay ignoriert" : "No reply · ignored by local Relay") :
-                     s.reply.empty() ? "—" : s.reply,paper,false,&reading.reply);
+                if(s.ignored || priorIgnore)
+                    text(replyText,german ? "Keine Antwort · vom lokalen Relay ignoriert" :
+                         "No reply · ignored by local Relay",paper,false,&reading.reply);
+                else if(s.reply.empty()) text(replyText,"—",paper,false,&reading.reply);
+                else text(replyText,s.reply,paper,false,&reading.reply,false,&current);
                 std::string answer=priorIgnore ? (german ? "VORHER · RELAY" : "PREVIOUS · RELAY") :
                     previous && !s.reply.empty() ?
                     (german ? "VORHER · ACTUARIUS" : "PREVIOUS · ACTUARIUS") : "ACTUARIUS";
@@ -342,6 +353,7 @@ int run(const char* model,const char* font,bool live,bool conversation,Time read
                                 "Focus lost or display stalled. Mic off.");
         SDL_Event e;
         while(running && SDL_PollEvent(&e)) {
+            ui.current.event(e.type);
             if(e.type==reviewBoundary) {
                 if(pendingReviews) --pendingReviews;
                 continue;
@@ -429,6 +441,7 @@ int run(const char* model,const char* font,bool live,bool conversation,Time read
            SDL_HasEvent(SDL_AUDIODEVICEREMOVED) || SDL_HasEvent(SDL_KEYDOWN) ||
            SDL_HasEvent(SDL_MOUSEBUTTONDOWN) || SDL_HasEvent(SDL_MOUSEBUTTONUP);
         s.advance(now,stage,pending);
+        ui.current.afterAdvance(s.reply);
         // A successful submission replaces both cards, even for repeated text.
         if(stage==Stage::Decoding && s.stage==Stage::Waiting) reading={};
         SDL_WaitEventTimeout(nullptr,s.running() ? 12 : 32);
