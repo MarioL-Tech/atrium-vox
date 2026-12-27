@@ -1,7 +1,10 @@
 #include "../firmware/esp32c3/main/gc9a01.hpp"
 #include "../firmware/esp32c3/main/idle_painter.hpp"
+#include "../firmware/esp32c3/main/display_window.hpp"
 #include <cassert>
 #include <cstdio>
+#include <future>
+#include <thread>
 #include <type_traits>
 #include <vector>
 
@@ -82,6 +85,7 @@ void injectFailures(int calls) {
     }
 }
 
+void pacing(const Bus&,bool);
 void checkBus() {
     Bus bus;
     vox::GC9A01<Bus> panel(bus);
@@ -153,6 +157,8 @@ void checkBus() {
     injectFailures<decltype(panel)>(bus.calls);
     injectFailures<decltype(diagnostic)>(pattern.calls);
     injectFailures<decltype(face)>(eyes.calls);
+    pacing(pattern,false);
+    pacing(pattern,true);
     std::printf("PASS: GC9A01 R6/pattern/reference eyes: 97/141/141 commands, %d/%d/%d fault positions\n",
                 bus.calls,pattern.calls,eyes.calls);
 }
@@ -362,6 +368,214 @@ void idleFaults(bool seed,uint32_t from,uint32_t to,int expected) {
                 expected,seed ? "seed" : "update",expected);
 }
 
+struct Timer {
+    static constexpr int64_t start=2450000, end=start+2000000;
+    int64_t us=start;
+    int64_t nowUs() const { return us; }
+};
+
+struct TimedBus : IdleBus {
+    Timer timer;
+    std::vector<int64_t> wake;
+    std::vector<int> writeEnds,byteEnds;
+    int pixels=0,opens=0;
+    enum Fault { None, Slow, ClockLost, Backward, ShortReset, EarlyLoss, Expire,
+                 NoRoom, Retire, Interrupt, LateWake, Tail, Close,
+                 OffLate, SleepEdge, SleepFits } fault=None;
+    std::promise<void>* atClose=nullptr;
+    std::future<void>* resume=nullptr;
+
+    uint32_t exclusiveEpoch() const { return epoch; }
+    bool open() { ++opens;return Bus::open(); }
+    void delayMs(unsigned ms) {
+        Bus::delayMs(ms);
+        timer.us+=1000*ms;
+        if (delays.size()==1 && fault==ShortReset) --timer.us;
+        if (delays.size()==4 && fault==EarlyLoss) ++epoch;
+        if (delays.size()==6 && fault==LateWake) timer.us=Timer::end;
+        wake.push_back(timer.us);
+        writeEnds.push_back(writes);
+        byteEnds.push_back(bytes);
+    }
+    bool data(bool active) {
+        bool ok=IdleBus::data(active);
+        if (fault==NoRoom && active && commands.back()[0]==0x2c)
+            timer.us=Timer::end-200000-128;
+        if (!active && !commands.empty() && commands.back()[0]==0x28) {
+            if (fault==SleepEdge) timer.us=Timer::end-150002;
+            if (fault==SleepFits) timer.us=Timer::end-150003;
+        }
+        return ok;
+    }
+    bool write(const uint8_t* p,size_t n) {
+        assert(timer.us>=Timer::start && timer.us+2*int64_t(n)<Timer::end);
+        const bool pixel=payload && commands.back()[0]==0x2c;
+        if (pixel) {
+            assert(timer.us+2*int64_t(n)<Timer::end-200000);
+            ++pixels;
+            if (pixels==1802 && fault==Interrupt) fail=calls+1;
+        }
+        if (!payload && *p==0x28 && fault==Tail) fail=calls+1;
+        if (!IdleBus::write(p,n)) return false;
+        timer.us+=2*int64_t(n);
+        if (!payload && *p==0x28 && fault==OffLate) timer.us=Timer::end-150000;
+        if (pixel && pixels==1) {
+            if (fault==Slow) timer.us+=160000;
+            if (fault==ClockLost) timer.us=-1;
+            if (fault==Backward) timer.us=Timer::start;
+            if (fault==Expire) timer.us=Timer::end;
+            if (fault==Retire) ++epoch;
+        }
+        return true;
+    }
+    bool close() {
+        if (atClose) {
+            atClose->set_value();
+            resume->wait();
+        }
+        return Bus::close() && fault!=Close;
+    }
+};
+using Window=vox::DisplayWindow<TimedBus,Timer>;
+static_assert(sizeof(Window)<4096);
+
+void pacing(const Bus& pattern,bool slow){
+    const auto fault=slow ? TimedBus::Slow : TimedBus::None;
+    TimedBus b;
+    b.fault=fault;
+    Window owner(b,b.timer);
+    assert(!b.calls && !b.opens);
+    assert(owner.display(1,Timer::start));
+    assert(!owner.display(1,b.timer.us) && b.opens==1 && b.closed==1 && !b.selected && !b.on);
+    assert(b.resets==2 && b.timer.us<Timer::end);
+    assert(std::equal(pattern.commands.begin(),pattern.commands.begin()+49,b.commands.begin()));
+    assert(std::equal(pattern.delays.begin(),pattern.delays.begin()+5,b.delays.begin()));
+    assert(std::equal(pattern.waitAfter.begin(),pattern.waitAfter.begin()+5,b.waitAfter.begin()));
+    assert(b.byteEnds[4]==174 && b.delays.back()==150 && b.waitAfter.back()==b.commands.size());
+    assert(std::equal(pattern.commands.end()-2,pattern.commands.end(),b.commands.end()-2));
+
+    Memory panel{};
+    int frames=0,changed=0;
+    bool blink=false,left=false,right=false;
+    // Each gap ends one sample, even when two poses have identical pixels.
+    for (size_t i=4;i+1<b.wake.size();++i) {
+        const bool final=i+2==b.wake.size();
+        IdleBus trace;
+        trace.commands.assign(b.commands.begin()+b.waitAfter[i],
+                              b.commands.begin()+b.waitAfter[i+1]-(final ? 2 : 0));
+        trace.bytes=b.byteEnds[i+1]-b.byteEnds[i]-(final ? 2 : 0);
+        trace.writes=b.writeEnds[i+1]-b.writeEnds[i]-(final ? 2 : 0);
+        panel.replay(trace,frames==0);
+        assert(!panel.difference(uint32_t(b.wake[i]/1000)));
+        if (frames && trace.bytes) ++changed;
+        if (frames) {
+            // Every wake must skip all slots crossed during the previous write.
+            const int64_t elapsed=b.wake[i-1]-Timer::start;
+            int64_t done=elapsed+2*(b.byteEnds[i]-b.byteEnds[i-1]);
+            if (frames==1 && fault==TimedBus::Slow) done+=160000;
+            assert((b.wake[i]-Timer::start)/50000==done/50000+1);
+        }
+        int lo=240,hi=0,top=240,bottom=0;
+        for (int y=0;y<240;++y) for (int x=0;x<120;++x) if (panel.pixels[y][x]==vox::aqua) {
+            lo=std::min(lo,x);hi=std::max(hi,x);
+            top=std::min(top,y);bottom=std::max(bottom,y);
+        }
+        left|=lo+hi<=152;
+        right|=lo+hi>=168 && bottom-top==66;
+        blink|=bottom-top==8;
+        ++frames;
+    }
+    assert(left && right && blink && changed>0);
+    std::printf("PASS: %s integrated idle: %d poses, %d changed patches, %d wire bytes, %d writes, %lld us modeled\n",
+                fault==TimedBus::Slow ? "slow" : "normal",frames,changed,b.bytes,b.writes,
+                static_cast<long long>(b.timer.us-Timer::start));
+}
+
+void cutoffs(){
+    for (auto handoff:std::vector<std::pair<uint32_t,int64_t>>{
+            {0,0},{2,0},{1,1},{1,-50000},{1,-2000000},{1,-Timer::start-1}}) {
+        TimedBus b;
+        Window owner(b,b.timer);
+        assert(!owner.display(handoff.first,Timer::start+handoff.second));
+        assert(!owner.display(1,Timer::start));
+        assert(!b.opens && !b.calls && b.delays.empty());
+    }
+    for (auto fault:{TimedBus::ClockLost,TimedBus::Backward,TimedBus::ShortReset,
+                     TimedBus::EarlyLoss,TimedBus::Expire,TimedBus::NoRoom,TimedBus::Retire,
+                     TimedBus::Interrupt,TimedBus::LateWake,TimedBus::Tail,TimedBus::Close}) {
+        TimedBus b;
+        b.fault=fault;
+        Window owner(b,b.timer);
+        assert(!owner.display(1,Timer::start));
+        assert(b.opens==1 && b.closed==1 && !b.selected);
+        if (fault==TimedBus::ShortReset) assert(!b.resets && !b.writes);
+        else if (fault==TimedBus::EarlyLoss) assert(b.commands.size()==48 && !b.on);
+        else if (fault==TimedBus::NoRoom) assert(!b.pixels && b.on);
+        else if (fault==TimedBus::Interrupt) assert(b.pixels==1802 && b.failed && b.on);
+        else if (fault==TimedBus::LateWake) assert(b.pixels==1800 && b.on);
+        else if (fault==TimedBus::Tail) assert(b.on && b.failed);
+        else if (fault==TimedBus::Close) assert(!b.on);
+        else assert(b.pixels==1 && b.on);
+        int calls=b.calls;
+        b.timer.us=Timer::start;
+        assert(!owner.display(b.epoch,Timer::start) && calls==b.calls);
+        assert(!owner.upload([]{assert(false);}));
+    }
+    std::puts("PASS: stale handoffs, failed clock, epoch loss, FIFO limits, interrupted patch and cleanup");
+}
+
+void lateTail(){
+    for (auto fault:{TimedBus::OffLate,TimedBus::SleepEdge,TimedBus::SleepFits}){
+        TimedBus b;
+        b.fault=fault;
+        Window owner(b,b.timer);
+        bool fits=fault==TimedBus::SleepFits;
+        assert(owner.display(1,Timer::start)==fits);
+        assert(!b.on && b.closed==1 && !b.selected);
+        assert(b.commands.back()[0]==(fits ? 0x10 : 0x28));
+        if (fits) assert(b.delays.back()==150 && b.timer.us==Timer::end-1);
+        assert(!owner.display(1,b.timer.us));
+    }
+    std::puts("PASS: delayed off, sleep issue at the exact reserve and one microsecond earlier");
+}
+
+void contention(){
+    for (bool uploadFirst:{false,true}){
+        TimedBus b;
+        Window owner(b,b.timer);
+        std::promise<void> entered,release;
+        auto wait=release.get_future();
+        int selections=0,contenders=0;
+        bool staged=false;
+        if (!uploadFirst) {
+            b.atClose=&entered;
+            b.resume=&wait;
+        }
+        std::thread first([&]{
+            if (uploadFirst) assert(owner.upload([&]{
+                ++selections;
+                entered.set_value(); // selection succeeded; reply held
+                wait.wait();
+                staged=true; // assume a lost reply; no transport or receipt test
+            }));
+            else assert(owner.display(1,Timer::start));
+        });
+        entered.get_future().wait();
+        auto contender=[&]{++contenders;};
+        assert(!staged && selections==int(uploadFirst));
+        assert(!owner.upload(contender) && !owner.display(1,Timer::start));
+        release.set_value();
+        first.join();
+        assert(!owner.display(1,Timer::start));
+        assert(staged==uploadFirst && selections==int(uploadFirst));
+        assert(b.opens==int(!uploadFirst) && !contenders);
+        assert(owner.upload(contender)==!uploadFirst);
+        assert(!owner.upload(contender) && contenders==int(!uploadFirst));
+    }
+    std::printf("PASS: exclusion through cleanup and held selection, zero contenders (%zu-byte host runner)\n",
+                sizeof(Window));
+}
+
 struct Panel {
     bool enabled=false;
     int fail=0, calls=0;
@@ -410,4 +624,7 @@ int main() {
     idleFaults(true,0,0,2310);
     idleFaults(false,3670,4600,274);
     idleFaults(false,3430,3550,220);
+    cutoffs();
+    lateTail();
+    contention();
 }

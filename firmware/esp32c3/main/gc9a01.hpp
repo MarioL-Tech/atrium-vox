@@ -21,6 +21,7 @@ class GC9A01 {
     }
 
     template<class> friend class IdlePainter;
+    template<class,class> friend class DisplayWindow;
     static bool transmit(Bus& bus,uint8_t cmd,const void* bytes,size_t size) {
         bool ok=bus.select(true) && bus.data(false) && bus.write(&cmd,1);
         auto p=static_cast<const uint8_t*>(bytes);

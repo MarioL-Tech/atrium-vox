@@ -45,6 +45,10 @@ conversation and optional dual-input experiments do not run in that application.
   Verified all pixels across blinks, glances and skips, with terminal
   invalidation on errors or lost continuity. A separate C3 object compiled;
   no application or diagnostic selects it. Wire cost is not device timing.
+- [x] [Offline screen window](gc9a01.md#offline-screen-window) joins pinned
+  setup, one seed, timed motion, retirement and cleanup under a fake owner.
+  Verified slow and failed transfers, slot skipping and exclusion against
+  a simulated upload. No live trigger, firmware selection or physical cutoff.
 - [x] [Embedded Studio update guidance](ota.md#reading-studio-update-status):
   warn before upload about loss of the previous fallback. Distinguish an
   explicit rejection, an uncertain response and staging from trial status.

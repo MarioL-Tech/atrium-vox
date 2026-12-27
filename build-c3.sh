@@ -49,7 +49,7 @@ mkdir -p "$out"
 python3 "$src/check.py"
 case "$mode" in
   display-test)
-    "${CXX:-c++}" -std=c++17 -Os -Wall -Wextra -Werror -fno-exceptions -fno-rtti \
+    "${CXX:-c++}" -std=c++17 -Os -Wall -Wextra -Werror -fno-exceptions -fno-rtti -pthread \
       tests/display_first.cpp -o "$out/host-display-first"
     "$out/host-display-first"
     exit ;;
