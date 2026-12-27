@@ -32,6 +32,14 @@ using namespace vox::setup;
 constexpr auto usbWait=pdMS_TO_TICKS(250);
 constexpr EventBits_t online=1, stopped=2;
 EventGroupHandle_t events;
+#ifdef VOX_OTA
+constexpr EventBits_t interrupted=4;
+vox::update::Health::Link observeLink(bool consume) {
+    // ClearBits returns the snapshot from before clearing, under one lock.
+    const auto bits=consume ? xEventGroupClearBits(events,interrupted) : xEventGroupGetBits(events);
+    return {bool(bits&online),bool(bits&interrupted)};
+}
+#endif
 nvs_handle_t store;
 Stored saved;
 Settings trial;
@@ -70,8 +78,14 @@ void check(esp_err_t result) {
 void event(void*,esp_event_base_t base,int32_t id,void*) {
     if (base==IP_EVENT && id==IP_EVENT_STA_GOT_IP) xEventGroupSetBits(events,online);
     if (base!=WIFI_EVENT) return;
-    if (id==WIFI_EVENT_STA_DISCONNECTED || id==WIFI_EVENT_STA_STOP)
+    if (id==WIFI_EVENT_STA_DISCONNECTED || id==WIFI_EVENT_STA_STOP) {
         xEventGroupClearBits(events,online);
+#ifdef VOX_OTA
+        // The default event loop serializes this with GOT_IP. Readers in
+        // the gap see offline; a later GOT_IP must not erase the loss.
+        xEventGroupSetBits(events,interrupted);
+#endif
+    }
     if (id==WIFI_EVENT_STA_STOP || id==WIFI_EVENT_AP_STOP)
         xEventGroupSetBits(events,stopped);
 }
@@ -359,7 +373,8 @@ extern "C" void app_main() {
             esp_restart();
         }
         // A failed display trial keeps status available but cannot confirm.
-        if (displayOK) vox::update::checkHealth(connected,localServer.running());
+        // Sample again after any server start, not from the earlier copy.
+        if (displayOK) vox::update::checkHealth(observeLink,[]{ return localServer.running(); });
 #endif
 #endif
         char c=0;

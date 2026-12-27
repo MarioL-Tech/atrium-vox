@@ -30,6 +30,105 @@ struct Flash {
     bool select(){ assert(finished && !aborted); selected=fail!=4; return selected; }
 };
 
+namespace {
+constexpr int64_t firstUs=1000999, intervalUs=15000000, dueUs=firstUs+intervalUs;
+
+struct Trial {
+    Health health;
+    Health::Link link{true,false};
+    bool serving=true;
+    int marks=0;
+    enum Edge { None, DuringStart, DuringSample, ServerGone, Offline, AfterAdmission };
+
+    void reconnect() {
+        link={false,true}; // station disconnect or stop
+        link.online=true;  // GOT_IP does not clear the interruption
+    }
+    bool check(int64_t now,Edge edge=None) {
+        auto observe=[&](bool consume){
+            // Offline between the callback's clear and latch operations.
+            if (!consume && edge==Offline) link.online=false;
+            auto snapshot=link;
+            if (consume) link.interrupted=false;
+            return snapshot;
+        };
+        auto clock=[&]{
+            if (edge==DuringSample) reconnect();
+            if (edge==ServerGone) serving=false;
+            return now;
+        };
+        if (edge==DuringStart) {
+            reconnect(); // after the loop's online copy, before start returns
+            serving=true;
+        }
+        if (!health.ready(observe,[&]{return serving;},clock)) return false;
+        if (edge==AfterAdmission) link={false,true};
+        ++marks;
+        return true;
+    }
+    void finishFrom(int64_t anchor) {
+        assert(!check(anchor+intervalUs-1) && marks==0);
+        assert(check(anchor+intervalUs) && marks==1);
+    }
+};
+
+void checkTrial(){
+    Trial normal,zero;
+    assert(!normal.check(firstUs) && !normal.check(dueUs-999));
+    normal.finishFrom(firstUs);
+    assert(!zero.check(0));
+    zero.finishFrom(0);
+
+    Trial starting;
+    starting.serving=false;
+    assert(!starting.check(firstUs));
+    assert(!starting.check(dueUs,Trial::DuringStart));
+    starting.finishFrom(dueUs);
+
+    Trial missing;
+    assert(!missing.check(firstUs));
+    missing.serving=false;
+    assert(!missing.check(dueUs));
+    missing.serving=true;
+    assert(!missing.check(dueUs+1));
+    missing.finishFrom(dueUs+1);
+
+    Trial stale;
+    assert(!stale.check(firstUs));
+    stale.link={false,true}; // disconnect after the loop's connected copy
+    assert(!stale.check(dueUs));
+    stale.link.online=true;
+    assert(!stale.check(dueUs+1));
+    stale.finishFrom(dueUs+1);
+
+    Trial restored;
+    assert(!restored.check(firstUs));
+    restored.reconnect();
+    restored.reconnect();
+    assert(!restored.check(dueUs));
+    restored.finishFrom(dueUs);
+
+    for (auto edge:{Trial::DuringSample,Trial::ServerGone,Trial::Offline}) {
+        Trial failed;
+        assert(!failed.check(firstUs) && !failed.check(dueUs,edge));
+        failed.serving=true;
+        failed.link.online=true;
+        assert(!failed.check(dueUs+1));
+        failed.finishFrom(dueUs+1);
+    }
+    for (int64_t invalid:{int64_t(-1),firstUs+1}) {
+        Trial clock;
+        assert(!clock.check(firstUs) && !clock.check(firstUs+2));
+        assert(!clock.check(invalid) && !clock.check(dueUs));
+        clock.finishFrom(dueUs);
+    }
+    Trial late;
+    assert(!late.check(firstUs) && late.check(dueUs,Trial::AfterAdmission));
+    assert(!late.link.online && late.marks==1); // no recall after the final snapshot
+    std::puts("PASS: observed trial continuity, server start, clock, final admission and late loss");
+}
+}
+
 int main(int argc,char** argv){
     assert(argc==4);
     auto package=load(argv[1]),key=load(argv[2]),other=load(argv[3]);
@@ -71,9 +170,6 @@ int main(int argc,char** argv){
     Flash interrupted;
     corrupt.pop_back();
     assert(exercise(corrupt,key,1,interrupted,size)==Result::Interrupted && interrupted.aborted);
-    Health h;
-    assert(!h.ready(100,true,true) && !h.ready(15099,true,true));
-    assert(!h.ready(15100,false,true) && !h.ready(32000,true,false));
-    assert(!h.ready(33000,true,true) && h.ready(48000,true,true));
+    checkTrial();
     std::puts("PASS: verified upload, wrong signer/target/version, corruption, interruption, storage errors, health gate");
 }

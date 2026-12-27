@@ -52,6 +52,10 @@ conversation and optional dual-input experiments do not run in that application.
   Motion waits now round up to the supplied tick and check the original
   slot. Both previously failing simulated 100 Hz phases reach off/sleep;
   an early wake stops without drawing or retrying.
+- [x] [Local trial health](ota.md#reading-studio-update-status) restarts
+  the 15-second interval after a station loss observed between polls.
+  Host checks cover server start, clock regression and final admission,
+  not live connectivity or rollback. The 90-second reset request remains.
 - [x] [Embedded Studio update guidance](ota.md#reading-studio-update-status):
   warn before upload about loss of the previous fallback. Distinguish an
   explicit rejection, an uncertain response and staging from trial status.

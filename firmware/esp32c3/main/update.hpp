@@ -82,11 +82,28 @@ Result install(size_t total,uint32_t current,const Byte* key,size_t keySize,
 }
 
 struct Health {
-    uint32_t goodSince=0;
-    bool ready(uint32_t uptimeMs,bool connected,bool serving) {
-        if (!connected || !serving) goodSince=0;
-        else if (!goodSince) goodSince=uptimeMs;
-        return goodSince && uptimeMs-goodSince>=15000;
+    struct Link { bool online, interrupted; };
+
+    // One consumer, also the sole owner of server start/stop. The first
+    // observation consumes any latched loss, not the online bit.
+    template<class Observe,class Running,class Clock>
+    bool ready(Observe observe,Running running,Clock nowUs) {
+        const Link first=observe(true);
+        if (!first.online || !running()) return reset();
+        const int64_t now=nowUs();
+        if (now<0 || now<lastUs) return reset();
+        lastUs=now;
+        if (first.interrupted || sinceUs<0) sinceUs=now;
+        if (now-sinceUs<15000000) return false;
+
+        if (!running()) return reset();
+        // Final non-consuming snapshot is admission, not flash completion.
+        const Link last=observe(false);
+        if (!last.online || last.interrupted) return reset();
+        return true;
     }
+private:
+    int64_t sinceUs=-1,lastUs=-1;
+    bool reset() { sinceUs=lastUs=-1; return false; }
 };
 }

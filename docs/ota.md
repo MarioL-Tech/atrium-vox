@@ -84,12 +84,26 @@ LAN identity. The editor prevents settings writes during trial. Future firmware
 must keep NVS backward compatible until confirmation. A failed transfer can
 erase the inactive slot, not the running app.
 
-On a pending-verification boot a 90-second timer requests a reset unless the
-station and LAN server stay up for 15 seconds and the application is marked
-valid. An unconfirmed reset is intended to trigger ESP-IDF rollback. This
-tests local readiness, not a successful browser login. A prolonged Wi-Fi
-outage may cause rollback. The timer cannot recover all hardware hangs.
-A reset after confirmation is not an automatic rollback.
+On a pending-verification boot a 90-second timer requests a reset if the
+trial is still pending when its callback runs. It is not a hard cutoff for
+confirmation and cannot recover all hardware hangs. An unconfirmed reset
+is intended to trigger ESP-IDF rollback. A reset after confirmation is not
+an automatic rollback.
+
+**The stricter continuity check is for future builds, not installed
+release 6.** R6 samples the connection and can miss a loss between polls.
+The new check starts after server startup, with an observed station IP
+and a running HTTPS server handle. It requires 15 full seconds on the
+microsecond clock. A delivered station disconnect or stop restarts the
+interval even if the IP returns between polls. Missing readiness, an invalid
+or regressing clock, or a failed final check also requires a fresh interval.
+The application rechecks the handle and makes its decision at the final
+station event snapshot. A later loss cannot recall that decision.
+
+This checks callbacks and local state, not uninterrupted radio connectivity,
+a responding HTTPS endpoint or a successful browser login. The interval
+can restart without extending the reset timer. **After an update from
+release 6, an unconfirmed trial may revert to the R6 display build.**
 
 ### Optional seven-pin display
 
@@ -116,7 +130,7 @@ The display variant attempts one static idle face (two turquoise eyes
 and a ring) per boot before radio startup. No backlight pin, microphone
 or speaker is used. A detected initialization, transfer or cleanup error
 prevents trial confirmation but leaves the network and USB status paths
-available. The normal 90-second deadline applies. Even on success the
+available. The same 90-second reset timer applies. Even on success the
 station and HTTPS service must still pass their full health interval.
 The write-only interface cannot detect a missing panel, dark backlight,
 incorrect colors or invisible pixels. **A blank screen does not imply

@@ -53,8 +53,9 @@ inline void boot() {
         esp_timer_start_once(deadline,90000000)!=ESP_OK) esp_restart();
 }
 
-inline void checkHealth(bool online,bool serving) {
-    if (!trial || !health.ready(uint32_t(esp_timer_get_time()/1000),online,serving)) return;
+template<class Observe,class Running>
+inline void checkHealth(Observe observe,Running running) {
+    if (!trial || !health.ready(observe,running,[]{ return esp_timer_get_time(); })) return;
     if (esp_ota_mark_app_valid_cancel_rollback()!=ESP_OK) esp_restart();
     trial=false;
     esp_timer_stop(deadline);
