@@ -6,7 +6,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
-#if !VOX_DISPLAY_FIRST || !VOX_OTA || !VOX_LAN || !CONFIG_IDF_TARGET_ESP32C3 || \
+#if (VOX_DISPLAY_FIRST + VOX_EYES_REVIEW != 1) || !VOX_OTA || !VOX_LAN || !CONFIG_IDF_TARGET_ESP32C3 || \
     !CONFIG_ESP_CONSOLE_NONE || !CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
 #error "Display requires the silent rollback-capable C3 OTA target"
 #endif

@@ -4,9 +4,13 @@ set -euo pipefail
 cd "$(dirname "$0")"
 src="$PWD/firmware/esp32c3"
 out="$PWD/build/esp32c3"
-export VOX_ONBOARD=0 VOX_LAN=0 VOX_OTA=0 VOX_DISPLAY_FIRST=0
+export VOX_ONBOARD=0 VOX_LAN=0 VOX_OTA=0 VOX_DISPLAY_FIRST=0 VOX_EYES_REVIEW=0
 mode=${1:-build}
-if [[ $mode == ota-display ]]; then
+if [[ $mode == eyes-review ]]; then
+  # Review-only link. Never enter a managed release directory.
+  export VOX_EYES_REVIEW=1 VOX_RELEASE=1
+  mode=ota
+elif [[ $mode == ota-display ]]; then
   export VOX_DISPLAY_FIRST=1
   mode=ota
 fi
@@ -30,13 +34,18 @@ if [[ $mode == setup || $mode == lan || $mode == ota ]]; then
         exit 1
       fi
       out="$PWD/build/esp32c3-ota-$VOX_RELEASE"
+      variant=$VOX_DISPLAY_FIRST
+      if [[ $VOX_EYES_REVIEW == 1 ]]; then
+        out="$PWD/build/esp32c3-eyes-review"
+        variant=eyes-review
+      fi
       # The managed signer uses one canonical directory per release.
       # Never reuse an IDF cache across variants, or repurpose an old build.
       if [[ ! -e $out ]]; then
         mkdir -p "$PWD/build"
         mkdir "$out"
-        printf '%s\n' "$VOX_DISPLAY_FIRST" > "$out/display.variant"
-      elif [[ -L $out || ! -f $out/display.variant || $(<"$out/display.variant") != "$VOX_DISPLAY_FIRST" ]]; then
+        printf '%s\n' "$variant" > "$out/display.variant"
+      elif [[ -L $out || ! -f $out/display.variant || $(<"$out/display.variant") != "$variant" ]]; then
         echo 'Fresh OTA directory required; refusing a legacy or different display variant.' >&2
         exit 1
       fi
@@ -52,6 +61,9 @@ case "$mode" in
     "${CXX:-c++}" -std=c++17 -Os -Wall -Wextra -Werror -fno-exceptions -fno-rtti -pthread \
       tests/display_first.cpp -o "$out/host-display-first"
     "$out/host-display-first"
+    "${CXX:-c++}" -std=c++17 -Os -Wall -Wextra -Werror -fno-exceptions -fno-rtti -pthread \
+      tests/eyes_review.cpp "$src/main/eyes_owner.cpp" -o "$out/host-eyes-review"
+    "$out/host-eyes-review"
     exit ;;
   ota-test)
     "${CXX:-c++}" -std=c++17 -Os -Wall -Wextra -Werror tests/update.cpp \
@@ -75,7 +87,7 @@ case "$mode" in
     node tests/firmware.cjs
     exit ;;
   build|setup|lan|ota) ;;
-  *) echo 'Usage: bash build-c3.sh [test|display-test|lan-test|ota-test|build|setup|lan|ota|ota-display]' >&2; exit 2 ;;
+  *) echo 'Usage: bash build-c3.sh [test|display-test|lan-test|ota-test|build|setup|lan|ota|ota-display|eyes-review]' >&2; exit 2 ;;
 esac
 if ! command -v idf.py >/dev/null || ! command -v riscv32-esp-elf-g++ >/dev/null; then
   echo 'Activate ESP-IDF with the ESP32-C3 toolchain first. No native image built.' >&2

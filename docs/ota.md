@@ -137,6 +137,39 @@ incorrect colors or invisible pixels. **A blank screen does not imply
 rollback.** Check the release and trial state independently; never retry
 an ambiguous upload.
 
+### Eyes review only
+
+The [inert link check](gc9a01.md#inert-c3-integration) does not change
+either release variant or installed firmware. **R6 can still drive the
+panel if selected again, including on rollback.** Do not install the
+review build or use it for recovery.
+
+The review requires local station and server readiness, no pending trial
+or staged update, and exclusive access against the uploader. A trial
+must pass normal health confirmation. An already VALID restart does
+**not** get another 15-second trial interval. After confirmation, a
+station disconnect or stop remains latched for the rest of that boot,
+even on reconnect. A server-only stop blocks readiness while stopped
+but does not set that latch.
+
+The C3 adapter checks the running and selected slot against two distinct
+CRC-checked OTA sequences, both explicitly VALID. It brackets measurement
+with layout checks, verifies both app images and hashes each measured
+length including the appended ESP digest. The synthetic action binds
+that review to a fresh boot nonce; the candidate measures again before
+display. Matching bytes, including those of the alternate slot, prove
+neither independent provenance nor a safe or successful boot. How to
+authenticate an independent owner action against audited images remains
+undecided. This is not a new attestation or activation API.
+
+An upload cannot reserve during measurement or display, including bus
+cleanup. A known pre-render denial leaves one update opportunity, as
+does a successful sequence with clean close. Failure once handed to the
+renderer seals both paths for this boot. A winning upload reservation
+blocks display and any further upload this boot **even on pre-erase
+rejection** or lost reply. These restrictions are for inert review
+only, not a change to shipping recovery policy.
+
 ## Managed local signing (optional Linux workflow)
 
 For a trusted single-user workstation with OpenSSL 3 and user-scoped

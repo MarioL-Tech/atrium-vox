@@ -48,6 +48,9 @@ firmware/esp32c3/main/CMakeLists.txt
 firmware/esp32c3/main/browsers.hpp
 firmware/esp32c3/main/display_first.hpp
 firmware/esp32c3/main/display_window.hpp
+firmware/esp32c3/main/eyes_owner.cpp
+firmware/esp32c3/main/eyes_review.hpp
+firmware/esp32c3/main/eyes_review_c3.hpp
 firmware/esp32c3/main/gc9a01.hpp
 firmware/esp32c3/main/gc9a01_c3.hpp
 firmware/esp32c3/main/gc9a01_reference.hpp
@@ -116,6 +119,7 @@ tests/check.cpp
 tests/conversation.cpp
 tests/display_first.cpp
 tests/dual_speech.cpp
+tests/eyes_review.cpp
 tests/firmware.cjs
 tests/german_score.hpp
 tests/greetings.cpp

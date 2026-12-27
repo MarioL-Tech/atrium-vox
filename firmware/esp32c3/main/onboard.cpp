@@ -18,6 +18,8 @@
 #endif
 #ifdef VOX_DISPLAY_FIRST
 #include "gc9a01_c3.hpp"
+#elif defined(VOX_EYES_REVIEW)
+#include "eyes_review_c3.hpp"
 #endif
 
 #if !CONFIG_IDF_TARGET_ESP32C3 || !CONFIG_ESP_CONSOLE_NONE || !CONFIG_LOG_DEFAULT_LEVEL_NONE
@@ -47,6 +49,21 @@ bool editing=false;
 esp_netif_t* sta=nullptr;
 #ifdef VOX_LAN
 lan::Server localServer;
+#endif
+#ifdef VOX_EYES_REVIEW
+// Only the application task may review or act. No HTTP, USB or paired
+// browser handler supplies an owner action. Never share the boot renderer.
+struct EyesBoard : vox::eyes::Measurement {
+    TaskHandle_t task=nullptr;
+    bool stable() const {
+        const auto link=observeLink(false);
+        return task==xTaskGetCurrentTaskHandle() && !vox::update::trial &&
+               !vox::update::staged && localServer.running() && link.online && !link.interrupted;
+    }
+} eyesBoard;
+vox::C3DisplayBus eyesBus;
+vox::eyes::Candidate<vox::C3DisplayBus,EyesBoard> eyes(eyesBus,eyesBoard);
+bool activateEyes() { return eyes.activate(); }
 #endif
 std::atomic<bool> submitted{false};
 extern const char page[] asm("_binary_setup_html_start");
@@ -217,6 +234,13 @@ esp_err_t receive(httpd_req_t* req) {
         }
         if (View(req->uri)=="/firmware") {
             if (View(type)!="application/octet-stream") return ESP_FAIL;
+#ifdef VOX_EYES_REVIEW
+            if (!eyes.beginUpdate()) {
+                httpd_resp_set_status(req,"409 Conflict");
+                reply(req,"Firmware transition in progress.");
+                return ESP_FAIL;
+            }
+#endif
             auto result=vox::update::upload(req);
             if (result!=vox::update::Result::Staged) {
                 httpd_resp_set_status(req,result==vox::update::Result::Storage ?
@@ -356,6 +380,9 @@ extern "C" void app_main() {
     bool attempted=false;
 #endif
     Pairing pairing;
+#ifdef VOX_EYES_REVIEW
+    eyesBoard.task=xTaskGetCurrentTaskHandle();
+#endif
     auto last=xTaskGetTickCount();
     for (;;) {
 #ifdef VOX_LAN
@@ -375,6 +402,9 @@ extern "C" void app_main() {
         // A failed display trial keeps status available but cannot confirm.
         // Sample again after any server start, not from the earlier copy.
         if (displayOK) vox::update::checkHealth(observeLink,[]{ return localServer.running(); });
+#ifdef VOX_EYES_REVIEW
+        if (eyesBoard.stable()) eyes.prepare(activateEyes);
+#endif
 #endif
 #endif
         char c=0;

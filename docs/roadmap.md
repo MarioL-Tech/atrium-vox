@@ -67,6 +67,13 @@ conversation and optional dual-input experiments do not run in that application.
   an HTTP 409 on Save. Inert page tests distinguish a lost Save response
   from a conflict and preserve separate upload progress and receipts.
   This neither identifies every reboot nor changes the server.
+- [x] [Inert C3 integration](gc9a01.md#inert-c3-integration) links the
+  pinned static face behind a disconnected owner adapter. The host checks
+  synthetic approval, changed images, late On/hold/sleep and exclusion
+  through cleanup. Disposable C3 links verified all three selections
+  and rollback configuration, not physical operation or boot recovery.
+- [ ] Decide how an explicit owner action would authenticate the reviewed
+  images for this boot. No paired administrator or automatic trigger.
 - [ ] Keep the affected assembly off. Check continuity unpowered and
   establish module-specific initialization compatibility. Validate addressing, color
   order, inversion and panel visibility on the intended module.

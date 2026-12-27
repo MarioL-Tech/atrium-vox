@@ -64,10 +64,14 @@ if len(sys.argv) > 1:
                 sys.exit("Missing rollback configuration")
             if "VOX_DISPLAY_FIRST" in os.environ:
                 variant = os.environ["VOX_DISPLAY_FIRST"]
+                review = os.environ.get("VOX_EYES_REVIEW", "0")
                 commands = json.loads((out/"compile_commands.json").read_text())
                 apps = [shlex.split(c["command"]) for c in commands
                         if Path(c["file"]).name == "onboard.cpp"]
-                if (variant not in ("0", "1") or len(apps) != 1 or
+                if (review not in ("0", "1") or variant not in ("0", "1") or len(apps) != 1 or
+                        (review == "1" and (variant != "0" or out.name != "esp32c3-eyes-review")) or
+                        [a for a in apps[0] if a.startswith("-DVOX_EYES_REVIEW")] !=
+                        (["-DVOX_EYES_REVIEW=1"] if review == "1" else []) or
                         not {"-DVOX_OTA=1", "-DVOX_LAN=1"}.issubset(apps[0]) or
                         [a for a in apps[0] if a.startswith("-DVOX_DISPLAY_FIRST")] !=
                         (["-DVOX_DISPLAY_FIRST=1"] if variant == "1" else [])):
