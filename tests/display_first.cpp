@@ -69,12 +69,12 @@ struct Bus {
     }
 };
 
-template<bool Diagnostic>
+template<class Controller>
 void injectFailures(int calls) {
     for (int fault=1;fault<=calls;++fault) {
         Bus broken;
         broken.fail=fault;
-        vox::GC9A01<Bus,Diagnostic> test(broken);
+        Controller test(broken);
         assert(!test.showOnce() && !test.showOnce());
         assert(broken.failed && broken.calls==fault && broken.closed==(fault==1 ? 0 : 1));
     }
@@ -137,10 +137,22 @@ void checkBus() {
             assert(cmd[1+2*p]*256+cmd[2+2*p]==color);
         }
     }
-    injectFailures<false>(bus.calls);
-    injectFailures<true>(pattern.calls);
-    std::printf("PASS: GC9A01 R6/reference: 97/141 commands, %d/%d fault positions\n",
-                bus.calls,pattern.calls);
+    // Same reset, pinned reference bytes, waits and off/sleep tail as the
+    // pattern. The entire window stream must match the renderer checked above.
+    Bus eyes;
+    vox::GC9A01<Bus,true,vox::ReferenceFrame::IdleFace> face(eyes);
+    assert(face.showOnce() && !face.showOnce());
+    assert(!eyes.on && eyes.closed==1 && eyes.resets==2 && eyes.calls==pattern.calls);
+    assert(eyes.delays==pattern.delays && eyes.waitAfter==pattern.waitAfter);
+    assert(eyes.commands.size()==pattern.commands.size());
+    assert(std::equal(pattern.commands.begin(),pattern.commands.begin()+49,eyes.commands.begin()));
+    assert(std::equal(bus.commands.begin()+init.size(),bus.commands.end()-1,eyes.commands.begin()+49));
+    assert(std::equal(pattern.commands.begin()+139,pattern.commands.end(),eyes.commands.begin()+139));
+    injectFailures<decltype(panel)>(bus.calls);
+    injectFailures<decltype(diagnostic)>(pattern.calls);
+    injectFailures<decltype(face)>(eyes.calls);
+    std::printf("PASS: GC9A01 R6/pattern/reference eyes: 97/141/141 commands, %d/%d/%d fault positions\n",
+                bus.calls,pattern.calls,eyes.calls);
 }
 
 struct Panel {

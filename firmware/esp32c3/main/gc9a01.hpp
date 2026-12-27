@@ -3,11 +3,15 @@
 #include "gc9a01_reference.hpp"
 
 namespace vox {
+enum class ReferenceFrame { Pattern, IdleFace };
+
 // Write-only candidate. A completed transfer is not panel identification
-// or proof of visibility. The reference diagnostic is not selected by
+// or proof of visibility. Neither offline reference frame is selected by
 // the application; the default still models the R6 wire sequence.
-template<class Bus,bool Diagnostic=false>
+template<class Bus,bool Diagnostic=false,ReferenceFrame Frame=ReferenceFrame::Pattern>
 class GC9A01 {
+    static_assert(Diagnostic || Frame==ReferenceFrame::Pattern,
+                  "Reference frame selection requires the offline diagnostic");
     Bus& bus;
     DisplayFirst frame;
     bool attempted=false, configured=false;
@@ -33,7 +37,7 @@ class GC9A01 {
             if (entry.delayMs) bus.delayMs(entry.delayMs);
         }
         configured=true;
-        const bool sent=frame.show<true>(*this);
+        const bool sent=frame.show<Frame==ReferenceFrame::Pattern>(*this);
         configured=false;
         if (!sent) return false;
         // Bound the successful diagnostic, not power or physical exposure.

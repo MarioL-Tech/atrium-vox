@@ -31,8 +31,15 @@ conversation and optional dual-input experiments do not run in that application.
   template uses four quadrants with an off-center white cross.
 - [x] [Pinned controller comparison and diagnostic](gc9a01.md): 47 of
   49 command/argument records match between the reference drivers.
-  The offline Adafruit variant was compiled as a C3 object only. Its
-  141 commands and 2,602 injected failures passed host checks; no install.
+  The offline pattern's 141 commands and 2,602 injected failures passed
+  host checks. A disposable C3 link selected it with fictional inputs.
+- [x] [Reference initialization with idle eyes](gc9a01.md#candidate-not-a-release):
+  a separate offline opt-in retains the pattern's initialization, waits
+  and off/sleep requests. The fake bus matched all 57,600 idle pixels
+  and rejected a second attempt after success or any injected failure.
+  Disposable C3 links with fictional inputs verified the reference table
+  and face path together, and its absence from normal `ota-display`
+  initialization. Neither reference frame is enabled for installation.
 - [x] [Embedded Studio update guidance](ota.md#reading-studio-update-status):
   warn before upload about loss of the previous fallback. Distinguish an
   explicit rejection, an uncertain response and staging from trial status.
