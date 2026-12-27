@@ -3,6 +3,7 @@ const $=id=>document.getElementById(id);
 const form=$("prefs"), fields=form.elements;
 const lan=location.protocol==="https:";
 let pollTimer, paired=false, updating=false;
+let ota=null;
 const headers=()=>lan ? {"X-Vox-Client":"Studio"} : {};
 const credentials=()=>paired ? "same-origin" : "omit";
 let invitationTimer, generation=0;
@@ -60,6 +61,52 @@ async function session(value){
   return fetch("/session",{method:"POST",headers:{...headers(),"X-Vox-Pair":value},
     credentials:"same-origin",redirect:"error",cache:"no-store"});
 }
+// One review per OTA document. A later matching poll cannot restore it.
+const reloadMessage="Device status changed. Reload Studio to review firmware and settings.";
+function retireFirmware(){
+  ota.retired=true;
+  ota.candidate=null;
+  $("package").value="";
+  $("package").disabled=$("install").disabled=form.querySelector("button").disabled=true;
+  $("trial").hidden=$("stats").hidden=true;
+  $("firmware").hidden=false;
+  $("release").textContent="Firmware · reload required";
+  $("connection").textContent=$("result").textContent=updating ?
+    "Device status changed. Check the upload status under Firmware before reloading Studio." : reloadMessage;
+  // An issued upload has its own progress and receipt, even on a lost reply.
+  if(!updating) $("updateStatus").textContent=reloadMessage;
+}
+function reconcileFirmware(){
+  const {info,last}=ota;
+  if(!info || !last || ota.retired) return;
+  if(info.release!==last.release) return retireFirmware();
+  if(!info.trial && !ota.ready){
+    ota.ready=true;
+    offerPackage(info);
+  }
+}
+function observeDevice(data){
+  if(ota.retired) return;
+  const last=ota.last;
+  if(!Number.isInteger(data?.release) || data.release<1 || data.release>999999999 ||
+     !["A","B"].includes(data.slot) || !Number.isSafeInteger(data.uptime) || data.uptime<0 ||
+     (last && (data.release!==last.release || data.slot!==last.slot || data.uptime<last.uptime)))
+    return retireFirmware();
+  ota.last=data;
+  reconcileFirmware();
+}
+function showDiagnostics(data){
+  if(ota) observeDevice(data);
+  if(updating || ota?.retired) return;
+  const s=data.uptime;
+  $("version").textContent=data.release ? data.release+" · slot "+data.slot : "LAN";
+  $("uptime").textContent=Math.floor(s/3600)+"h "+Math.floor(s/60%60)+"m "+s%60+"s";
+  $("signal").textContent=data.rssi ? data.rssi+" dBm" : "Unavailable";
+  for(const field of ["free","minimum","largest"])
+    $(field).textContent=(data[field]/1024).toFixed(1)+" KiB";
+  $("connection").textContent="Live · refreshed every 5 seconds";
+  $("stats").style.opacity="1";
+}
 async function diagnostics(){
   if(form.hidden || updating) return;
   if(!document.hidden) {
@@ -69,17 +116,12 @@ async function diagnostics(){
       if(response.status===401) return lock();
       if(!response.ok) throw Error();
       const data=await response.json();
-      const s=data.uptime;
-      $("version").textContent=data.release ? data.release+" · slot "+data.slot : "LAN";
-      $("uptime").textContent=Math.floor(s/3600)+"h "+Math.floor(s/60%60)+"m "+s%60+"s";
-      $("signal").textContent=data.rssi ? data.rssi+" dBm" : "Unavailable";
-      for(const field of ["free","minimum","largest"])
-        $(field).textContent=(data[field]/1024).toFixed(1)+" KiB";
-      $("connection").textContent="Live · refreshed every 5 seconds";
-      $("stats").style.opacity="1";
+      if(!form.hidden) showDiagnostics(data);
     } catch {
-      $("connection").textContent="No fresh data · retrying";
-      $("stats").style.opacity=".45";
+      if(!form.hidden && !updating && !ota?.retired){
+        $("connection").textContent="No fresh data · retrying";
+        $("stats").style.opacity=".45";
+      }
     }
   }
   if(!form.hidden && !updating) pollTimer=setTimeout(diagnostics,5000);
@@ -122,10 +164,13 @@ function preview(){
   $("level").value=fields.volume.value+"%";
 }
 form.oninput=preview;
+function canSave(){
+  return !form.hidden && !updating && !ota?.retired && !ota?.info?.trial;
+}
 form.onsubmit=async event=>{
   event.preventDefault();
   const button=form.querySelector("button");
-  if(button.disabled) return;
+  if(button.disabled || !canSave()) return;
   if(!fields.name.value.trim()) { $("result").textContent="Enter a name."; return; }
   button.disabled=true;
   $("result").textContent="Saving…";
@@ -134,15 +179,21 @@ form.onsubmit=async event=>{
       headers:{...headers(),"Content-Type":"application/x-www-form-urlencoded"},
       redirect:"error",credentials:credentials(),
       body:new URLSearchParams(new FormData(form)).toString()});
+    if(lan && response.status===401) return lock();
+    if(form.hidden || ota?.retired) return;
     if(response.ok) {
       $("result").textContent=lan ? "Saved to device." : "Saved. Reconnecting to Wi-Fi.";
-      if(lan) button.disabled=false;
+      if(lan && canSave()) button.disabled=false;
       return;
     }
-    if(lan && response.status===401) return lock();
+    if(!canSave()){
+      $("result").textContent="Earlier save failed. Check settings after reload.";
+      return;
+    }
     $("result").textContent=response.status===400 ? "Check settings and retry." : "Storage error. Check USB.";
     button.disabled=false;
   } catch {
+    if(form.hidden || ota?.retired) return;
     $("result").textContent=lan ? "Connection lost. Reload to check your settings." :
       "Connection closed. Check USB to confirm whether settings were saved.";
   }
@@ -176,10 +227,15 @@ async function load(){
     $("lock").hidden=false;
     $("sharing").hidden=false;
     $("result").textContent="Changes apply after saving.";
-    if(response.headers.get("X-Vox-OTA")==="1") firmware().catch(()=>{
-      $("firmware").hidden=false;
-      $("updateStatus").textContent="Firmware information unavailable. Reload to retry.";
-    });
+    if(response.headers.get("X-Vox-OTA")==="1" && !ota){
+      ota={};
+      $("package").disabled=true;
+      firmware().catch(()=>{
+        if(form.hidden || ota.retired) return;
+        $("firmware").hidden=false;
+        $("updateStatus").textContent="Firmware information unavailable. Reload to retry.";
+      });
+    }
   }
   form.hidden=false;
   if(lan) {
@@ -190,28 +246,39 @@ async function load(){
 async function firmware(){
   const response=await fetch("/firmware",{cache:"no-store",headers:headers(),
     redirect:"error",credentials:credentials()});
+  if(response.status===401) return lock();
   if(!response.ok) throw Error();
   const info=await response.json();
-  const status=$("updateStatus"),file=$("package"),install=$("install"),bar=$("progress");
+  if(form.hidden || ota.retired) return;
+  if(!Number.isInteger(info?.release) || info.release<1 || info.release>999999999 ||
+     typeof info.trial!=="boolean" || !Number.isSafeInteger(info.max) || info.max<240)
+    return retireFirmware();
+  ota.info=info;
   $("release").textContent="Firmware · release "+info.release;
   $("firmware").hidden=false;
   $("trial").hidden=!info.trial;
   if(info.trial){
-    file.disabled=form.querySelector("button").disabled=true;
-    status.textContent="Trial in progress. Reload in 20 seconds to check status.";
-    return;
-  }
-  let candidate=null;
+    form.querySelector("button").disabled=true;
+    $("updateStatus").textContent="Trial in progress. Reload in 20 seconds to check status.";
+  } else $("updateStatus").textContent="Waiting for device status…";
+  reconcileFirmware();
+}
+function offerPackage(info){
+  const status=$("updateStatus"),file=$("package"),install=$("install"),bar=$("progress");
+  const active=()=>paired && !form.hidden && !ota.retired && !updating;
+  status.textContent="";
+  file.disabled=false;
   file.onchange=async()=>{
+    if(!active()) return;
     install.disabled=true;
-    candidate=null;
+    ota.candidate=null;
     const item=file.files[0];
     if(!item || !/\.vox$/i.test(item.name) || item.size<240 || item.size>info.max){
       status.textContent="Choose a signed .vox package that fits this board.";
       return;
     }
     const buffer=await item.slice(0,16).arrayBuffer();
-    if(item!==file.files[0]) return;
+    if(!active() || item!==file.files[0]) return;
     const header=new DataView(buffer);
     const version=header.getUint32(12,true);
     if(new TextDecoder().decode(buffer.slice(0,8))!=="VOXOTA01" ||
@@ -219,14 +286,17 @@ async function firmware(){
       status.textContent="Invalid package or not a newer release.";
       return;
     }
-    candidate={item,version};
+    ota.candidate={item,version};
     status.textContent="Release "+version+" · "+item.size+" bytes. The device will verify the signature.";
     install.disabled=false;
   };
   install.onclick=()=>{
-    if(!candidate || !paired || install.disabled ||
+    const candidate=ota.candidate;
+    if(!active() || !candidate || install.disabled || candidate.item!==file.files[0] ||
        !confirm("Uploading may erase the previous fallback firmware even if the update fails.\n\n"+
-         "Install release "+candidate.version+" and restart Vox?")) return;
+         "Install release "+candidate.version+" and restart Vox?") ||
+       !active() || candidate!==ota.candidate || candidate.item!==file.files[0]) return;
+    ota.candidate=null;
     install.disabled=file.disabled=form.querySelector("button").disabled=true;
     updating=true;
     conceal();

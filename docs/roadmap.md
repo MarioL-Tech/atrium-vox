@@ -50,6 +50,11 @@ conversation and optional dual-input experiments do not run in that application.
   explicit rejection, an uncertain response and staging from trial status.
   `node tests/firmware.cjs` uses simulated replies only. This does not change
   installed release 6 or clear the display hold.
+- [x] [Embedded OTA review](ota.md#reading-studio-update-status): match the
+  first firmware and diagnostics reports before offering packages. Retire
+  Install and Save on observed release or slot changes or falling uptime.
+  Inert page tests cover delayed reads, earlier saves and upload receipts
+  in either order. This neither identifies every reboot nor changes the server.
 - [ ] Keep the affected assembly off. Check continuity unpowered and
   establish module-specific initialization compatibility. Validate addressing, color
   order, inversion and panel visibility on the intended module.

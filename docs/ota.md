@@ -40,6 +40,21 @@ Even an unsuccessful upload can erase the previous fallback. Review recovery
 options before confirming **Install and restart**. The progress bar tracks
 browser upload, not validation.
 
+On OTA builds, package selection waits for a non-trial firmware report
+and matching running release in diagnostics. If Studio observes conflicting
+releases, a changed running slot or decreasing uptime, it discards the
+selection, hides the outdated trial and device status, and disables Install
+and preference Save for this page. Even a return to the original values
+does not restore them. **Reload Studio and review again.** If an upload
+was already issued, read its result under Firmware first. A status change
+does not cancel an upload or recall a preference save.
+
+These are browser checks on separate observations, not proof of the current
+boot. Polls can miss a reboot (same release and slot, uptime already caught
+up), a rollback between samples, or a change after the last poll. Diagnostics
+do not include trial state. This adds no server-side precondition binding an
+upload to the reviewed release or slot and makes no rollback guarantee.
+
 - **Not staged** requires HTTP 400 with exactly `Update rejected.`. This can
   mean rejection before writing, interruption or a failed final digest. It
   does not say whether the previous fallback survived.
