@@ -195,9 +195,10 @@ async function firmware(){
   const status=$("updateStatus"),file=$("package"),install=$("install"),bar=$("progress");
   $("release").textContent="Firmware · release "+info.release;
   $("firmware").hidden=false;
+  $("trial").hidden=!info.trial;
   if(info.trial){
     file.disabled=form.querySelector("button").disabled=true;
-    status.textContent="Checking the new release. Reload in 20 seconds to confirm.";
+    status.textContent="Trial in progress. Reload in 20 seconds to check status.";
     return;
   }
   let candidate=null;
@@ -224,7 +225,8 @@ async function firmware(){
   };
   install.onclick=()=>{
     if(!candidate || !paired || install.disabled ||
-       !confirm("Install release "+candidate.version+" and restart Vox?")) return;
+       !confirm("Uploading may erase the previous fallback firmware even if the update fails.\n\n"+
+         "Install release "+candidate.version+" and restart Vox?")) return;
     install.disabled=file.disabled=form.querySelector("button").disabled=true;
     updating=true;
     conceal();
@@ -245,9 +247,13 @@ async function firmware(){
     xhr.onloadend=()=>{
       if(xhr.status===401) return lock();
       status.textContent=xhr.status===200 && xhr.responseText==="Staged" ?
-        "Verified and staged. Reload after restart and check the release number." :
-        xhr.status===400 ? "Package rejected. Reload to retry." :
-        "Update not confirmed. Reload and check the running release.";
+        "Staged only. Boot, trial completion and screen operation are not confirmed. "+
+        "After restart, reload and check the release, slot and trial status." :
+        xhr.status===400 && xhr.responseText==="Update rejected." ?
+        "Not staged. Upload rejected or interrupted. The previous fallback may be lost. "+
+        "Do not resend. Check recovery options first." :
+        "Update outcome unknown. Do not resend. The previous fallback may be lost. "+
+        "Reload and check the running release, slot and trial status.";
     };
     xhr.send(candidate.item);
   };

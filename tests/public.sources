@@ -113,6 +113,7 @@ tests/check.cpp
 tests/conversation.cpp
 tests/display_first.cpp
 tests/dual_speech.cpp
+tests/firmware.cjs
 tests/german_score.hpp
 tests/greetings.cpp
 tests/handoff.cpp

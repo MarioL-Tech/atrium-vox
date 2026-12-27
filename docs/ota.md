@@ -32,12 +32,26 @@ booted the 870,128-byte application in slot A and cleared trial status.
 The authenticated settings response matched before and after the reboot.
 See [wireless pairing checks](lan.md) for the new invitation flow.
 
-The editor shows the running release. Select a newer signed `.vox` file and
-confirm **Install and restart**. The progress bar shows browser upload progress,
-not validation. A staged response means the boot partition was selected, not
-that the new app has proved healthy. Keep power connected. After reboot, reload
-Studio, unlock again and check the release and trial indication. Do not repeat
-a transfer blindly after a disconnect.
+### Reading Studio update status
+
+The [display hold](#optional-seven-pin-display) still applies. These Studio
+warnings are embedded in future builds, not retrofitted to release 6.
+Even an unsuccessful upload can erase the previous fallback. Review recovery
+options before confirming **Install and restart**. The progress bar tracks
+browser upload, not validation.
+
+- **Not staged** requires HTTP 400 with exactly `Update rejected.`. This can
+  mean rejection before writing, interruption or a failed final digest. It
+  does not say whether the previous fallback survived.
+- **Outcome unknown** includes a lost reply or an unexpected response body.
+  Do not resend. Check the running release, slot and trial status, and
+  reassess recovery. A 401 still locks Studio.
+- **Staged** requires HTTP 200 with exactly `Staged`. Boot selection is not
+  proof of a restart, a completed trial or a working display. During an
+  approved update keep power connected through restart. Reload Studio and
+  check the running release, slot and trial status. Reloading only reads
+  status. The absence of a trial notice does not prove the running partition
+  is valid: the app also reports `trial=false` if it cannot read the state.
 
 The device verifies a signed manifest before erasing the inactive application
 slot. It checks project, C3 chip ID, signed release number and size, streams

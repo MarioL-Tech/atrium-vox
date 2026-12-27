@@ -72,6 +72,7 @@ case "$mode" in
     "$out/host-setup"
     node --check "$src/main/studio.js"
     node tests/pair.cjs
+    node tests/firmware.cjs
     exit ;;
   build|setup|lan|ota) ;;
   *) echo 'Usage: bash build-c3.sh [test|display-test|lan-test|ota-test|build|setup|lan|ota|ota-display]' >&2; exit 2 ;;

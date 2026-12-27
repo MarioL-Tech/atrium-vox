@@ -33,6 +33,11 @@ conversation and optional dual-input experiments do not run in that application.
   49 command/argument records match between the reference drivers.
   The offline Adafruit variant was compiled as a C3 object only. Its
   141 commands and 2,602 injected failures passed host checks; no install.
+- [x] [Embedded Studio update guidance](ota.md#reading-studio-update-status):
+  warn before upload about loss of the previous fallback. Distinguish an
+  explicit rejection, an uncertain response and staging from trial status.
+  `node tests/firmware.cjs` uses simulated replies only. This does not change
+  installed release 6 or clear the display hold.
 - [ ] Keep the affected assembly off. Check continuity unpowered and
   establish module-specific initialization compatibility. Validate addressing, color
   order, inversion and panel visibility on the intended module.
