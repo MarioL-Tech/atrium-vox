@@ -36,10 +36,19 @@ async function page({mode="ota",manual=false,trial=false}={}) {
   const log={confirm:false,requests:[],redirects:[],prompts:[]};
   const pending=new Map(),timers=new Set();
   async function reply(path,data,code=200){
-    const resolve=pending.get(path);
-    assert(resolve,path);
+    const request=pending.get(path);
+    assert(request,path);
     pending.delete(path);
-    resolve({ok:code===200,status:code,json:async()=>data});
+    if(code===0) request.reject(Error("Connection lost"));
+    else {
+      // A settings conflict must retire on status alone. Never wait for
+      // the body, even if it is missing, delayed or unfamiliar.
+      const read=async()=>{
+        if(path==="/settings" && code===409) log.readConflict=true;
+        return data;
+      };
+      request.resolve({ok:code===200,status:code,json:read,text:read});
+    }
     await settle();
   }
   function tick(){
@@ -67,7 +76,7 @@ async function page({mode="ota",manual=false,trial=false}={}) {
       if(path==="/settings" && !options.method) return {
         ok:true,headers:{get:()=>mode==="ota"?"1":null},json:async()=>({enabled:1,name:"Desk"})};
       assert(!pending.has(path));
-      return new Promise(resolve=>pending.set(path,resolve));
+      return new Promise((resolve,reject)=>pending.set(path,{resolve,reject}));
     },
     XMLHttpRequest:class {
       upload={};
@@ -232,7 +241,7 @@ async function reviews(){
 }
 
 async function overlappingSave(){
-  for(const code of [200,400,500]){
+  for(const code of [200,400,409,500]){
     const p=await page();
     const earlier=p.submit();
     await p.poll(changed);
@@ -249,6 +258,107 @@ async function overlappingSave(){
   await earlier;
   assert(p.save.disabled && !p.get("trial").hidden);
   assert.match(p.get("result").textContent,/Saved to device/);
+}
+
+const transition="Firmware transition in progress.";
+function conflict(p,issued=false){
+  retired(p,issued);
+  assert(!p.log.readConflict);
+  for(const id of ["connection","result"]){
+    const text=p.get(id).textContent;
+    assert.match(text,/settings conflict/i);
+    assert.doesNotMatch(text,/USB|storage|trial|staged|device status changed/i);
+  }
+  if(!issued) assert.equal(p.status(),p.get("result").textContent);
+}
+
+async function saveConflict(){
+  const pendingReports=await page({manual:true});
+  const early=pendingReports.submit();
+  await pendingReports.reply("/settings","Conflict",409);
+  conflict(pendingReports);
+  await early;
+  await pendingReports.reply("/firmware",{},500);
+  await pendingReports.reply("/diagnostics",diagnostics);
+  conflict(pendingReports);
+  for(const first of ["firmware","diagnostics"]) for(const trial of [false,true]){
+    const p=await page({manual:true});
+    const save=p.submit();
+    const report=()=>p.reply("/firmware",{...firmware,trial});
+    const stats=()=>p.reply("/diagnostics",diagnostics);
+    await (first==="firmware"?report():stats());
+    await p.reply("/settings",transition,409);
+    conflict(p);
+    await save;
+    await (first==="firmware"?stats():report());
+    await p.poll(diagnostics);
+    await p.submit();
+    conflict(p);
+    assert(!p.file.onchange && !p.install.onclick);
+    assert.deepEqual(p.log.requests,["GET /settings","GET /firmware","GET /diagnostics",
+      "POST /settings","GET /diagnostics"]);
+  }
+  for(const pending of [false,true]){
+    const p=await page();
+    const click=p.install.onclick,change=p.file.onchange;
+    const finish=await choose(p.file,2,pending);
+    const save=p.submit();
+    if(!pending) click(); // Cancel while Save is outstanding
+    await p.reply("/settings",pending?"":transition,409);
+    await save;
+    conflict(p);
+    if(pending) await finish();
+    await p.poll(diagnostics);
+    p.log.confirm=true;
+    click(); // delayed attempt to confirm the same selection
+    await change();
+    await p.submit();
+    conflict(p);
+    assert.equal(p.log.prompts.length,pending?0:1);
+    assert.deepEqual(p.log.requests,["POST /settings","GET /diagnostics"]);
+  }
+  const lost=await page();
+  await choose(lost.file);
+  const save=lost.submit();
+  await lost.reply("/settings",null,0);
+  await save;
+  assert.match(lost.get("result").textContent,/Connection lost\. Reload/);
+  assert(lost.save.disabled && !lost.install.disabled && !lost.file.disabled);
+}
+
+async function saveDuringUpload(){
+  for(const saveCode of [409,0]) for(const when of ["sending","verifying","finished"])
+    for(const [code,body,receipt] of [
+      [200,"Staged",/^Staged only/],[400,"Update rejected.",/^Not staged/],
+      [0,"",/^Update outcome unknown\. Do not resend/],[409,transition,/^Update outcome unknown\. Do not resend/]
+    ]){
+      const p=await page();
+      await choose(p.file);
+      const save=p.submit();
+      p.log.confirm=true;
+      p.install.onclick(); // no exclusion before a conflict is observed
+      const xhr=p.log.xhr;
+      const progress=()=>xhr.upload.onprogress({lengthComputable:true,loaded:256,total:256});
+      const finish=()=>{xhr.status=code;xhr.responseText=body;xhr.onloadend();};
+      if(when!=="sending") progress();
+      if(when==="finished") finish();
+      const before=p.status();
+      await p.reply("/settings",saveCode?transition:null,saveCode);
+      await save;
+      assert.equal(p.status(),before);
+      if(saveCode===409) conflict(p,true);
+      else assert.match(p.get("result").textContent,/unconfirmed.*upload status under Firmware before reloading/i);
+      if(when==="sending") progress();
+      if(when!=="finished"){
+        assert.match(p.status(),/Waiting for verification/);
+        finish();
+      }
+      assert.match(p.status(),receipt);
+      assert(p.save.disabled && p.file.disabled && p.install.disabled);
+      p.install.onclick();
+      await p.submit();
+      assert.deepEqual(p.log.requests,["POST /settings","POST /firmware"]);
+    }
 }
 
 async function issuedUpload(){
@@ -297,6 +407,12 @@ async function issuedUpload(){
 
 async function controls(){
   for(const mode of ["ap","lan"]){
+    const other=await page({mode,manual:true});
+    const rejected=other.submit();
+    await other.reply("/settings",transition,409);
+    await rejected;
+    assert(!other.save.disabled && other.get("firmware").hidden);
+    assert.equal(other.get("result").textContent,"Storage error. Check USB.");
     const p=await page({mode,manual:true});
     if(mode==="lan"){
       await p.reply("/diagnostics",{...diagnostics,release:0,slot:"USB"});
@@ -320,6 +436,17 @@ async function controls(){
   assert.deepEqual(p.log.redirects,["/"]);
   assert.deepEqual(p.log.requests,["GET /diagnostics","POST /session","GET /diagnostics"]);
   assert(p.get("prefs").hidden && p.get("firmware").hidden);
+  for(const issued of [false,true]){
+    const q=await page();
+    await choose(q.file);
+    const save=q.submit();
+    if(issued){q.log.confirm=true;q.install.onclick();}
+    else await q.poll(changed); // even retirement must not mask 401
+    await q.reply("/settings","Pair this browser.",401);
+    await save;
+    assert.deepEqual(q.log.redirects,["/"]);
+    assert(q.get("prefs").hidden && q.get("firmware").hidden);
+  }
   const locked=await page({manual:true});
   await locked.reply("/diagnostics",{},401);
   await locked.reply("/firmware",firmware);
@@ -344,6 +471,9 @@ async function check(){
   console.log("PASS: embedded Studio fallback warnings, Cancel, exact receipts, uncertainty, lock and trial");
   await reviews();
   await overlappingSave();
+  await saveConflict();
+  await saveDuringUpload();
+  console.log("PASS: OTA Save conflicts, delayed reports and selections, loss and issued upload receipts");
   await issuedUpload();
   await controls();
   console.log("PASS: OTA observations, queued headers and actions, Save, late diagnostics, receipts, LAN/AP and lock");

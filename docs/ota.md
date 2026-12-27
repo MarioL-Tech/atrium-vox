@@ -49,6 +49,14 @@ does not restore them. **Reload Studio and review again.** If an upload
 was already issued, read its result under Firmware first. A status change
 does not cancel an upload or recall a preference save.
 
+**Settings conflict** means the OTA page received HTTP 409 on a settings
+save. This also ends the review immediately, even before the initial
+firmware report. It does not identify a trial, a staged update or a storage
+failure. A lost Save response is different: the save is unconfirmed and
+Save stays disabled, but loss alone does not discard a package selection.
+Install can start while Save is pending. If it did, check the separate
+upload status under Firmware before reloading.
+
 These are browser checks on separate observations, not proof of the current
 boot. Polls can miss a reboot (same release and slot, uptime already caught
 up), a rollback between samples, or a change after the last poll. Diagnostics

@@ -62,8 +62,8 @@ async function session(value){
     credentials:"same-origin",redirect:"error",cache:"no-store"});
 }
 // One review per OTA document. A later matching poll cannot restore it.
-const reloadMessage="Device status changed. Reload Studio to review firmware and settings.";
-function retireFirmware(){
+const checkUpload="Check the upload status under Firmware before reloading Studio.";
+function retireFirmware(reason="Device status changed."){
   ota.retired=true;
   ota.candidate=null;
   $("package").value="";
@@ -71,10 +71,10 @@ function retireFirmware(){
   $("trial").hidden=$("stats").hidden=true;
   $("firmware").hidden=false;
   $("release").textContent="Firmware · reload required";
-  $("connection").textContent=$("result").textContent=updating ?
-    "Device status changed. Check the upload status under Firmware before reloading Studio." : reloadMessage;
+  const message=reason+" "+(updating?checkUpload:"Reload Studio to review firmware and settings.");
+  $("connection").textContent=$("result").textContent=message;
   // An issued upload has its own progress and receipt, even on a lost reply.
-  if(!updating) $("updateStatus").textContent=reloadMessage;
+  if(!updating) $("updateStatus").textContent=message;
 }
 function reconcileFirmware(){
   const {info,last}=ota;
@@ -181,6 +181,9 @@ form.onsubmit=async event=>{
       body:new URLSearchParams(new FormData(form)).toString()});
     if(lan && response.status===401) return lock();
     if(form.hidden || ota?.retired) return;
+    // The conflict alone invalidates this review, even before the first
+    // firmware report. It does not identify a trial or an upload outcome.
+    if(ota && response.status===409) return retireFirmware("Settings conflict.");
     if(response.ok) {
       $("result").textContent=lan ? "Saved to device." : "Saved. Reconnecting to Wi-Fi.";
       if(lan && canSave()) button.disabled=false;
@@ -194,7 +197,8 @@ form.onsubmit=async event=>{
     button.disabled=false;
   } catch {
     if(form.hidden || ota?.retired) return;
-    $("result").textContent=lan ? "Connection lost. Reload to check your settings." :
+    $("result").textContent=updating ? "Settings save unconfirmed. "+checkUpload :
+      lan ? "Connection lost. Reload to check your settings." :
       "Connection closed. Check USB to confirm whether settings were saved.";
   }
 };

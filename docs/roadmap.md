@@ -59,9 +59,10 @@ conversation and optional dual-input experiments do not run in that application.
   installed release 6 or clear the display hold.
 - [x] [Embedded OTA review](ota.md#reading-studio-update-status): match the
   first firmware and diagnostics reports before offering packages. Retire
-  Install and Save on observed release or slot changes or falling uptime.
-  Inert page tests cover delayed reads, earlier saves and upload receipts
-  in either order. This neither identifies every reboot nor changes the server.
+  Install and Save on observed release or slot changes, falling uptime or
+  an HTTP 409 on Save. Inert page tests distinguish a lost Save response
+  from a conflict and preserve separate upload progress and receipts.
+  This neither identifies every reboot nor changes the server.
 - [ ] Keep the affected assembly off. Check continuity unpowered and
   establish module-specific initialization compatibility. Validate addressing, color
   order, inversion and panel visibility on the intended module.
