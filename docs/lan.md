@@ -6,6 +6,15 @@ forward ports or use it on an untrusted network.
 
 ## Intended use
 
+**Keep the affected R6 display assembly off.** The [display hold](ota.md#optional-seven-pin-display)
+overrides the instructions below.
+
+**During a [wireless update](ota.md#keep-usb-changes-separate-from-wireless-updates),**
+do not use USB setup, temporary USB Studio or routine LAN changes until
+the outcome is known and any restart and trial are complete. USB changes
+do not cancel an upload. A missing reply means **unknown**, not failure.
+Urgent revocation is a separate safety decision.
+
 1. Configure Wi-Fi using [USB setup](onboarding.md). On a private IPv4 LAN
    with the LAN firmware installed, open the trusted local `web/pair.html`
    in Chromium. For first use select **Local Wi-Fi access → Enable / replace
@@ -14,8 +23,8 @@ forward ports or use it on an untrusted network.
 2. Select **Pair a browser**. Compare **all 32 bytes** of the USB SHA-256
    fingerprint with the browser's own certificate viewer at **https://vox.local/**.
    This certificate is self-signed. Never trust a fingerprint from the site
-   itself. If unavailable, changed unexpectedly or different, stop and use
-   temporary USB Studio. Do not disable browser TLS checks.
+   itself. If unavailable, changed unexpectedly or different, stop. Use
+   temporary USB Studio only outside an update. Do not disable browser TLS checks.
 3. On the verified site enter the single-use code, or on a USB-connected
    desktop choose **Pair with USB** to transfer a fresh code automatically.
    Only grant serial access to trusted pages. A new request replaces the

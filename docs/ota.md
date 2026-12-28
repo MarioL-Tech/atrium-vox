@@ -1,5 +1,8 @@
 # Signed firmware updates (experimental)
 
+**Keep the affected R6 display assembly off.** The [display hold](#optional-seven-pin-display)
+overrides all routine instructions below, including advice to maintain power.
+
 **The tester confirmed a wireless update from release 1 to release 2 on
 an ESP32-C3 SuperMini. Rollback remains unverified on hardware.**
 The existing `lan` image and bootloader cannot install this feature over Wi-Fi.
@@ -31,6 +34,20 @@ Release 5: the board accepted a 870,256-byte signed upload from release 4,
 booted the 870,128-byte application in slot A and cleared trial status.
 The authenticated settings response matched before and after the reboot.
 See [wireless pairing checks](lan.md) for the new invitation flow.
+
+### Keep USB changes separate from wireless updates
+
+Finish routine USB changes before **Install and restart**. From upload
+until the outcome is known and any restart and trial are complete, avoid
+USB Wi-Fi setup, temporary USB Studio, LAN disable or replacement, and
+manual resets. **A missing reply means the outcome is unknown. Do not resend.**
+
+On R6 and in the current source, USB changes do not cancel an upload.
+Stopping HTTPS can wait while the upload selects the next boot image.
+The USB change can then take effect before restart. Temporary Studio can
+delay restart; Wi-Fi setup or LAN disable can remove the HTTPS identity
+needed for trial confirmation. Rollback does not restore shared Wi-Fi
+or LAN settings. Urgent access revocation is a separate safety decision.
 
 ### Reading Studio update status
 
