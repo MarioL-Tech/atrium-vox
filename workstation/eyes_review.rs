@@ -117,6 +117,8 @@ fn main() -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::{Cell, OnceCell};
+    use std::rc::Rc;
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     struct Challenge {
@@ -126,6 +128,7 @@ mod tests {
     }
 
     struct ProtectedEvent {
+        prompt: Rc<Prompt>,
         page: Review,
         when: u64,    // trusted action time, including suspend, not callback arrival
         gesture: u32, // models a fresh correlation unique to this action
@@ -140,6 +143,7 @@ mod tests {
         Cancel,
         OwnerCredentialLost,
         ChannelLost,
+        UploadRejected,
         ReplyLost,
     }
 
@@ -157,29 +161,99 @@ mod tests {
     use Event::*;
     use Phase::*;
 
-    struct Attempt {
-        frozen: Review,
+    // One authority for this fictional board/boot, borrowed by all its windows.
+    // KnownFresh is a scenario precondition, never inferred from an empty UI.
+    // This models neither process exclusion nor a durable record. A real helper
+    // would need both; loss of continuity must not mint another fresh authority.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Access {
+        KnownFresh,
+        Busy,
+        Retired,
+        Lost,
+    }
+
+    struct BoardBoot {
+        access: Cell<Access>,
+        possible_release: OnceCell<Challenge>,
+    }
+
+    impl BoardBoot {
+        fn scenario(initial: Access) -> Self {
+            Self { access: Cell::new(initial), possible_release: OnceCell::new() }
+        }
+
+        fn open(&self, page: Review, opened: u64) -> Result<Attempt<'_>, Phase> {
+            // A new window cannot infer cancellation from silence, a local
+            // device prediction, or the absence of an earlier window.
+            if self.access.get() == Access::Lost || self.possible_release.get().is_some() {
+                return Err(Unknown);
+            }
+            if self.access.get() != Access::KnownFresh || page != DEMO {
+                return Err(Withheld);
+            }
+            self.access.set(Access::Busy);
+            Ok(Attempt { boot: self, prompt: Rc::new(Prompt { page, opened }), phase: Reading })
+        }
+
+        fn lose_continuity(&self) {
+            self.access.set(Access::Lost);
+        }
+
+        fn retire(&self) {
+            // No same-boot post-cancel reopen policy is implemented.
+            if self.access.get() == Access::Busy {
+                self.access.set(Access::Retired);
+            }
+        }
+    }
+
+    // Allocation identity stands in for a provider-bound prompt, not a page
+    // hash. A queued event holds its original identity even after the UI closes.
+    struct Prompt {
+        page: Review,
+        opened: u64,
+    }
+
+    struct Attempt<'boot> {
+        boot: &'boot BoardBoot,
+        prompt: Rc<Prompt>,
         phase: Phase,
+    }
+
+    impl Drop for Attempt<'_> {
+        fn drop(&mut self) {
+            self.boot.retire();
+        }
     }
 
     fn fresh(from: u64, to: u64) -> bool {
         matches!(to.checked_sub(from), Some(0..2_000_000))
     }
 
-    impl Attempt {
-        fn open(page: Review) -> Self {
-            Self { frozen: page, phase: if page == DEMO { Reading } else { Withheld } }
+    impl Attempt<'_> {
+        // Capture at the synthetic action, never attach the current prompt at delivery.
+        fn protected(&self, when: u64, page: Review) -> Event {
+            Success(
+                CALLBACK,
+                Some(ProtectedEvent { prompt: Rc::clone(&self.prompt), page, when, gesture: T.gesture }),
+            )
         }
 
         // Every observation must belong to the same uninterrupted review.
         // A terminal result is sticky, even if an earlier value returns.
         fn observe(&mut self, live: Review, event: Event) {
-            let same = live == self.frozen;
+            let same = self.boot.access.get() == Access::Busy && live == self.prompt.page;
             self.phase = match (&self.phase, event) {
                 (Withheld | Unknown | DeviceRefused | WouldAdmit, _) => return,
                 (_, Recheck) if same => return,
                 (Reading, Success(callback, Some(p)))
-                    if same && p.page == self.frozen && p.gesture != 0 && fresh(p.when, callback) =>
+                    if same
+                        && Rc::ptr_eq(&p.prompt, &self.prompt)
+                        && p.page == self.prompt.page
+                        && p.when >= self.prompt.opened
+                        && p.gesture != 0
+                        && fresh(p.when, callback) =>
                 {
                     Present { action: p.when, callback, gesture: p.gesture }
                 }
@@ -194,7 +268,12 @@ mod tests {
                 (Issued { action, callback, ticket }, Release(echo, at))
                     if same && echo == *ticket && at >= *callback && fresh(*action, at) =>
                 {
-                    Released(echo)
+                    // Burn the shared opportunity before even a modeled transfer.
+                    if self.boot.possible_release.set(echo).is_ok() {
+                        Released(echo)
+                    } else {
+                        Unknown
+                    }
                 }
                 // Independent hypothetical device observations, not a receipt.
                 (Released(ticket), DeviceCheck(echo, returned, handoff)) if same && echo == *ticket => {
@@ -210,6 +289,9 @@ mod tests {
                 (Released(_), _) => Unknown,
                 _ => Withheld,
             };
+            if matches!(self.phase, Withheld | Unknown | DeviceRefused | WouldAdmit) {
+                self.boot.retire();
+            }
         }
     }
 
@@ -217,13 +299,9 @@ mod tests {
     const CLICK: u64 = 9_900_000;
     const CALLBACK: u64 = 10_000_000;
 
-    fn protected(when: u64, page: Review) -> Event {
-        Success(CALLBACK, Some(ProtectedEvent { page, when, gesture: T.gesture }))
-    }
-
-    fn started() -> Attempt {
-        let mut a = Attempt::open(DEMO);
-        a.observe(DEMO, protected(CLICK, DEMO));
+    fn started(boot: &BoardBoot) -> Attempt<'_> {
+        let mut a = boot.open(DEMO, 0).unwrap();
+        a.observe(DEMO, a.protected(CLICK, DEMO));
         a.observe(DEMO, Issue(T));
         a
     }
@@ -248,8 +326,10 @@ mod tests {
         // origin neither callback can progress, even the genuinely recent one.
         for when in [CLICK, 7_000_000, CALLBACK + 1] {
             for trusted in [false, true] {
-                let mut a = Attempt::open(DEMO);
-                a.observe(DEMO, if trusted { protected(when, DEMO) } else { Success(CALLBACK, None) });
+                let boot = BoardBoot::scenario(Access::KnownFresh);
+                let mut a = boot.open(DEMO, 0).unwrap();
+                let event = if trusted { a.protected(when, DEMO) } else { Success(CALLBACK, None) };
+                a.observe(DEMO, event);
                 let eligible = trusted && when == CLICK;
                 assert_eq!(matches!(a.phase, Present { .. }), eligible);
                 a.observe(DEMO, Issue(T));
@@ -263,17 +343,20 @@ mod tests {
     #[test]
     fn loss_cancel_early_challenge_and_old_gesture_are_final() {
         for veto in [Cancel, OwnerCredentialLost, ChannelLost, Issue(T)] {
-            let mut a = Attempt::open(DEMO);
+            let boot = BoardBoot::scenario(Access::KnownFresh);
+            let mut a = boot.open(DEMO, 0).unwrap();
+            let queued = a.protected(CLICK, DEMO);
             a.observe(DEMO, veto);
             assert_eq!(a.phase, Withheld);
-            a.observe(DEMO, protected(CLICK, DEMO));
+            a.observe(DEMO, queued);
             a.observe(DEMO, Issue(T));
             assert_eq!(a.phase, Withheld);
         }
         let stale = Challenge { gesture: 40, ..T };
         for veto in [Cancel, OwnerCredentialLost, ChannelLost, Issue(stale)] {
-            let mut a = Attempt::open(DEMO);
-            a.observe(DEMO, protected(CLICK, DEMO));
+            let boot = BoardBoot::scenario(Access::KnownFresh);
+            let mut a = boot.open(DEMO, 0).unwrap();
+            a.observe(DEMO, a.protected(CLICK, DEMO));
             a.observe(DEMO, veto);
             assert_eq!(a.phase, Withheld);
             a.observe(DEMO, Recheck); // restored credentials and original channel
@@ -282,7 +365,8 @@ mod tests {
             assert_eq!(a.phase, Withheld);
         }
         for veto in [Cancel, OwnerCredentialLost, ChannelLost, Issue(T), Release(stale, CALLBACK)] {
-            let mut a = started();
+            let boot = BoardBoot::scenario(Access::KnownFresh);
+            let mut a = started(&boot);
             a.observe(DEMO, veto);
             assert_eq!(a.phase, Withheld);
             a.observe(DEMO, Release(T, CALLBACK));
@@ -295,11 +379,13 @@ mod tests {
         fn change(edit: impl FnOnce(&mut Review)) {
             let mut other = DEMO;
             edit(&mut other);
-            assert_eq!(Attempt::open(other).phase, Withheld);
-            let mut a = Attempt::open(DEMO);
-            a.observe(DEMO, protected(CLICK, other));
+            let boot = BoardBoot::scenario(Access::KnownFresh);
+            assert!(matches!(boot.open(other, 0), Err(Withheld)));
+            let mut a = boot.open(DEMO, 0).unwrap();
+            a.observe(DEMO, a.protected(CLICK, other));
             assert_eq!(a.phase, Withheld);
-            let mut b = started();
+            let independent = BoardBoot::scenario(Access::KnownFresh);
+            let mut b = started(&independent);
             b.observe(other, Recheck);
             b.observe(DEMO, Recheck);
             b.observe(DEMO, Release(T, CALLBACK));
@@ -336,14 +422,107 @@ mod tests {
             (1_550_000, 150_000, 2_000_000, DeviceRefused),
             (1_550_000, 150_000, 149_999, DeviceRefused),
         ] {
-            let mut a = started();
+            let boot = BoardBoot::scenario(Access::KnownFresh);
+            let mut a = started(&boot);
             a.observe(DEMO, Release(T, CLICK + release));
             a.observe(DEMO, DeviceCheck(T, T.issued + returned, T.issued + handoff));
             assert_eq!(a.phase, expected);
-            a.observe(DEMO, protected(CLICK, DEMO));
+            a.observe(DEMO, a.protected(CLICK, DEMO));
             a.observe(DEMO, Issue(T));
             a.observe(DEMO, Release(T, CALLBACK));
             assert_eq!(a.phase, expected);
+        }
+    }
+
+    #[test]
+    fn cancelled_callback_cannot_follow_an_identical_window() {
+        let boot = BoardBoot::scenario(Access::KnownFresh);
+        let mut a = boot.open(DEMO, 0).unwrap();
+        let pending = a.protected(CLICK, DEMO); // 9.900 s
+        assert!(matches!(boot.open(DEMO, CLICK), Err(Withheld))); // concurrent
+        a.observe(DEMO, Cancel); // before callback at 10 s
+        assert!(matches!(boot.open(DEMO, 9_950_000), Err(Withheld)));
+        a.observe(DEMO, pending);
+        a.observe(DEMO, Issue(T));
+        a.observe(DEMO, Release(T, CALLBACK));
+        assert_eq!(a.phase, Withheld);
+        drop(a);
+        assert!(matches!(boot.open(DEMO, CALLBACK), Err(Withheld)));
+        assert!(boot.possible_release.get().is_none());
+    }
+
+    #[test]
+    fn prompt_identity_and_origin_are_independent_of_page_equality() {
+        // Independent first attempts, not permission to reopen after cancellation.
+        for (foreign, when, accepted) in [
+            (true, 9_985_000, false),
+            (false, CLICK, false), // action predates the prompt
+            (false, 9_985_000, true),
+        ] {
+            let boot = BoardBoot::scenario(Access::KnownFresh);
+            let opened = 9_950_000;
+            let mut a = boot.open(DEMO, opened).unwrap();
+            let callback = if foreign {
+                // Even identical fields and opening time cannot identify this prompt.
+                let prompt = Rc::new(Prompt { page: DEMO, opened });
+                Success(CALLBACK, Some(ProtectedEvent { prompt, page: DEMO, when, gesture: T.gesture }))
+            } else {
+                a.protected(when, DEMO)
+            };
+            a.observe(DEMO, callback);
+            a.observe(DEMO, Issue(T));
+            a.observe(DEMO, Release(T, CALLBACK + 20_000));
+            assert_eq!(a.phase, if accepted { Released(T) } else { Withheld });
+            assert_eq!(boot.possible_release.get(), accepted.then_some(&T));
+            if accepted {
+                assert!(matches!(boot.open(DEMO, CALLBACK + 20_001), Err(Unknown)));
+                a.observe(DEMO, DeviceCheck(T, T.issued + 150_000, T.issued + 1_800_000));
+                assert_eq!(a.phase, WouldAdmit);
+            }
+        }
+    }
+
+    #[test]
+    fn missing_continuity_never_proves_cancellation() {
+        let before = BoardBoot::scenario(Access::KnownFresh);
+        let mut pending = started(&before);
+        before.lose_continuity();
+        pending.observe(DEMO, Release(T, CALLBACK));
+        assert_eq!(pending.phase, Withheld);
+        assert!(before.possible_release.get().is_none());
+        assert!(matches!(before.open(DEMO, CALLBACK), Err(Unknown)));
+
+        // Suppose OTA won Ready, then the upload was rejected before a late
+        // action. Neither that rejection nor a predicted device refusal tells
+        // the workstation what happened. No OTA or device execution here.
+        for observation in [UploadRejected, DeviceCheck(T, T.issued + 2_000_000, T.issued + 2_000_001)] {
+            let boot = BoardBoot::scenario(Access::KnownFresh);
+            let mut sent = started(&boot);
+            sent.observe(DEMO, Release(T, CALLBACK));
+            assert_eq!(boot.possible_release.get(), Some(&T));
+            boot.lose_continuity();
+            sent.observe(DEMO, observation);
+            assert_eq!(sent.phase, Unknown);
+            drop(sent);
+            assert_eq!(boot.possible_release.get(), Some(&T));
+            assert!(matches!(boot.open(DEMO, CALLBACK + 1), Err(Unknown)));
+        }
+        // A replacement with no surviving record lacks continuity too.
+        let replacement = BoardBoot::scenario(Access::Lost);
+        assert!(matches!(replacement.open(DEMO, CALLBACK + 1), Err(Unknown)));
+    }
+
+    #[test]
+    fn dropping_the_window_does_not_restore_the_opportunity() {
+        for release in [false, true] {
+            let boot = BoardBoot::scenario(Access::KnownFresh);
+            let mut a = started(&boot);
+            if release {
+                a.observe(DEMO, Release(T, CALLBACK));
+            }
+            drop(a);
+            let expected = if release { Unknown } else { Withheld };
+            assert_eq!(boot.open(DEMO, CALLBACK + 1).err(), Some(expected));
         }
     }
 
@@ -358,13 +537,16 @@ mod tests {
             Release(T, CALLBACK),
             DeviceCheck(restamped, T.issued + 1, T.issued + 2),
         ] {
-            let mut a = started();
+            let boot = BoardBoot::scenario(Access::KnownFresh);
+            let mut a = started(&boot);
             a.observe(DEMO, Release(T, CALLBACK));
             a.observe(DEMO, event);
             assert_eq!(a.phase, Unknown);
             a.observe(DEMO, DeviceCheck(T, T.issued + 1, T.issued + 2));
             a.observe(DEMO, Issue(T));
             assert_eq!(a.phase, Unknown);
+            drop(a);
+            assert!(matches!(boot.open(DEMO, CALLBACK + 1), Err(Unknown)));
         }
     }
 }
