@@ -294,8 +294,10 @@ function offerPackage(info){
   const active=()=>paired && !form.hidden && !ota.retired && !updating;
   status.textContent="";
   file.disabled=false;
+  let selection=0;
   file.onchange=async()=>{
     if(!active()) return;
+    const review=++selection;
     install.disabled=true;
     ota.candidate=null;
     const item=file.files[0];
@@ -303,11 +305,20 @@ function offerPackage(info){
       status.textContent="Choose a signed .vox package that fits this board.";
       return;
     }
-    const buffer=await item.slice(0,16).arrayBuffer();
-    if(!active() || item!==file.files[0]) return;
-    const header=new DataView(buffer);
+    status.textContent="Reading package header…";
+    let header;
+    try {
+      header=new DataView(await item.slice(0,16).arrayBuffer());
+    } catch {
+      header=null;
+    }
+    if(!active() || review!==selection || item!==file.files[0]) return;
+    if(header?.byteLength!==16){
+      status.textContent="Could not read the package header. Nothing uploaded.";
+      return;
+    }
     const version=header.getUint32(12,true);
-    if(new TextDecoder().decode(buffer.slice(0,8))!=="VOXOTA01" ||
+    if(new TextDecoder().decode(header.buffer.slice(0,8))!=="VOXOTA01" ||
        header.getUint32(8,true)!==item.size-128 || version<=info.release || version>999999999){
       status.textContent="Invalid package or not a newer release.";
       return;

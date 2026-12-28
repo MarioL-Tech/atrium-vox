@@ -81,6 +81,7 @@ async function page({mode="ota",manual=false,trial=false}={}) {
     confirm(message){
       log.prompts.push(message);
       if(!message.startsWith("Give another browser")) assert.match(message,warning);
+      log.duringConfirm?.();
       return log.confirm;
     },
     // Snapshot the named controls of this specific form in markup order.
@@ -129,20 +130,127 @@ async function page({mode="ota",manual=false,trial=false}={}) {
   return p;
 }
 
-function choose(file,version=2,delay=false){
+function choose(file,version=2,delay=false,item={name:"sample.vox",size:256}){
   // Only the 16-byte browser preview, never a firmware image or signature.
   assert(!file.disabled);
   const header=new ArrayBuffer(16);
   new Uint8Array(header).set(Buffer.from("VOXOTA01"));
   new DataView(header).setUint32(8,128,true);
   new DataView(header).setUint32(12,version,true);
-  let resolve;
-  const buffer=new Promise(done=>{resolve=done;});
-  file.value="sample.vox";
-  file.files=[{name:file.value,size:256,slice:()=>({arrayBuffer:()=>buffer})}];
+  let resolve,reject;
+  const buffer=new Promise((done,fail)=>{resolve=done;reject=fail;});
+  file.value=item.name;
+  const slices=[];
+  item.slice=(start,end)=>{
+    slices.push([start,end]);
+    return {arrayBuffer:()=>buffer};
+  };
+  file.files=[item];
   const reading=file.onchange();
-  const finish=()=>{resolve(header);return reading;};
+  const finish=async(result=16)=>{
+    if(result==="reject") reject(Error("Fictional read failure"));
+    else resolve(header.slice(0,result));
+    await reading;
+    assert.deepEqual(slices,[[0,16]]);
+  };
   return delay ? finish : finish();
+}
+
+async function packageReads(){
+  const pending="Reading package header…";
+  const failed="Could not read the package header. Nothing uploaded.";
+  for(const outcome of [16,"reject",0,15]){
+    const {file,install,status,log}=await page();
+    await choose(file);
+    assert.match(status(),/^Release 2 /);
+    const finish=choose(file,3,true);
+    assert.equal(status(),pending);
+    assert(install.disabled);
+    install.onclick();
+    await finish(outcome);
+    if(outcome!==16){
+      assert.equal(status(),failed);
+      assert(install.disabled && !file.disabled);
+      install.onclick();
+      await choose(file,1);
+      assert.match(status(),/^Invalid package/);
+      assert(install.disabled);
+      await choose(file,3);
+    }
+    assert.match(status(),/^Release 3 .*device will verify the signature/);
+    assert(!install.disabled);
+    install.onclick(); // Cancel
+    assert.equal(log.prompts.length,1);
+    assert.match(log.prompts[0],/Install release 3 /);
+    assert.deepEqual(log.requests,[]);
+  }
+  const broken=await page();
+  await choose(broken.file);
+  broken.file.files=[{name:"sample.vox",size:256,slice(){throw Error("Unavailable");}}];
+  await broken.file.onchange();
+  assert.equal(broken.status(),failed);
+  assert(broken.install.disabled);
+
+  const changing=await page();
+  const first=choose(changing.file,2,true);
+  const next=choose(changing.file,3,true);
+  await first("reject");
+  assert.equal(changing.status(),pending);
+  assert(changing.install.disabled);
+  await next();
+  assert.match(changing.status(),/^Release 3 /);
+
+  // A new change supersedes the earlier read even for the same object.
+  for(const outcome of [16,"reject",15]){
+    const {file,install,status,log}=await page();
+    const old=choose(file,2,true);
+    const again=choose(file,2,true,file.files[0]);
+    if(outcome===16) await again("reject");
+    else await again();
+    const before=status();
+    await old(outcome);
+    assert.equal(status(),before);
+    assert.equal(install.disabled,outcome===16);
+    assert.deepEqual(log.requests,[]);
+  }
+  // The current item can also change before another change event runs.
+  const replaced=await page();
+  const finish=choose(replaced.file,2,true);
+  replaced.file.files=[{...replaced.file.files[0]}];
+  await finish();
+  assert(replaced.install.disabled);
+  assert.doesNotMatch(replaced.status(),/Release 2/);
+
+  for(const stop of ["lock","retire"]){
+    const p=await page();
+    const late=choose(p.file,2,true);
+    if(stop==="lock") await p.poll({},401);
+    else await p.poll(changed);
+    const before=p.status();
+    await late("reject");
+    assert.equal(p.status(),before);
+    p.install.onclick();
+    assert.deepEqual(p.log.prompts,[]);
+    if(stop==="lock") assert(p.get("firmware").hidden);
+    else retired(p);
+  }
+
+  const p=await page();
+  const stale=choose(p.file,2,true);
+  await choose(p.file,3);
+  p.log.confirm=true;
+  let latest;
+  p.log.duringConfirm=()=>{latest=choose(p.file,4,true);};
+  p.install.onclick(); // replacing the item during confirmation vetoes release 3
+  assert.deepEqual(p.log.requests,[]);
+  assert.equal(p.status(),pending);
+  await latest();
+  p.log.duringConfirm=null;
+  p.install.onclick();
+  assert.match(p.log.prompts[1],/Install release 4 /);
+  await stale("reject");
+  assert.equal(p.status(),"Uploading…");
+  assert.deepEqual(p.log.requests,["POST /firmware"]);
 }
 
 async function upload(code,body,expected) {
@@ -607,6 +715,8 @@ async function check(){
   const trial=await page({trial:true});
   assert.match(trial.status(),/Trial in progress/);
   assert(!trial.file.onchange && !trial.install.onclick);
+  await packageReads();
+  console.log("PASS: replacement package previews, failed and stale header reads, prompt replacement");
   await upload(400,"Update rejected.",/^Not staged\. Upload rejected or interrupted/);
   await upload(200,"Staged",/^Staged only.*Boot, trial completion and screen operation are not confirmed.*release, slot and trial/);
   await upload(401,"Update rejected.");
