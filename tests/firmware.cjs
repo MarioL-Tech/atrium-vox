@@ -730,13 +730,23 @@ async function settingsReceipts(){
   assert.equal(p.log.bodies.length,3);
 }
 
+const invalidSettings="Invalid settings. Return to setup and check lengths and characters.";
+const storageError="Storage error. Check the device before retrying.";
+function unconfirmedSave(p){
+  assert(p.save.disabled);
+  const message=p.get("result").textContent;
+  assert.match(message,/^Settings save unconfirmed\. Do not resend\./);
+  assert.match(message,/settings in memory do not prove what was stored/i);
+  assert.doesNotMatch(message,/USB|reload|failed|retry|reconnecting|saved|rejected/i);
+}
+
 // Deliver even the last expected byte without ending the response.
-async function holdSave(p,mode="ota"){
+async function holdSave(p,mode="ota",code=200){
   const save=p.submit();
   let stream;
-  await p.reply("/settings",new ReadableStream({start(c){stream=c;}}));
+  await p.reply("/settings",new ReadableStream({start(c){stream=c;}}),code);
   assert(p.log.settingsResponse.bodyUsed && p.save.disabled);
-  const bytes=new TextEncoder().encode(savedReply(mode));
+  const bytes=new TextEncoder().encode(code===400?invalidSettings:savedReply(mode));
   stream.enqueue(bytes.slice(0,3));
   stream.enqueue(bytes.slice(3));
   await settle();
@@ -762,16 +772,53 @@ async function completeReceipts(){
     };
     const uncertain=async p=>{
       edit(p,"brightness",30);
-      const message=p.get("result").textContent;
-      assert.match(message,/^Settings save unconfirmed\./);
-      assert.match(message,mode==="ap"?/USB Studio result/:/Reload to check/);
-      assert.doesNotMatch(message,/failed|retry|reconnecting|saved/i);
-      assert(p.save.disabled);
+      unconfirmedSave(p);
       if(mode==="ota") assert(!p.install.disabled && !p.file.disabled);
       await p.submit();
       assert.deepEqual(p.log.requests,["POST /settings"]);
     };
     const expected=savedReply(mode);
+    for(const [code,body] of [[400,""],[400,"Invalid settings."],[400,invalidSettings.slice(0,-1)],
+        [400,"\uFEFF"+invalidSettings],[400,invalidSettings.replace("setup","Setup")],
+        [400,expected],[400,storageError],[200,invalidSettings],[500,storageError],
+        [500,invalidSettings],[422,invalidSettings],[503,new ReadableStream()]]){
+      const p=await open();
+      const save=p.submit();
+      await p.reply("/settings",body,code);
+      assert.equal(p.log.settingsResponse.bodyUsed,code===200 || code===400);
+      await save;
+      await uncertain(p);
+    }
+    for(const outcome of ["lost","extra","complete"]){
+      const p=await open();
+      const finish=await holdSave(p,mode,400);
+      edit(p,"actuarius",0);
+      assert.match(p.get("result").textContent,/Later edits not included/);
+      await p.submit();
+      assert.equal(p.log.bodies.length,1);
+      await finish(outcome);
+      if(outcome!=="complete"){
+        await uncertain(p);
+        continue;
+      }
+      assert(!p.save.disabled);
+      assert.equal(p.get("actuarius").value,"0");
+      const message=p.get("result").textContent;
+      assert.match(message,/^Submitted settings rejected\. Review all current choices/);
+      assert.doesNotMatch(message,/reconnect|USB|retry|saved/i);
+      edit(p,"brightness",30);
+      assert.equal(p.get("result").textContent,message);
+      assert.deepEqual(p.log.requests,["POST /settings"]);
+      const corrected=p.submit();
+      const first=new URLSearchParams(initial).toString();
+      assert.deepEqual(p.log.bodies,[first,first.replace("actuarius=1","actuarius=0")
+        .replace("brightness=60","brightness=30")]);
+      await p.reply("/settings",expected);
+      await corrected;
+      assert.equal(p.get("result").textContent,mode==="ap"?"Saved. Reconnecting to Wi-Fi.":"Saved to device.");
+      assert.equal(p.save.disabled,mode==="ap");
+      assert.deepEqual(p.log.requests,["POST /settings","POST /settings"]);
+    }
     for(const [code,body] of [[201,expected],[204,null],[206,expected],[299,expected],
         [200,""],[200,"{}"],[200,expected.slice(0,-1)],[200,"\uFEFF"+expected],
         [200,expected.replace("S","s")],[200,savedReply(mode==="ap"?"lan":"ap")]]){
@@ -799,19 +846,21 @@ async function completeReceipts(){
     }
   }
 
-  for(const code of [401,409]){
-    const p=await page();
+  for(const [mode,code] of [["ota",401],["lan",401],["ap",401],["ota",409]]){
+    const p=await page({mode,manual:mode!=="ota"});
     const save=p.submit();
     await p.reply("/settings",new ReadableStream(),code); // never closes
     assert(!p.log.settingsResponse.bodyUsed);
     if(code===409) conflict(p);
+    else if(mode==="ap") unconfirmedSave(p);
     else assert.deepEqual(p.log.redirects,["/"]);
     await save;
   }
 
-  for(const state of ["lock","retire","trial","upload"]) for(const outcome of ["complete","lost"]){
+  const states=["lock","retire","trial","upload"];
+  for(const state of states) for(const code of [200,400]) for(const outcome of ["complete","lost"]){
     const p=await page({manual:state==="trial"});
-    const finish=await holdSave(p);
+    const finish=await holdSave(p,"ota",code);
     if(state==="lock") await p.poll({},401);
     if(state==="retire") await p.poll(changed);
     if(state==="trial") await p.reply("/firmware",{...firmware,trial:true});
@@ -833,8 +882,13 @@ async function completeReceipts(){
     } else {
       if(state==="trial") assert.match(before,/Trial in progress/);
       const result=p.get("result").textContent;
-      if(outcome==="complete") assert.equal(result,"Saved to device.");
-      else assert.match(result,state==="upload"?/unconfirmed.*upload status under Firmware/:/unconfirmed.*Reload/);
+      if(outcome==="complete" && code===200) assert.equal(result,"Saved to device.");
+      else if(outcome==="complete"){
+        assert.match(result,/^Submitted settings rejected\./);
+        assert.match(result,state==="upload"?/upload status under Firmware/:/trial/);
+        assert.doesNotMatch(result,/Review all current choices|retry/i);
+      } else if(state==="upload") assert.match(result,/unconfirmed.*Do not resend.*upload status under Firmware/);
+      else unconfirmedSave(p);
     }
     await p.submit();
     assert.equal(p.log.bodies.length,1);
@@ -930,16 +984,17 @@ async function saveConflict(){
   await lost.reply("/settings",null,0);
   await save;
   edit(lost,"brightness",30);
-  assert.match(lost.get("result").textContent,/Settings save unconfirmed\. Reload/);
+  unconfirmedSave(lost);
   assert(lost.save.disabled && !lost.install.disabled && !lost.file.disabled);
   await lost.poll({},500);
   packageBlocked(lost);
   assert(lost.save.disabled);
-  assert.match(lost.get("result").textContent,/Settings save unconfirmed\. Reload/);
+  unconfirmedSave(lost);
 }
 
 async function saveDuringUpload(){
-  for(const saveCode of [200,409,0]) for(const when of ["sending","verifying","finished"])
+  const saveBody={200:"Saved.",400:invalidSettings,409:transition,500:storageError};
+  for(const saveCode of [200,400,409,500,0]) for(const when of ["sending","verifying","finished"])
     for(const [code,body,receipt] of [
       [200,"Staged",/^Staged only/],[400,"Update rejected.",/^Not staged/],
       [200,"\uFEFFStaged",/^Update outcome unknown\. Do not resend/],
@@ -957,13 +1012,14 @@ async function saveDuringUpload(){
       if(when==="finished") finish();
       const before=p.status();
       edit(p,"brightness",30);
-      await p.reply("/settings",saveCode===200?"Saved.":saveCode?transition:null,saveCode);
+      await p.reply("/settings",saveBody[saveCode],saveCode);
       await save;
       edit(p,"actuarius",0);
       assert.equal(p.status(),before);
       if(saveCode===409) conflict(p,true);
       else if(saveCode===200) assert.match(p.get("result").textContent,/Later edits not saved/);
-      else assert.match(p.get("result").textContent,/unconfirmed.*upload status under Firmware before reloading/i);
+      else if(saveCode===400) assert.match(p.get("result").textContent,/rejected.*upload status under Firmware/);
+      else assert.match(p.get("result").textContent,/unconfirmed.*Do not resend.*upload status under Firmware/);
       if(when==="sending") progress();
       if(when!=="finished"){
         assert.match(p.status(),/Waiting for verification/);
@@ -1031,8 +1087,8 @@ async function controls(){
     await other.reply("/settings",transition,409);
     await rejected;
     edit(other,"brightness",30);
-    assert(!other.save.disabled && other.get("firmware").hidden);
-    assert.equal(other.get("result").textContent,"Storage error. Check USB.");
+    assert(other.get("firmware").hidden);
+    unconfirmedSave(other);
     const p=await page({mode,manual:true});
     if(mode==="lan"){
       await p.reply("/diagnostics",{...diagnostics,release:0,slot:"USB"});
@@ -1104,7 +1160,7 @@ async function check(){
   await settingsReceipts();
   console.log("PASS: serialized settings receipts, later edits, app mask and home selection");
   await completeReceipts();
-  console.log("PASS: exact mode-specific Save replies, complete bodies and late state changes");
+  console.log("PASS: exact Save and rejection replies, deliberate correction, uncertainty and late states");
   await overlappingSave();
   await saveConflict();
   await saveDuringUpload();

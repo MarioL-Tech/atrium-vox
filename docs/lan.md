@@ -51,12 +51,9 @@ one snapshot. If you change Actuarius from Full to Off while saving or after
 success, that save still contains Full. These are stored preferences, not
 live agent permissions or a way to revoke browser access.
 
-The development editor waits for HTTP 200 and the complete reply for this
-mode: exactly `Saved.` on LAN or `Saved. The device will reconnect to Wi-Fi.`
-in temporary USB Studio. The editor keeps waiting while the reply is open.
-A lost reply, an incomplete or unexpected body, or any other 2xx status
-leaves the save **unconfirmed**. The device might already have saved it.
-Save stays disabled.
+The development editor accepts success only for HTTP 200 and the complete
+reply for this mode: exactly `Saved.` on LAN or
+`Saved. The device will reconnect to Wi-Fi.` in temporary USB Studio.
 
 The editor shows **Earlier choices saved. Later edits not saved.**
 when the form differs from the successful submission. Older versions can
@@ -66,9 +63,25 @@ remaining edits before deliberately saving again. In temporary USB Studio,
 the original save ends the setup session and starts Wi-Fi reconnection;
 later edits on the page do not change that result.
 
+**Submitted settings rejected** means HTTP 400 with the complete reply
+`Invalid settings. Return to setup and check lengths and characters.`
+The device rejected this submission before writing the profile. It may
+have received only part of the request. Check all current choices,
+including edits made while waiting. If Save is available, correct the
+settings and deliberately save the choices you want. Nothing is resent
+automatically.
+
+For HTTP 200 or 400 the editor waits for the reply to finish. A lost,
+broken or unexpected reply, a storage error (HTTP 500) or another
+uncertain outcome leaves **Settings save unconfirmed** and Save disabled.
+A storage error can follow a write. Studio loads the current settings
+from device memory (RAM), not a fresh read of persistent storage. Even
+after a reload, seeing the old or new values does not prove what was
+stored. Temporary Studio can also reconnect to Wi-Fi after expiry.
+
 If Save is unconfirmed or conflicts, check any separate [upload result](ota.md)
 under **Firmware** first. **Do not resend or start another USB action to
-find out what happened.** When safe to reopen Studio, review the stored
+find out what happened.** When safe to reopen Studio, review the current
 choices before making another change.
 
 The existing USB page can report `READY → UPDATED` for temporary Studio or

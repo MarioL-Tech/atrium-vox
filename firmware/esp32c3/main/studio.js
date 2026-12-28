@@ -232,8 +232,8 @@ form.onsubmit=async event=>{
   const unconfirmed=()=>{
     if(!current()) return;
     settingsReview=null;
-    $("result").textContent="Settings save unconfirmed. "+(updating ? checkUpload :
-      lan ? "Reload to check your settings." : "Check the USB Studio result.");
+    $("result").textContent="Settings save unconfirmed. Do not resend. "+(updating ? checkUpload :
+      "Current settings in memory do not prove what was stored.");
   };
   try {
     review.body=settingsBody();
@@ -245,24 +245,26 @@ form.onsubmit=async event=>{
     // The conflict alone invalidates this review, even before the first
     // firmware report. It does not identify a trial or an upload outcome.
     if(ota && response.status===409) return retireFirmware("Settings conflict.");
-    if(response.ok) {
-      if(response.status!==200) return unconfirmed();
-      const expected=lan ? "Saved." : "Saved. The device will reconnect to Wi-Fi.";
-      const receipt=await response.arrayBuffer();
-      if(!current()) return;
-      if(!exactReceipt(receipt,expected)) return unconfirmed();
-      review.saved=true;
-      showSettingsReview();
-      if(lan && canSave()) button.disabled=false;
+    // Match the pre-write rejection by status and body, not status alone.
+    // A storage error can follow a write even if the RAM copy is unchanged.
+    const rejected=response.status===400;
+    if(!rejected && response.status!==200) return unconfirmed();
+    const expected=rejected ? "Invalid settings. Return to setup and check lengths and characters." :
+      lan ? "Saved." : "Saved. The device will reconnect to Wi-Fi.";
+    const receipt=await response.arrayBuffer();
+    if(!current()) return;
+    if(!exactReceipt(receipt,expected)) return unconfirmed();
+    if(rejected){
+      settingsReview=null;
+      $("result").textContent="Submitted settings rejected. "+(updating ? checkUpload :
+        ota?.info?.trial ? "Save unavailable during trial." :
+        "Review all current choices, including later edits, before saving again.");
+      if(canSave()) button.disabled=false;
       return;
     }
-    settingsReview=null;
-    if(!canSave()){
-      $("result").textContent="Earlier save failed. Check settings after reload.";
-      return;
-    }
-    $("result").textContent=response.status===400 ? "Check settings and retry." : "Storage error. Check USB.";
-    button.disabled=false;
+    review.saved=true;
+    showSettingsReview();
+    if(lan && canSave()) button.disabled=false;
   } catch {
     unconfirmed();
   }
