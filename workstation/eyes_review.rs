@@ -86,16 +86,15 @@ fn review(input: impl BufRead, mut out: impl Write, page: Review) -> io::Result<
     writeln!(out, "Boot:  {}    Ready: {} µs", hex(&page.current.boot), page.current.ready_us)?;
     writeln!(out, "\nExample audit · both applications match; both marked VALID.")?;
     writeln!(out, "Earlier: A was running. The old B is not the reviewed replacement.")?;
-    for (i, label) in
-        ["A · recovery, no display", "B · running and selected, no display commands on boot"]
-            .iter()
-            .enumerate()
-    {
+    for (i, label) in ["A · recovery", "B · running and selected"].iter().enumerate() {
         let image = page.current.images[i];
-        writeln!(out, "{label}")?;
+        writeln!(out, "{label}, no display commands at boot")?;
         writeln!(out, "  Sequence {} · {} bytes", page.current.sequence[i], image.bytes)?;
         writeln!(out, "  SHA-256: {}", hex(&image.digest))?;
     }
+    writeln!(out, "\nRestarting the controller while the panel stays powered does not guarantee")?;
+    writeln!(out, "a panel reset, a blank screen or backlight shutdown.")?;
+    writeln!(out, "Neither app finishes an interrupted display shutdown at boot.")?;
     writeln!(out, "\nDo not enter a password or code. Typing cannot approve this action.")?;
     write!(out, "[Enter/c] Cancel   [r] Request protected confirmation: ")?;
     out.flush()?;
@@ -324,6 +323,12 @@ mod tests {
             assert!(before.contains("does not guarantee a visible image or how long it stays visible"));
             assert!(before.contains("cannot cut panel or backlight power"));
             assert!(before.contains("Failure can leave the panel on."));
+            assert!(before.contains("A · recovery, no display commands at boot"));
+            assert!(before.contains("B · running and selected, no display commands at boot"));
+            assert!(before
+                .contains("Restarting the controller while the panel stays powered does not guarantee"));
+            assert!(before.contains("a panel reset, a blank screen or backlight shutdown."));
+            assert!(before.contains("Neither app finishes an interrupted display shutdown at boot."));
             assert!(!text.contains("held for two seconds"));
             assert_eq!(text.matches("Nothing sent.").count(), 1);
             let request = input == "r\nr\n" || input == "r\r\n";
