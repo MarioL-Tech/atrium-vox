@@ -51,7 +51,15 @@ one snapshot. If you change Actuarius from Full to Off while saving or after
 success, that save still contains Full. These are stored preferences, not
 live agent permissions or a way to revoke browser access.
 
-The development editor shows **Earlier choices saved. Later edits not saved.**
+The development editor waits for HTTP 200 and the complete reply for this
+mode: exactly `Saved.` on LAN or `Saved. The device will reconnect to Wi-Fi.`
+in temporary USB Studio. The editor keeps waiting while the reply is open.
+A lost reply, an incomplete or unexpected body, or any other 2xx status
+leaves the save **unconfirmed**. The device might already have saved it.
+Save stays disabled. In temporary Studio, check the existing USB setup page
+for the Studio result; a Wi-Fi connection alone does not confirm the save.
+
+The editor shows **Earlier choices saved. Later edits not saved.**
 when the form differs from the successful submission. Older versions can
 still say **Saved to device** beside later edits. The receipt is not a fresh
 read from the device. Later edits are not sent automatically. On LAN, review

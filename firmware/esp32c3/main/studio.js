@@ -191,19 +191,34 @@ form.onsubmit=async event=>{
   if(!fields.name.value.trim()) { $("result").textContent="Enter a name."; return; }
   button.disabled=true;
   $("result").textContent="Saving…";
+  const review={body:null,saved:false};
+  settingsReview=review;
+  const current=()=>settingsReview===review && !form.hidden && !ota?.retired;
+  const unconfirmed=()=>{
+    if(!current()) return;
+    settingsReview=null;
+    $("result").textContent="Settings save unconfirmed. "+(updating ? checkUpload :
+      lan ? "Reload to check your settings." : "Check the USB Studio result.");
+  };
   try {
-    const body=settingsBody();
-    settingsReview={body,saved:false};
+    review.body=settingsBody();
     const response=await fetch("/settings",{method:"POST",
       headers:{...headers(),"Content-Type":"application/x-www-form-urlencoded"},
-      redirect:"error",credentials:credentials(),body});
+      redirect:"error",credentials:credentials(),body:review.body});
     if(lan && response.status===401) return lock();
-    if(form.hidden || ota?.retired) return;
+    if(!current()) return;
     // The conflict alone invalidates this review, even before the first
     // firmware report. It does not identify a trial or an upload outcome.
     if(ota && response.status===409) return retireFirmware("Settings conflict.");
     if(response.ok) {
-      settingsReview.saved=true;
+      if(response.status!==200) return unconfirmed();
+      const expected=lan ? "Saved." : "Saved. The device will reconnect to Wi-Fi.";
+      // Compare the entire ASCII receipt byte for byte. text() would strip a UTF-8 BOM.
+      const bytes=new Uint8Array(await response.arrayBuffer());
+      if(!current()) return;
+      if(bytes.length!==expected.length || !bytes.every((b,i)=>b===expected.charCodeAt(i)))
+        return unconfirmed();
+      review.saved=true;
       showSettingsReview();
       if(lan && canSave()) button.disabled=false;
       return;
@@ -216,11 +231,7 @@ form.onsubmit=async event=>{
     $("result").textContent=response.status===400 ? "Check settings and retry." : "Storage error. Check USB.";
     button.disabled=false;
   } catch {
-    if(form.hidden || ota?.retired) return;
-    settingsReview=null;
-    $("result").textContent=updating ? "Settings save unconfirmed. "+checkUpload :
-      lan ? "Connection lost. Reload to check your settings." :
-      "Connection closed. Check USB to confirm whether settings were saved.";
+    unconfirmed();
   }
 };
 async function load(){

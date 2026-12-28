@@ -18,6 +18,7 @@ assert.match(html,/#stats\[hidden\]\s*\{\s*display:\s*none\s*;?\s*\}/);
 const firmware={release:1,trial:false,max:4096};
 const diagnostics={release:1,slot:"A",uptime:20,free:1,minimum:1,largest:1};
 const changed={...diagnostics,release:2,slot:"B",uptime:1};
+const savedReply=mode=>mode==="ap"?"Saved. The device will reconnect to Wi-Fi.":"Saved.";
 const prefs=html.split('<form hidden id="prefs"')[1].split("</form>")[0];
 const names=Array.from(prefs.matchAll(/<(?:select|input)\b[^>]*\bname="([^"]+)"/g),m=>m[1]);
 const initial={name:"Orbit Room",brightness:60,profile:0,theme:0,pack:0,view:2,volume:75,
@@ -49,14 +50,14 @@ async function page({mode="ota",manual=false,trial=false}={}) {
     assert(request,path);
     pending.delete(path);
     if(code===0) request.reject(Error("Connection lost"));
+    else if(path==="/settings"){
+      // Real Fetch status and body consumption, but no network or device.
+      log.settingsResponse=new Response(data,{status:code});
+      request.resolve(log.settingsResponse);
+    }
     else {
-      // A settings conflict must retire on status alone. Never wait for
-      // the body, even if it is missing, delayed or unfamiliar.
-      const read=async()=>{
-        if(path==="/settings" && code===409) log.readConflict=true;
-        return data;
-      };
-      request.resolve({ok:code===200,status:code,json:read,text:read});
+      const read=async()=>data;
+      request.resolve({ok:code>=200 && code<300,status:code,json:read,text:read});
     }
     await settle();
   }
@@ -412,7 +413,7 @@ async function settingsReceipts(){
       edit(p,"brightness",80);
       assert.equal(message(),"Saving…");
     }
-    await p.reply("/settings",mode==="ap"?"Saved. The device will reconnect to Wi-Fi.":"Saved.");
+    await p.reply("/settings",savedReply(mode));
     await pending;
     const saved=mode==="ap"?"Saved. Reconnecting to Wi-Fi.":"Saved to device.";
     if(when!=="pending") assert.equal(message(),saved);
@@ -479,12 +480,123 @@ async function settingsReceipts(){
   assert.equal(p.log.bodies.length,3);
 }
 
+// Deliver even the last expected byte without ending the response.
+async function holdSave(p,mode="ota"){
+  const save=p.submit();
+  let stream;
+  await p.reply("/settings",new ReadableStream({start(c){stream=c;}}));
+  assert(p.log.settingsResponse.bodyUsed && p.save.disabled);
+  const bytes=new TextEncoder().encode(savedReply(mode));
+  stream.enqueue(bytes.slice(0,3));
+  stream.enqueue(bytes.slice(3));
+  await settle();
+  assert.equal(p.get("result").textContent,"Saving…");
+  return async outcome=>{
+    if(outcome==="lost") stream.error(Error("Interrupted reply"));
+    else {
+      if(outcome==="extra") stream.enqueue(Uint8Array.of(10));
+      stream.close();
+    }
+    await save;
+  };
+}
+
+async function completeReceipts(){
+  for(const mode of ["ota","lan","ap"]){
+    const open=async()=>{
+      const p=await page({mode,manual:mode!=="ota"});
+      if(mode==="lan") await p.reply("/diagnostics",{...diagnostics,release:0,slot:"USB"});
+      if(mode==="ota") await choose(p.file);
+      p.log.requests.length=0;
+      return p;
+    };
+    const uncertain=async p=>{
+      edit(p,"brightness",30);
+      const message=p.get("result").textContent;
+      assert.match(message,/^Settings save unconfirmed\./);
+      assert.match(message,mode==="ap"?/USB Studio result/:/Reload to check/);
+      assert.doesNotMatch(message,/failed|retry|reconnecting|saved/i);
+      assert(p.save.disabled);
+      if(mode==="ota") assert(!p.install.disabled && !p.file.disabled);
+      await p.submit();
+      assert.deepEqual(p.log.requests,["POST /settings"]);
+    };
+    const expected=savedReply(mode);
+    for(const [code,body] of [[201,expected],[204,null],[206,expected],[299,expected],
+        [200,""],[200,"{}"],[200,expected.slice(0,-1)],[200,"\uFEFF"+expected],
+        [200,expected.replace("S","s")],[200,savedReply(mode==="ap"?"lan":"ap")]]){
+      const p=await open();
+      const save=p.submit();
+      await p.reply("/settings",body,code);
+      await save;
+      assert(p.log.settingsResponse.ok);
+      await uncertain(p);
+    }
+    for(const outcome of ["complete","lost","extra"]){
+      const p=await open();
+      const finish=await holdSave(p,mode);
+      edit(p,"actuarius",0);
+      assert.match(p.get("result").textContent,/Later edits not included/);
+      await finish(outcome);
+      if(outcome!=="complete") await uncertain(p);
+      else {
+        const message=p.get("result").textContent;
+        assert.match(message,/Earlier choices saved\. Later edits not saved\./);
+        assert.equal(message.includes("Reconnecting"),mode==="ap");
+        assert.equal(p.save.disabled,mode==="ap");
+        assert.deepEqual(p.log.requests,["POST /settings"]);
+      }
+    }
+  }
+
+  for(const code of [401,409]){
+    const p=await page();
+    const save=p.submit();
+    await p.reply("/settings",new ReadableStream(),code); // never closes
+    assert(!p.log.settingsResponse.bodyUsed);
+    if(code===409) conflict(p);
+    else assert.deepEqual(p.log.redirects,["/"]);
+    await save;
+  }
+
+  for(const state of ["lock","retire","trial","upload"]) for(const outcome of ["complete","lost"]){
+    const p=await page({manual:state==="trial"});
+    const finish=await holdSave(p);
+    if(state==="lock") await p.poll({},401);
+    if(state==="retire") await p.poll(changed);
+    if(state==="trial") await p.reply("/firmware",{...firmware,trial:true});
+    if(state==="upload"){
+      await choose(p.file);
+      p.log.confirm=true;
+      p.install.onclick();
+      p.log.xhr.onloadend(); // separate unknown upload receipt
+      assert.match(p.status(),/^Update outcome unknown/);
+    }
+    const before=p.status(),message=p.get("result").textContent;
+    await finish(outcome);
+    assert.equal(p.status(),before);
+    assert(p.save.disabled);
+    if(state==="lock" || state==="retire"){
+      assert.equal(p.get("result").textContent,message);
+      if(state==="lock") assert(p.get("prefs").hidden);
+      else retired(p);
+    } else {
+      if(state==="trial") assert.match(before,/Trial in progress/);
+      const result=p.get("result").textContent;
+      if(outcome==="complete") assert.equal(result,"Saved to device.");
+      else assert.match(result,state==="upload"?/unconfirmed.*upload status under Firmware/:/unconfirmed.*Reload/);
+    }
+    await p.submit();
+    assert.equal(p.log.bodies.length,1);
+  }
+}
+
 async function overlappingSave(){
   for(const code of [200,400,409,500]){
     const p=await page();
     const earlier=p.submit();
     await p.poll(changed);
-    await p.reply("/settings",{},code);
+    await p.reply("/settings",code===200?"Saved.":"Error",code);
     await earlier;
     edit(p,"actuarius",0);
     await p.submit();
@@ -494,7 +606,7 @@ async function overlappingSave(){
   const p=await page({manual:true});
   const earlier=p.submit();
   await p.reply("/firmware",{...firmware,trial:true});
-  await p.reply("/settings",{});
+  await p.reply("/settings","Saved.");
   await earlier;
   assert(p.save.disabled && !p.get("trial").hidden);
   assert.match(p.get("result").textContent,/Saved to device/);
@@ -508,7 +620,7 @@ async function overlappingSave(){
 const transition="Firmware transition in progress.";
 function conflict(p,issued=false){
   retired(p,issued);
-  assert(!p.log.readConflict);
+  assert(!p.log.settingsResponse.bodyUsed);
   for(const id of ["connection","result"]){
     const text=p.get(id).textContent;
     assert.match(text,/settings conflict/i);
@@ -568,7 +680,7 @@ async function saveConflict(){
   await lost.reply("/settings",null,0);
   await save;
   edit(lost,"brightness",30);
-  assert.match(lost.get("result").textContent,/Connection lost\. Reload/);
+  assert.match(lost.get("result").textContent,/Settings save unconfirmed\. Reload/);
   assert(lost.save.disabled && !lost.install.disabled && !lost.file.disabled);
 }
 
@@ -645,7 +757,7 @@ async function issuedUpload(){
     p.tick();
     p.log.confirm=true;
     p.install.onclick();
-    await p.reply("/settings",{},code);
+    await p.reply("/settings",code===200?"Saved.":"Error",code);
     await earlier;
     await p.reply("/diagnostics",diagnostics,code);
     assert(p.save.disabled && !p.timers.size);
@@ -670,7 +782,7 @@ async function controls(){
     }
     assert(p.get("firmware").hidden);
     const save=p.submit();
-    await p.reply("/settings",{});
+    await p.reply("/settings",savedReply(mode));
     await save;
     assert.equal(p.save.disabled,mode==="ap");
     assert.match(p.get("result").textContent,/Saved/);
@@ -693,6 +805,7 @@ async function controls(){
     if(issued){q.log.confirm=true;q.install.onclick();}
     else await q.poll(changed); // even retirement must not mask 401
     await q.reply("/settings","Pair this browser.",401);
+    assert(!q.log.settingsResponse.bodyUsed);
     await save;
     const hidden=q.get("result").textContent;
     edit(q,"brightness",30);
@@ -727,6 +840,8 @@ async function check(){
   await reviews();
   await settingsReceipts();
   console.log("PASS: serialized settings receipts, later edits, app mask and home selection");
+  await completeReceipts();
+  console.log("PASS: exact mode-specific Save replies, complete bodies and late state changes");
   await overlappingSave();
   await saveConflict();
   await saveDuringUpload();
