@@ -70,8 +70,12 @@ conversation and optional dual-input experiments do not run in that application.
 - [x] [Inert C3 integration](gc9a01.md#inert-c3-integration) links the
   pinned static face behind a disconnected owner adapter. The host checks
   synthetic approval, changed images, late On/hold/sleep and exclusion
-  through cleanup. Disposable C3 links verified all three selections
-  and rollback configuration, not physical operation or boot recovery.
+  through cleanup. Earlier disposable C3 links verified all three
+  selections and rollback configuration, not physical operation or boot
+  recovery. The subsequent static timing change reserves one 10 ms tick
+  per outstanding wait. Host checks with exact and modeled 100 Hz waits
+  reject the late On and hold while preserving the healthy wire trace.
+  No new C3 build or device timing measurement for this change.
 - [ ] Decide how an explicit owner action would authenticate the reviewed
   images for this boot. No paired administrator or automatic trigger.
 - [ ] Keep the affected assembly off. Check continuity unpowered and

@@ -52,7 +52,8 @@ struct Bus {
     explicit Bus(Board& board):b(board){}
     bool selected=false,payload=false,badClose=false,failPixel=false;
     unsigned opens=0,closes=0,writes=0,bytes=0;
-    int64_t beforeOn=0,beforeHold=0,beforeSleep=0;
+    bool ticks=false;
+    int64_t beforeOn=0,beforeHold=0,beforeOff=0,beforeSleep=0,closeAt=0;
     std::vector<std::vector<uint8_t>> commands;
     std::vector<unsigned> delays;
     std::promise<void>* entered=nullptr;
@@ -62,7 +63,9 @@ struct Bus {
     void delayMs(unsigned ms) {
         assert(!selected);
         delays.push_back(ms);
-        b.now+=1000*ms;
+        // Same absolute tick grid for every wait, including wire time.
+        if (ticks) b.now=(b.now/10000+ms/10+1)*10000;
+        else b.now+=1000*ms;
     }
     bool select(bool active) {
         assert(active!=selected);
@@ -74,6 +77,7 @@ struct Bus {
         assert(selected);
         payload=active;
         if (!active && commands.size()==48 && beforeOn) b.now=start+beforeOn;
+        if (!active && commands.size()==139 && beforeOff) b.now=start+beforeOff;
         if (!active && commands.size()==140 && beforeSleep) b.now=start+beforeSleep;
         return true;
     }
@@ -89,6 +93,7 @@ struct Bus {
     }
     bool close() {
         assert(!selected);
+        if (closeAt) b.now=start+closeAt;
         ++closes;
         if (entered) {
             entered->set_value();
@@ -171,29 +176,64 @@ void refusals(){
 }
 
 void timing(){
-    for (int fault=0;fault<7;++fault) {
+    // At 100 Hz, On must still cover three waits, hold two and the
+    // terminal commands one. Equality is too late at every handoff.
+    constexpr int64_t on=5000000-(2+160000+231060+2010000+160004);
+    constexpr int64_t hold=5000000-(2010000+160004);
+    constexpr int64_t off=5000000-160004,sleep=5000000-160002;
+    for (bool ticks:{false,true}) {
+        // Former failure: at the same On handoff the exact model finished
+        // but the rounded hold woke at +4850000, too late even for Off.
+        Fixture late;
+        late.prepare();
+        late.bus.ticks=ticks;
+        late.bus.beforeOn=2455000;
+        assert(!late.gate.activate() && late.bus.commands.back()[0]==0x11);
+        assert(late.bus.closes==1 && !late.gate.beginUpdate() && !late.gate.activate());
+
+        // Recreate that hold handoff independently of the earlier On veto.
+        Fixture frame;
+        frame.prepare();
+        frame.bus.ticks=ticks;
+        frame.bus.beforeHold=2841060;
+        assert(!frame.gate.activate() && frame.bus.delays.size()==5);
+        assert(frame.bus.commands.back()[0]==0x2c && frame.bus.closes==1);
+        assert(!frame.gate.beginUpdate() && !frame.gate.activate());
+    }
+    for (int early:{0,1}) {
+        for (auto edge:{&Bus::beforeOn,&Bus::beforeHold,&Bus::beforeOff,&Bus::beforeSleep,&Bus::closeAt}) {
+            Fixture f;
+            f.prepare();
+            auto& b=f.bus;
+            const auto limit=edge==&Bus::beforeOn ? on : edge==&Bus::beforeHold ? hold :
+                edge==&Bus::beforeOff ? off : edge==&Bus::beforeSleep ? sleep : 5000000;
+            b.*edge=limit-early;
+            assert(f.gate.activate()==bool(early) && !f.gate.activate());
+            assert(b.opens==1 && b.closes==1 && !b.selected);
+            assert(f.gate.beginUpdate()==bool(early) && !f.gate.beginUpdate());
+            if (early || edge==&Bus::closeAt) {
+                assert(b.commands.size()==141 && b.commands.back()[0]==0x10 && b.delays[5]==2000);
+            } else if (edge==&Bus::beforeOn) {
+                assert(b.commands.size()==48 && b.commands.back()[0]==0x11);
+            } else if (edge==&Bus::beforeSleep) {
+                assert(b.commands.size()==140 && b.commands.back()[0]==0x28);
+            } else {
+                assert(b.commands.size()==139 && b.delays.size()==(edge==&Bus::beforeHold ? 5 : 6));
+            }
+        }
+    }
+    for (bool transfer:{false,true}) {
         Fixture f;
         f.prepare();
         auto& b=f.bus;
-        // Last D/C handoff before On, last seed release, last D/C before Sleep.
-        if (fault==0) b.beforeOn=5000000-(2+150000+231060+2000000+150004);
-        if (fault==1) b.beforeHold=2900000;
-        if (fault==2) b.beforeHold=5000000-2150004;
-        if (fault==3) b.beforeSleep=5000000-150002;
-        if (fault==4) b.failPixel=true;
-        if (fault==5) b.badClose=true;
-        if (fault==6) b.beforeOn=5000000-(2+150000+231060+2000000+150004)-1;
-        const bool ok=fault==6;
-        assert(f.gate.activate()==ok && !f.gate.activate());
+        b.failPixel=transfer;
+        b.badClose=!transfer;
+        assert(!f.gate.activate() && !f.gate.activate());
         assert(b.opens==1 && b.closes==1 && !b.selected);
-        assert(f.gate.beginUpdate()==ok);
-        if (!fault) assert(b.commands.size()==48 && b.commands.back()[0]==0x11);
-        if (fault==1 || fault==2) assert(b.commands.size()==139 && b.delays.size()==5);
-        if (fault==3) assert(b.commands.size()==140 && b.commands.back()[0]==0x28);
-        if (fault==4) assert(b.commands.size()==52 && b.commands.back().size()==1);
-        if (ok) assert(f.board.now==start+4999999 && b.delays[5]==2000);
+        assert(!f.gate.beginUpdate());
+        if (transfer) assert(b.commands.size()==52 && b.commands.back().size()==1);
     }
-    std::puts("PASS: reserve through On, hold and sleep; failed transfer or cleanup seals the boot");
+    std::puts("PASS: exact and 100 Hz vetoes; strict On/hold/off/sleep/close edges and failure sealing");
 }
 
 void exclusion(){
@@ -226,6 +266,15 @@ void exclusion(){
     assert(reference.showOnce());
     assert(f.bus.commands==expected.commands && f.bus.delays==expected.delays);
     assert(f.bus.writes==2043 && f.bus.bytes==115706 && f.bus.closes==1);
+    assert(f.board.now==start+2871412);
+    Fixture rounded;
+    rounded.prepare();
+    rounded.bus.ticks=true;
+    assert(rounded.gate.activate() && !rounded.gate.activate());
+    assert(rounded.board.now==start+2940000 && rounded.bus.closes==1);
+    assert(rounded.bus.commands==expected.commands && rounded.bus.delays==expected.delays);
+    assert(rounded.bus.writes==2043 && rounded.bus.bytes==115706);
+    assert(rounded.gate.beginUpdate() && !rounded.gate.beginUpdate());
     assert(f.board.takes==1 && f.board.reads==4);
     std::puts("PASS: static Idle(0) identical to pinned wire trace, 2043 writes; exclusive through close");
 }

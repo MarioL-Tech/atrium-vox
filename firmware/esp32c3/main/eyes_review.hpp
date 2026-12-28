@@ -2,6 +2,10 @@
 #include "gc9a01.hpp"
 #include <array>
 #include <atomic>
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+static_assert(CONFIG_FREERTOS_HZ==100,"Static eyes review requires a 100 Hz tick");
+#endif
 
 namespace vox::eyes {
 // Private, review-only. Neither a Studio session nor an OTA receipt is an
@@ -56,16 +60,21 @@ class Candidate {
     Bus& bus;
     Board& board;
     Review review;
-    // At 4 MHz each byte costs at least two us. Include every wait and
-    // every window so even the last handoff before Display On must leave
-    // room for the full seed, two-second hold, both opcodes and sleep.
-    static constexpr int64_t minimumUs() {
-        int64_t us=(20+20+150+2000+150)*1000 + 2*(30*(11+240*8*2)+2);
+    // At 100 Hz the C3 driver asks for one extra tick on each aligned
+    // wait. Reserve the full phase allowance, not scheduling or SPI stalls.
+    static constexpr int64_t waitUs(unsigned ms) {
+        return ms ? int64_t(ms)*1000+10000 : 0;
+    }
+    static constexpr int64_t reserveUs() {
+        // Reset, full hold, sleep, then the 4 MHz wire floor for the
+        // complete frame, both terminal commands and pinned setup.
+        int64_t us=2*waitUs(20)+waitUs(150)+waitUs(2000)+waitUs(150);
+        us+=2*(30*(11+240*8*2)+2);
         for (const auto& entry:gc9a01::reference)
-            us+=2*(1+entry.count)+1000*entry.delayMs;
+            us+=2*(1+entry.count)+waitUs(entry.delayMs);
         return us;
     }
-    int64_t last=-1,issued=-1,remaining=minimumUs();
+    int64_t last=-1,issued=-1,remaining=reserveUs();
     bool failed=false,selected=false;
     GC9A01<Candidate,true,ReferenceFrame::IdleFace> panel;
 
@@ -107,10 +116,11 @@ class Candidate {
     }
     void delayMs(unsigned ms) {
         const int64_t duration=int64_t(ms)*1000;
-        if (!current() || duration>remaining) { failed=true; return; }
+        if (!ms || ms%10 || !current() || waitUs(ms)>remaining) { failed=true; return; }
         const auto before=last;
         bus.delayMs(ms);
-        remaining-=duration;
+        // Retire this allowance only on return. It is not extra dwell.
+        remaining-=waitUs(ms);
         if (!current() || last-before<duration) failed=true;
     }
     bool close() { return bus.close() && current() && remaining==0; }
