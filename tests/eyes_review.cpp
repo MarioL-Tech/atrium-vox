@@ -159,8 +159,10 @@ struct Ticket {
     }
 };
 
-// One per boot. A denied step also spends the attempt. The helper uses
-// suspend-inclusive event time; the device has its own unrelated origin.
+// The caller is assumed to provide one attempt per boot. Only this object
+// is single-use, even on denial. A local refusal cannot rule out an earlier
+// release. The helper uses suspend-inclusive event time; the device has its
+// own unrelated origin.
 class Attempt {
     enum Step { ReviewShown,Clicked,Issued,Released,Spent };
     Step step;
