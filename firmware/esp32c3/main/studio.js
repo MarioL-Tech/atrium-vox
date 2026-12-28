@@ -165,6 +165,13 @@ function preview(){
   $("light").value=fields.brightness.value+"%";
   $("level").value=fields.volume.value+"%";
 }
+// Compare the complete ASCII body before text decoding can strip a BOM
+// or turn a different encoding into the same receipt.
+function exactReceipt(buffer,expected){
+  if(!buffer) return false;
+  const bytes=new Uint8Array(buffer);
+  return bytes.length===expected.length && bytes.every((b,i)=>b===expected.charCodeAt(i));
+}
 const settingsBody=()=>new URLSearchParams(new FormData(form)).toString();
 function showSettingsReview(){
   if(!settingsReview || form.hidden || ota?.retired) return;
@@ -213,11 +220,9 @@ form.onsubmit=async event=>{
     if(response.ok) {
       if(response.status!==200) return unconfirmed();
       const expected=lan ? "Saved." : "Saved. The device will reconnect to Wi-Fi.";
-      // Compare the entire ASCII receipt byte for byte. text() would strip a UTF-8 BOM.
-      const bytes=new Uint8Array(await response.arrayBuffer());
+      const receipt=await response.arrayBuffer();
       if(!current()) return;
-      if(bytes.length!==expected.length || !bytes.every((b,i)=>b===expected.charCodeAt(i)))
-        return unconfirmed();
+      if(!exactReceipt(receipt,expected)) return unconfirmed();
       review.saved=true;
       showSettingsReview();
       if(lan && canSave()) button.disabled=false;
@@ -353,6 +358,7 @@ function offerPackage(info){
     $("connection").textContent="Updates paused during installation";
     const xhr=new XMLHttpRequest();
     xhr.open("POST","/firmware");
+    xhr.responseType="arraybuffer";
     xhr.timeout=130000;
     for(const [name,value] of Object.entries(headers())) xhr.setRequestHeader(name,value);
     xhr.setRequestHeader("Content-Type","application/octet-stream");
@@ -364,10 +370,10 @@ function offerPackage(info){
     };
     xhr.onloadend=()=>{
       if(xhr.status===401) return lock();
-      status.textContent=xhr.status===200 && xhr.responseText==="Staged" ?
+      status.textContent=xhr.status===200 && exactReceipt(xhr.response,"Staged") ?
         "Staged only. Boot, trial completion and screen operation are not confirmed. "+
         "After restart, reload and check the release, slot and trial status." :
-        xhr.status===400 && xhr.responseText==="Update rejected." ?
+        xhr.status===400 && exactReceipt(xhr.response,"Update rejected.") ?
         "Not staged. Upload rejected or interrupted. The previous fallback may be lost. "+
         "Do not resend. Check recovery options first." :
         "Update outcome unknown. Do not resend. The previous fallback may be lost. "+

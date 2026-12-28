@@ -110,8 +110,17 @@ async function page({mode="ota",manual=false,trial=false}={}) {
       setRequestHeader(){}
       send(item){
         assert.equal(item,file.files[0]);
+        assert.equal(this.responseType,"arraybuffer");
+        assert.equal(this.timeout,130000);
         log.requests.push(this.request);
         log.xhr=this;
+      }
+      get responseText(){assert.fail("Binary replies must not use responseText");}
+      get response(){assert.notEqual(this.status,401);return this.buffer;}
+      finish(code,body){
+        this.status=code;
+        this.buffer=body===null ? null : Uint8Array.from(Buffer.from(body)).buffer;
+        this.onloadend();
       }
     }
   });
@@ -265,9 +274,7 @@ async function upload(code,body,expected) {
   const xhr=log.xhr;
   xhr.upload.onprogress({lengthComputable:true,loaded:256,total:256});
   assert.match(status(),/Waiting for verification/);
-  xhr.status=code;
-  xhr.responseText=body;
-  xhr.onloadend();
+  xhr.finish(code,body);
   assert(install.disabled && file.disabled);
   install.onclick();
   assert.deepEqual(log.requests,["POST /firmware"]);
@@ -281,6 +288,24 @@ async function upload(code,body,expected) {
   if(code!==200 || body!=="Staged"){
     assert.match(status(),/Do not resend/);
     assert.match(status(),/fallback may be lost/);
+  }
+}
+
+async function binaryReceipts(){
+  const unknown=/^Update outcome unknown.*release, slot and trial/;
+  for(const [code,text] of [[200,"Staged"],[400,"Update rejected."]]){
+    // Model how decoding can erase distinctions. No browser or network.
+    for(const [label,body] of [
+      ["utf-8",Buffer.from("\uFEFF"+text)],
+      ["utf-16le",Buffer.from("\uFEFF"+text,"utf16le")],
+      ["utf-16le",Buffer.from(text,"utf16le")]
+    ]){
+      assert.equal(new TextDecoder(label).decode(body),text);
+      assert(!body.equals(Buffer.from(text)));
+      await upload(code,body,unknown);
+    }
+    for(const body of [null,text.slice(0,-1),text.toLowerCase(),text+"\0"])
+      await upload(code,body,unknown);
   }
 }
 
@@ -569,7 +594,7 @@ async function completeReceipts(){
       await choose(p.file);
       p.log.confirm=true;
       p.install.onclick();
-      p.log.xhr.onloadend(); // separate unknown upload receipt
+      p.log.xhr.finish(0,null); // separate unknown upload receipt
       assert.match(p.status(),/^Update outcome unknown/);
     }
     const before=p.status(),message=p.get("result").textContent;
@@ -688,6 +713,7 @@ async function saveDuringUpload(){
   for(const saveCode of [200,409,0]) for(const when of ["sending","verifying","finished"])
     for(const [code,body,receipt] of [
       [200,"Staged",/^Staged only/],[400,"Update rejected.",/^Not staged/],
+      [200,"\uFEFFStaged",/^Update outcome unknown\. Do not resend/],
       [0,"",/^Update outcome unknown\. Do not resend/],[409,transition,/^Update outcome unknown\. Do not resend/]
     ]){
       const p=await page();
@@ -697,7 +723,7 @@ async function saveDuringUpload(){
       p.install.onclick(); // no exclusion before a conflict is observed
       const xhr=p.log.xhr;
       const progress=()=>xhr.upload.onprogress({lengthComputable:true,loaded:256,total:256});
-      const finish=()=>{xhr.status=code;xhr.responseText=body;xhr.onloadend();};
+      const finish=()=>xhr.finish(code,body);
       if(when!=="sending") progress();
       if(when==="finished") finish();
       const before=p.status();
@@ -738,9 +764,7 @@ async function issuedUpload(){
       assert.equal(p.status(),"Uploading…");
       retired(p,true);
     }
-    xhr.status=code;
-    xhr.responseText=body;
-    xhr.onloadend();
+    xhr.finish(code,body);
     const text=p.status();
     assert.match(text,receipt);
     if(late) await p.reply("/diagnostics",changed);
@@ -833,7 +857,8 @@ async function check(){
   await upload(400,"Update rejected.",/^Not staged\. Upload rejected or interrupted/);
   await upload(200,"Staged",/^Staged only.*Boot, trial completion and screen operation are not confirmed.*release, slot and trial/);
   await upload(401,"Update rejected.");
-  for(const [code,body] of [[0,""],[400,""],[400,"Update rejected.\n"],[400,"Staged"],
+  await binaryReceipts();
+  for(const [code,body] of [[0,""],[201,"Staged"],[206,"Staged"],[400,""],[400,"Update rejected.\n"],[400,"Staged"],
     [409,"Conflict"],[500,"Update rejected."],[200,"Update rejected."],[200,"Staged\n"]])
     await upload(code,body,/^Update outcome unknown.*release, slot and trial/);
   console.log("PASS: embedded Studio fallback warnings, Cancel, exact receipts, uncertainty, lock and trial");

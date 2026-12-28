@@ -80,6 +80,10 @@ up), a rollback between samples, or a change after the last poll. Diagnostics
 do not include trial state. This adds no server-side precondition binding an
 upload to the reviewed release or slot and makes no rollback guarantee.
 
+The development editor compares the complete response body as ASCII bytes,
+not decoded text. A byte-order mark, another encoding such as UTF-16, or
+even a trailing newline makes the upload outcome **unknown**. Do not resend.
+
 - **Not staged** requires HTTP 400 with exactly `Update rejected.`. This can
   mean rejection before writing, interruption or a failed final digest. It
   does not say whether the previous fallback survived.
