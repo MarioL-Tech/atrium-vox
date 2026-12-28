@@ -10,6 +10,7 @@ const warning=/may erase the previous fallback firmware even if the update fails
 const panel=html.split('<details hidden id="firmware">')[1].split("</details>")[0];
 assert.match(panel.split('<input id="package"')[0],warning);
 assert.match(panel,/<button id="install" disabled/);
+assert.match(panel,/<button id="reviewPackage" hidden disabled type="button">Review package<\/button>/);
 assert.match(html,/<section id="diagnostics" hidden>\s*<p id="trial" [^>]*hidden>.*trial in progress.*Reloading does not confirm/i);
 
 // A hidden attribute alone can lose to the ID selector's grid layout.
@@ -32,7 +33,7 @@ const initial={name:"Orbit Room",brightness:60,profile:0,theme:0,pack:0,view:2,v
   eco:0,actuarius:1,inbox:1,planner:1,enabled:1023};
 assert.deepEqual(names,Object.keys(initial));
 const settle=()=>new Promise(setImmediate);
-async function page({mode="ota",manual=false,trial=false}={}) {
+async function page({mode="ota",manual=false,trial=false,hidden=false}={}) {
   const elements=new Map();
   function get(id) {
     if(!elements.has(id)) elements.set(id,{
@@ -43,6 +44,9 @@ async function page({mode="ota",manual=false,trial=false}={}) {
   }
   for(const id of ["diagnostics","firmware","trial","prefs"]) get(id).hidden=true;
   const save=get("save"), install=get("install"), file=get("package");
+  const review=get("reviewPackage");
+  review.hidden=review.disabled=true;
+  file.files=[];
   install.disabled=true;
   get("prefs").querySelector=()=>save;
   get("prefs").elements=new Proxy({},{get:(_,id)=>get(id)});
@@ -80,12 +84,13 @@ async function page({mode="ota",manual=false,trial=false}={}) {
   }
   const poll=(data,code)=>{tick();return reply("/diagnostics",data,code);};
   const submit=()=>get("prefs").onsubmit({preventDefault(){}});
+  let visibility;
   const scope={
-    document:{getElementById:get,createElement(tag){
+    document:{hidden,getElementById:get,createElement(tag){
       const element={append(){}};
       if(tag==="input") boxes.push(element);
       return element;
-    },addEventListener(){}},
+    },addEventListener(name,fn){assert.equal(name,"visibilitychange");visibility=fn;}},
     window:{addEventListener(){}},navigator:{},Option:class{
       constructor(text,value){this.text=text;this.value=value;}
     },TextDecoder,
@@ -106,9 +111,15 @@ async function page({mode="ota",manual=false,trial=false}={}) {
       [Symbol.iterator](){return this.items[Symbol.iterator]();}
     },URLSearchParams,
     clearInterval(){},clearTimeout(fn){timers.delete(fn);},
-    setTimeout(fn,ms){assert.equal(ms,5000);timers.add(fn);return fn;},AbortSignal:{timeout(){}},
+    setTimeout(fn,ms){assert.equal(ms,5000);assert(!timers.size);timers.add(fn);return fn;},
+    AbortSignal:{timeout:ms=>ms},
     async fetch(path,options){
       log.requests.push((options.method || "GET")+" "+path);
+      if(path==="/firmware" || path==="/diagnostics"){
+        assert(!scope.document.hidden);
+        assert.equal(options.signal,6000);
+        assert.equal(options.cache,"no-store");
+      }
       if(path==="/settings" && !options.method) return {
         ok:true,headers:{get:()=>mode==="ota"?"1":null},json:async()=>({...initial})};
       if(path==="/settings" && options.method==="POST") log.bodies.push(options.body);
@@ -137,9 +148,16 @@ async function page({mode="ota",manual=false,trial=false}={}) {
   };
   studio.runInNewContext(scope);
   await settle();
-  assert.deepEqual(log.requests,["GET /settings",...(mode==="ota"?["GET /firmware"]:[]),
-    ...(mode==="ap"?[]:["GET /diagnostics"])]);
-  const p={get,log,file,install,save,reply,submit,tick,poll,timers,boxes,status:()=>get("updateStatus").textContent};
+  assert.deepEqual(log.requests,["GET /settings",...(!hidden && mode==="ota"?["GET /firmware"]:[]),
+    ...(hidden || mode==="ap"?[]:["GET /diagnostics"])]);
+  function hide(value,notify=true){
+    scope.document.hidden=value;
+    if(!notify) return;
+    visibility();
+    if(value) assert.equal(timers.size,0);
+  }
+  const p={get,log,file,install,save,reply,submit,tick,poll,timers,boxes,hide,review,
+    status:()=>get("updateStatus").textContent};
   if(manual) return p;
   await reply("/firmware",{...firmware,trial});
   await reply("/diagnostics",diagnostics);
@@ -152,7 +170,7 @@ async function page({mode="ota",manual=false,trial=false}={}) {
   return p;
 }
 
-function choose(file,version=2,delay=false,item={name:"sample.vox",size:256}){
+function setFile(file,version,item={name:"sample.vox",size:256}){
   // Only the 16-byte browser preview, never a firmware image or signature.
   assert(!file.disabled);
   const header=new ArrayBuffer(16);
@@ -168,12 +186,20 @@ function choose(file,version=2,delay=false,item={name:"sample.vox",size:256}){
     return {arrayBuffer:()=>buffer};
   };
   file.files=[item];
-  const reading=file.onchange();
-  const finish=async(result=16)=>{
+  const finish=(result=16)=>{
     if(result==="reject") reject(Error("Fictional read failure"));
     else resolve(header.slice(0,result));
+  };
+  return {slices,finish};
+}
+
+function choose(file,version=2,delay=false,item){
+  const input=setFile(file,version,item);
+  const reading=file.onchange();
+  const finish=async(result=16)=>{
+    input.finish(result);
     await reading;
-    assert.deepEqual(slices,[[0,16]]);
+    assert.deepEqual(input.slices,[[0,16]]);
   };
   return delay ? finish : finish();
 }
@@ -459,6 +485,266 @@ async function diagnosticsGaps(){
     }
     p.install.onclick();
     assert.deepEqual(p.log.prompts,[]);
+  }
+}
+
+// Fire the actual visibility listener, not pagehide. This double cannot
+// establish native chooser, modal, timer or visibility event ordering.
+async function visibilityGaps(){
+  const pair=["GET /firmware","GET /diagnostics"];
+  const waiting=p=>{
+    assert(p.install.disabled && p.review.disabled);
+    assert.doesNotMatch(p.status(),/^Release \d/);
+    const prompts=p.log.prompts.length;
+    p.review.onclick?.();
+    p.install.onclick?.();
+    assert.equal(p.log.prompts.length,prompts);
+  };
+  const fresh=async(p,first="firmware")=>{
+    const report=name=>p.reply("/"+name,name==="firmware"?firmware:diagnostics);
+    await report(first);
+    waiting(p);
+    await report(first==="firmware"?"diagnostics":"firmware");
+    assert(!p.review.hidden && p.install.disabled);
+    assert.match(p.status(),/Review package/);
+    assert.equal(p.timers.size,1);
+  };
+
+  // With or without a pending header, returning cannot restore Install.
+  for(const first of ["firmware","diagnostics"]) for(const pending of [false,true]){
+    const p=await page();
+    const file=setFile(p.file,2);
+    const original=p.file.onchange(),click=p.install.onclick,change=p.file.onchange;
+    if(!pending){
+      file.finish();
+      await original;
+      assert(!p.install.disabled);
+    }
+    const selected=p.file.files[0],timer=[...p.timers][0];
+    p.hide(true);
+    waiting(p);
+    assert.match(p.get("connection").textContent,/paused/);
+    assert.equal(p.get("stats").style.opacity,".45");
+    assert(!p.save.disabled);
+    if(pending) timer(); // queued before hide, delivered while hidden
+    assert(!p.timers.size);
+    assert.deepEqual(p.log.requests,[]);
+    p.hide(false);
+    p.hide(false);
+    waiting(p);
+    assert.doesNotMatch(p.get("connection").textContent,/Live/);
+    await fresh(p,first);
+    if(!pending) timer(); // or only after the new visible pair
+    assert.equal(p.file.files[0],selected);
+    assert.equal(p.file.value,"sample.vox");
+    assert.deepEqual(p.log.requests,pair);
+    if(pending){file.finish();await original;}
+    await change();
+    click();
+    p.install.onclick();
+    assert(!p.review.disabled && p.install.disabled);
+    assert.deepEqual(file.slices,[[0,16]]);
+    assert(!p.log.prompts.length);
+    await p.review.onclick();
+    assert.deepEqual(file.slices,[[0,16],[0,16]]);
+    assert(!p.install.disabled && !p.log.prompts.length);
+    click(); // old handler with the same item and a new preview
+    assert(!p.log.prompts.length);
+    p.install.onclick(); // Cancel
+    assert.equal(p.log.prompts.length,1);
+    assert.deepEqual(p.log.requests,pair);
+    p.log.confirm=true;
+    p.install.onclick();
+    assert.equal(p.log.prompts.length,2);
+    assert.deepEqual(p.log.requests,[...pair,"POST /firmware"]);
+  }
+
+  // A chooser might return its change on either side of visibility or
+  // the fresh reports. No automatic read; no need to reopen the chooser.
+  for(const when of ["hidden","checking","ready"]){
+    const p=await page();
+    const select=()=>{
+      const f=setFile(p.file,3);
+      p.file.onchange();
+      return f;
+    };
+    p.hide(true);
+    let f;
+    if(when==="hidden") f=select();
+    p.hide(false);
+    if(when==="checking") f=select();
+    await fresh(p);
+    if(when==="ready"){
+      assert(p.review.disabled);
+      f=select();
+    }
+    assert(!p.review.disabled && !f.slices.length);
+    const old=p.review.onclick();
+    assert(p.review.disabled);
+    p.review.onclick();
+    assert.deepEqual(f.slices,[[0,16]]);
+    const replacement=setFile(p.file,4);
+    p.file.onchange();
+    f.finish();
+    await old;
+    assert(p.install.disabled && !replacement.slices.length);
+    replacement.finish();
+    await p.review.onclick();
+    assert.match(p.status(),/^Release 4 /);
+    p.log.confirm=true;
+    p.log.duringConfirm=()=>{setFile(p.file,5);}; // before change event
+    p.install.onclick();
+    assert.equal(p.log.prompts.length,1);
+    assert.deepEqual(p.log.requests,pair);
+    p.file.onchange();
+    assert(p.install.disabled);
+  }
+
+  // An old pair can straddle repeated hides. No parallel copies, and
+  // neither old half can be paired with the other fresh half.
+  for(const first of ["firmware","diagnostics"]){
+    const p=await page();
+    await choose(p.file);
+    p.hide(true); p.hide(false);
+    for(let i=0;i<5;i++){p.hide(true);p.hide(false);}
+    assert.deepEqual(p.log.requests,pair);
+    const other=first==="firmware"?"diagnostics":"firmware";
+    const report=name=>p.reply("/"+name,name==="firmware"?firmware:diagnostics);
+    await report(other); // stale
+    await report(other); // fresh
+    waiting(p);
+    await report(first); // stale
+    waiting(p);
+    await report(first);
+    assert.equal(p.log.requests.length,4);
+    assert(!p.review.disabled && p.install.disabled && p.timers.size===1);
+  }
+  const initial=await page({manual:true,hidden:true});
+  assert(!initial.timers.size);
+  initial.hide(false);
+  await fresh(initial);
+  assert.deepEqual(initial.log.requests,["GET /settings",...pair]);
+
+  // The actual hidden flag can veto either side of the prompt even
+  // before the fake visibility listener runs.
+  for(const inside of [false,true]){
+    const p=await page();
+    await choose(p.file);
+    p.log.confirm=true;
+    if(inside) p.log.duringConfirm=()=>p.hide(true,false);
+    else p.hide(true,false);
+    p.install.onclick();
+    assert.equal(p.log.prompts.length,Number(inside));
+    waiting(p);
+    assert.deepEqual(p.log.requests,[]);
+    p.hide(false);
+    await fresh(p);
+    assert.deepEqual(p.log.requests,pair);
+  }
+
+  // The regular poll was already in flight. Its answer cannot be the
+  // post-return diagnostic, even if the new firmware report arrived first.
+  const pending=await page();
+  await choose(pending.file);
+  pending.tick();
+  pending.hide(true);pending.hide(false);
+  await pending.reply("/firmware",{...firmware,max:240});
+  await pending.reply("/diagnostics",diagnostics);
+  waiting(pending);
+  assert.doesNotMatch(pending.get("connection").textContent,/Live/);
+  await pending.reply("/diagnostics",diagnostics);
+  assert.deepEqual(pending.log.requests,["GET /diagnostics",...pair]);
+  await pending.review.onclick();
+  assert.match(pending.status(),/fits this board/); // use the new size limit
+  assert(pending.install.disabled);
+
+  const during=await page();
+  await choose(during.file);
+  during.log.confirm=true;
+  during.log.duringConfirm=()=>{during.hide(true);during.hide(false);};
+  during.install.onclick();
+  waiting(during);
+  assert.deepEqual(during.log.requests,pair);
+  await fresh(during);
+  const oldReview=during.review.onclick;
+  const delayed=setFile(during.file,3);
+  during.file.onchange();
+  const read=oldReview();
+  during.hide(true);during.hide(false);
+  await fresh(during);
+  delayed.finish();
+  await read;
+  await oldReview();
+  assert.deepEqual(delayed.slices,[[0,16]]);
+  assert(during.install.disabled);
+  assert.deepEqual(during.log.requests,[...pair,...pair]);
+
+  // Negative evidence is not discarded just because it is older.
+  for(const veto of ["diagnostics","firmware","trial","release","slot","lock"]){
+    const p=await page();
+    await choose(p.file);
+    p.hide(true);p.hide(false);p.hide(true);
+    await p.reply("/firmware",{...firmware,release:veto==="release"?2:1,trial:veto==="trial"},
+      veto==="firmware"?500:200);
+    await p.reply("/diagnostics",veto==="slot"?changed:diagnostics,
+      veto==="diagnostics"?500:veto==="lock"?401:200);
+    assert.deepEqual(p.log.requests,pair);
+    assert(!p.timers.size);
+    p.hide(false);
+    if(veto==="lock"){
+      assert.deepEqual(p.log.redirects,["/"]);
+      assert(p.get("prefs").hidden);
+    } else {
+      await p.reply("/diagnostics",diagnostics);
+      if(veto==="trial"){
+        assert.match(p.status(),/Trial in progress/);
+        assert(p.save.disabled && !p.get("trial").hidden);
+      } else if(veto==="slot" || veto==="release") retired(p);
+      else {
+        if(veto==="diagnostics") packageBlocked(p);
+        else assert.match(p.status(),/Firmware information unavailable/);
+        assert(!p.save.disabled);
+      }
+    }
+    waiting(p);
+    assert(!p.log.requests.includes("POST /firmware"));
+  }
+
+  for(const outcome of ["lost","complete"]){
+    const p=await page();
+    const finish=await holdSave(p);
+    p.hide(true);
+    edit(p,"brightness",30);
+    await finish(outcome);
+    p.hide(false);
+    await fresh(p);
+    if(outcome==="lost") unconfirmedSave(p);
+    else {
+      assert(!p.save.disabled);
+      assert.match(p.get("result").textContent,/Later edits not saved/);
+    }
+    assert.deepEqual(p.log.requests,["POST /settings",...pair]);
+  }
+
+  for(const [code,body,receipt] of [[200,"Staged",/^Staged only/],[400,"Update rejected.",/^Not staged/],
+      [0,null,/^Update outcome unknown/]]){
+    const p=await page();
+    await choose(p.file);
+    p.log.confirm=true;
+    p.install.onclick();
+    p.hide(true);
+    assert.equal(p.status(),"Uploading…");
+    assert.match(p.get("connection").textContent,/paused during installation/);
+    p.log.xhr.upload.onprogress({lengthComputable:true,loaded:256,total:256});
+    p.hide(false);
+    assert.match(p.status(),/Waiting for verification/);
+    p.hide(true);
+    p.log.xhr.finish(code,body);
+    p.hide(false);
+    assert.match(p.status(),receipt);
+    assert.match(p.get("connection").textContent,/paused during installation/);
+    assert(p.save.disabled && p.install.disabled && !p.timers.size);
+    assert.deepEqual(p.log.requests,["POST /firmware"]);
   }
 }
 
@@ -1155,6 +1441,8 @@ async function check(){
   await reviews();
   await diagnosticsGaps();
   console.log("PASS: observed diagnostics gaps block package review only, including late reports and previews");
+  await visibilityGaps();
+  console.log("PASS: visibility gaps, fresh visible reports and explicit package review, stale vetoes and receipts");
   await studioName();
   console.log("PASS: Studio Name markup and inert field validation, manual correction and late receipts");
   await settingsReceipts();

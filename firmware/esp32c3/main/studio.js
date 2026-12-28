@@ -62,13 +62,21 @@ async function session(value){
   return fetch("/session",{method:"POST",headers:{...headers(),"X-Vox-Pair":value},
     credentials:"same-origin",redirect:"error",cache:"no-store"});
 }
-// One review per OTA document. A later matching poll cannot restore it.
+// Conflicts and observed failures outlive visibility changes. A hide alone
+// invalidates package approval, not the file picker or the settings review.
 const checkUpload="Check the upload status under Firmware before reloading Studio.";
 const packageGap="Diagnostics were interrupted. Reload Studio to review firmware before choosing a package.";
-function discardPackage(){
+let visibilityEpoch=0,paused=false,polling=false;
+function suspendPackage(){
+  ota.ready=false;
   ota.candidate=null;
+  $("install").disabled=true;
+  $("reviewPackage").hidden=$("reviewPackage").disabled=true;
+}
+function discardPackage(){
+  suspendPackage();
   $("package").value="";
-  $("package").disabled=$("install").disabled=true;
+  $("package").disabled=true;
 }
 function retireFirmware(reason="Device status changed."){
   settingsReview=null;
@@ -87,12 +95,13 @@ function reconcileFirmware(){
   const {info,last}=ota;
   if(!info || !last || ota.retired) return;
   if(info.release!==last.release) return retireFirmware();
+  if(ota.infoEpoch!==visibilityEpoch || ota.sampleEpoch!==visibilityEpoch || !visible()) return;
   if(!info.trial && !ota.ready && !ota.packageBlocked){
     ota.ready=true;
-    offerPackage(info);
+    offerPackage(info,visibilityEpoch);
   }
 }
-function observeDevice(data){
+function observeDevice(data,requested){
   if(ota.retired) return;
   const last=ota.last;
   if(!Number.isInteger(data?.release) || data.release<1 || data.release>999999999 ||
@@ -100,11 +109,12 @@ function observeDevice(data){
      (last && (data.release!==last.release || data.slot!==last.slot || data.uptime<last.uptime)))
     return retireFirmware();
   ota.last=data;
+  ota.sampleEpoch=requested;
   reconcileFirmware();
 }
-function showDiagnostics(data){
-  if(ota) observeDevice(data);
-  if(updating || ota?.retired) return;
+function showDiagnostics(data,requested){
+  if(ota) observeDevice(data,requested);
+  if(updating || ota?.retired || requested!==visibilityEpoch || !visible()) return;
   const s=data.uptime;
   $("version").textContent=data.release ? data.release+" · slot "+data.slot : "LAN";
   $("uptime").textContent=Math.floor(s/3600)+"h "+Math.floor(s/60%60)+"m "+s%60+"s";
@@ -127,27 +137,58 @@ function diagnosticsUnavailable(){
     $("updateStatus").textContent=packageGap;
   }
 }
+function visible(){
+  // A guard may observe the hidden document before its event is handled.
+  if(document.hidden && !paused) visibilityChanged();
+  return !document.hidden && !paused;
+}
 async function diagnostics(){
-  if(form.hidden || updating) return;
-  if(!document.hidden) {
-    try {
-      const response=await fetch("/diagnostics",{headers:headers(),credentials:credentials(),
-        cache:"no-store",redirect:"error",signal:AbortSignal.timeout(6000)});
-      if(response.status===401) return lock();
-      if(!response.ok) throw Error();
-      const data=await response.json();
-      if(!form.hidden) showDiagnostics(data);
-    } catch {
-      diagnosticsUnavailable();
+  if(form.hidden || updating || polling || !visible()) return;
+  const requested=visibilityEpoch;
+  polling=true;
+  try {
+    const response=await fetch("/diagnostics",{headers:headers(),credentials:credentials(),
+      cache:"no-store",redirect:"error",signal:AbortSignal.timeout(6000)});
+    if(response.status===401) return lock();
+    if(!response.ok) throw Error();
+    const data=await response.json();
+    if(!form.hidden) showDiagnostics(data,requested);
+  } catch {
+    diagnosticsUnavailable();
+  } finally {
+    polling=false;
+    if(!form.hidden && !updating && visible()){
+      if(requested!==visibilityEpoch) diagnostics();
+      else pollTimer=setTimeout(()=>{if(requested===visibilityEpoch) diagnostics();},5000);
     }
   }
-  if(!form.hidden && !updating) pollTimer=setTimeout(diagnostics,5000);
+}
+function visibilityChanged(){
+  if(document.hidden) conceal();
+  if(form.hidden || updating || paused===document.hidden) return;
+  paused=document.hidden;
+  if(paused){
+    ++visibilityEpoch;
+    clearTimeout(pollTimer);
+    if(!ota?.retired){
+      $("connection").textContent="Diagnostics paused";
+      $("stats").style.opacity=".45";
+    }
+    if(ota && !ota.retired && !ota.packageBlocked && !ota.info?.trial){
+      suspendPackage();
+      $("updateStatus").textContent="Package review paused.";
+    }
+  } else {
+    if(!ota?.retired) $("connection").textContent="Refreshing diagnostics…";
+    if(ota) firmware();
+    diagnostics();
+  }
 }
 if(lan) {
   $("invite").onclick=inviteBrowser;
   $("hide").onclick=conceal;
   $("sharing").ontoggle=()=>{if(!$("sharing").open) conceal();};
-  document.addEventListener("visibilitychange",()=>{if(document.hidden) conceal();});
+  document.addEventListener("visibilitychange",visibilityChanged);
   $("network").textContent="Local Wi-Fi · HTTPS";
   $("lock").onclick=async()=>{
     if(!paired) return lock();
@@ -302,48 +343,68 @@ async function load(){
     if(response.headers.get("X-Vox-OTA")==="1" && !ota){
       ota={};
       $("package").disabled=true;
-      firmware().catch(()=>{
-        if(form.hidden || ota.retired || ota.packageBlocked) return;
-        $("firmware").hidden=false;
-        $("updateStatus").textContent="Firmware information unavailable. Reload to retry.";
-      });
     }
   }
   form.hidden=false;
   if(lan) {
     $("diagnostics").hidden=false;
+    if(document.hidden) return visibilityChanged();
+    if(ota) firmware();
     diagnostics();
   }
 }
 async function firmware(){
-  const response=await fetch("/firmware",{cache:"no-store",headers:headers(),
-    redirect:"error",credentials:credentials()});
-  if(response.status===401) return lock();
-  if(!response.ok) throw Error();
-  const info=await response.json();
-  if(form.hidden || ota.retired) return;
-  if(!Number.isInteger(info?.release) || info.release<1 || info.release>999999999 ||
-     typeof info.trial!=="boolean" || !Number.isSafeInteger(info.max) || info.max<240)
-    return retireFirmware();
-  ota.info=info;
-  $("release").textContent="Firmware · release "+info.release;
-  $("firmware").hidden=false;
-  $("trial").hidden=!info.trial;
-  if(info.trial){
-    form.querySelector("button").disabled=true;
-    $("updateStatus").textContent="Trial in progress. Reload in 20 seconds to check status.";
-  } else $("updateStatus").textContent=ota.packageBlocked ? packageGap : "Waiting for device status…";
-  reconcileFirmware();
+  if(form.hidden || updating || !visible() ||
+     ota.retired || ota.packageBlocked || ota.info?.trial) return;
+  const requested=visibilityEpoch;
+  if(requested) $("updateStatus").textContent="Checking firmware and diagnostics…";
+  if(ota.reading) return;
+  ota.reading=true;
+  try {
+    const response=await fetch("/firmware",{cache:"no-store",headers:headers(),
+      redirect:"error",credentials:credentials(),signal:AbortSignal.timeout(6000)});
+    if(response.status===401) return lock();
+    if(!response.ok) throw Error();
+    const info=await response.json();
+    if(form.hidden || ota.retired) return;
+    if(!Number.isInteger(info?.release) || info.release<1 || info.release>999999999 ||
+       typeof info.trial!=="boolean" || !Number.isSafeInteger(info.max) || info.max<240 ||
+       (ota.info && info.release!==ota.info.release)) return retireFirmware();
+    ota.info=info;
+    ota.infoEpoch=requested;
+    $("release").textContent="Firmware · release "+info.release;
+    $("firmware").hidden=false;
+    $("trial").hidden=!info.trial;
+    if(info.trial){
+      discardPackage();
+      form.querySelector("button").disabled=true;
+      $("updateStatus").textContent="Trial in progress. Reload in 20 seconds to check status.";
+    } else if(!ota.packageBlocked && requested===visibilityEpoch)
+      $("updateStatus").textContent="Waiting for device status…";
+    reconcileFirmware();
+  } catch {
+    if(form.hidden || ota.retired || ota.packageBlocked) return;
+    ota.packageBlocked=true;
+    discardPackage();
+    $("firmware").hidden=false;
+    $("updateStatus").textContent="Firmware information unavailable. Reload to retry.";
+  } finally {
+    ota.reading=false;
+    // At most one request per endpoint. An older response can still veto
+    // the review, but cannot supply either half of the new visible pair.
+    if(requested!==visibilityEpoch) firmware();
+  }
 }
-function offerPackage(info){
+function offerPackage(info,requested){
   const status=$("updateStatus"),file=$("package"),install=$("install"),bar=$("progress");
-  const active=()=>paired && !form.hidden && !ota.retired && !ota.packageBlocked && !updating;
-  status.textContent="";
+  const review=$("reviewPackage");
+  const active=()=>paired && !form.hidden && !updating && visible() && requested===visibilityEpoch &&
+    ota.ready && !ota.retired && !ota.packageBlocked;
   file.disabled=false;
   let selection=0;
-  file.onchange=async()=>{
-    if(!active()) return;
-    const review=++selection;
+  const read=async()=>{
+    if(!active() || (requested && review.disabled)) return;
+    const attempt=++selection;
     install.disabled=true;
     ota.candidate=null;
     const item=file.files[0];
@@ -351,6 +412,7 @@ function offerPackage(info){
       status.textContent="Choose a signed .vox package that fits this board.";
       return;
     }
+    review.disabled=true;
     status.textContent="Reading package header…";
     let header;
     try {
@@ -358,7 +420,8 @@ function offerPackage(info){
     } catch {
       header=null;
     }
-    if(!active() || review!==selection || item!==file.files[0]) return;
+    if(!active() || attempt!==selection || item!==file.files[0]) return;
+    if(requested) review.disabled=false;
     if(header?.byteLength!==16){
       status.textContent="Could not read the package header. Nothing uploaded.";
       return;
@@ -373,6 +436,25 @@ function offerPackage(info){
     status.textContent="Release "+version+" · "+item.size+" bytes. The device will verify the signature.";
     install.disabled=false;
   };
+  if(requested){
+    // A file chooser may itself hide Studio. Keep the File as input only.
+    const changed=()=>{
+      if(!active()) return;
+      ++selection;
+      ota.candidate=null;
+      install.disabled=true;
+      review.disabled=!file.files[0];
+      status.textContent=review.disabled ? "Choose a package, then select Review package." :
+        "Check the selected file, then select Review package.";
+    };
+    review.hidden=false;
+    review.onclick=read;
+    file.onchange=changed;
+    changed();
+  } else {
+    status.textContent="";
+    file.onchange=read;
+  }
   install.onclick=()=>{
     const candidate=ota.candidate;
     if(!active() || !candidate || install.disabled || candidate.item!==file.files[0] ||
@@ -380,7 +462,7 @@ function offerPackage(info){
          "Install release "+candidate.version+" and restart Vox?") ||
        !active() || candidate!==ota.candidate || candidate.item!==file.files[0]) return;
     ota.candidate=null;
-    install.disabled=file.disabled=form.querySelector("button").disabled=true;
+    review.disabled=install.disabled=file.disabled=form.querySelector("button").disabled=true;
     updating=true;
     conceal();
     $("sharing").hidden=true;

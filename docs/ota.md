@@ -62,13 +62,29 @@ and matching running release in diagnostics. A 401 still locks Studio.
 If no usable diagnostics report has arrived yet, a later successful poll
 can supply the first match.
 
+**When Studio detects a hidden page before upload**, it pauses polling
+and discards the package preview. On return, wait for fresh firmware and
+diagnostics checks. A file still in the picker is only a selection.
+Check the file, select **Review package** and read the new release and
+size before choosing **Install and restart** and confirming separately.
+If the picker itself hides Studio, you can review the file it returns
+without opening the picker again. Hiding Studio does not cancel an
+upload already sent. Check its separate result under Firmware.
+
+Only checks started while visible after the latest return can enable
+review. Earlier replies can still block it. If firmware information is
+unavailable, reload Studio to start over. Neither a visibility change
+nor a skipped poll proves a reboot. These checks depend on the browser
+reporting the page as hidden. Native picker and prompt behavior has not
+been verified.
+
 After a usable diagnostics report, a failed poll before upload clears the
 package choice and disables selection and Install for this page, even if
 the first firmware report is still pending. **Reload Studio and review
 again** before choosing a package. A return to **Live** does not restore
 the review. This interruption is not evidence of a reboot and does not
-change Save or trial restrictions. The check requires an observed failure;
-it does not cover time with the page hidden or a poll still in flight.
+change Save or trial restrictions. A poll still in flight does not by
+itself trigger this package block.
 
 If Studio observes conflicting releases, a changed running slot or
 decreasing uptime, it discards the selection, hides the outdated trial

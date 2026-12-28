@@ -84,6 +84,7 @@ dt{font-size:13px;color:#a6bad1}dd{font-size:18px;margin:2px 0;font-variant-nume
 <p>Save preferences first. Choose a newer, signed .vox release. Keep USB power connected through restart.</p>
 <p><strong>Uploading may erase the previous fallback firmware even if the update fails.</strong></p>
 <input id="package" type="file" accept=".vox" aria-label="Signed firmware package">
+<button id="reviewPackage" hidden disabled type="button">Review package</button>
 <p id="updateStatus" role="status"></p>
 <progress hidden id="progress" max="100" value="0" aria-label="Upload progress"></progress>
 <button id="install" disabled type="button">Install and restart</button>
