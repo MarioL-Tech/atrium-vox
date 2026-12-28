@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <future>
 #include <thread>
+#include <type_traits>
 #include <vector>
 
 namespace {
@@ -117,6 +118,179 @@ struct Fixture {
         assert(gate.beginUpdate() && !gate.beginUpdate());
     }
 };
+
+// Hypothetical owner decision only. No Candidate, bus, installation or
+// pre-erase authorization. Assume trusted measurements and authenticated
+// identities; numbers below are fictional labels, not credentials.
+namespace owner {
+constexpr unsigned slotA=0x10000,slotB=0x200000;
+struct Evidence {
+    unsigned board,peer;
+    Review review;
+    bool bothValid,stable;
+    bool matches(unsigned winner,const Image& a,const Image& b) const {
+        const auto& s=review.snapshot;
+        return board==11 && peer==12 && bothValid && stable && review.readyUs>=0 &&
+               review.boot!=decltype(review.boot){} && s.layout.valid() &&
+               s.layout.running==winner && s.images[0]==a && s.images[1]==b;
+    }
+};
+
+// The external audit fixes roles independently of either observation.
+const Image recovery{800001,{1}},oldDisplay{800002,{2}},eyesOff{800003,{3}};
+const Evidence before{11,12,{{1},{{slotA,slotA,{7,6}},{recovery,oldDisplay}},9000000},true,true};
+const Evidence after{11,12,{{2},{{slotB,slotB,{7,8}},{recovery,eyesOff}},1000000},true,true};
+bool ordered(const Evidence& prior,const Evidence& current) {
+    return prior.matches(slotA,recovery,oldDisplay) && current.matches(slotB,recovery,eyesOff) &&
+           prior.review.boot!=current.review.boot &&
+           prior.review.snapshot.layout.sequence[0]==current.review.snapshot.layout.sequence[0];
+}
+
+struct Ticket {
+    Review review;
+    unsigned board,peer,channel,owner,gesture,challenge;
+    bool staticIdleOnce;
+    int64_t issuedUs;
+    bool operator==(const Ticket& t) const {
+        return review==t.review && board==t.board && peer==t.peer && channel==t.channel &&
+               owner==t.owner && gesture==t.gesture && challenge==t.challenge &&
+               staticIdleOnce==t.staticIdleOnce && issuedUs==t.issuedUs;
+    }
+};
+
+// One per boot. A denied step also spends the attempt. The helper uses
+// suspend-inclusive event time; the device has its own unrelated origin.
+class Attempt {
+    enum Step { ReviewShown,Clicked,Issued,Released,Spent };
+    Step step;
+    Ticket bound;
+    int64_t clickUs=-1;
+    static bool fresh(int64_t from,int64_t to) {
+        return from>=0 && to>=from && to-from<2000000;
+    }
+    bool advance(Step expected,Step next,bool ok) {
+        step=(step==expected && ok) ? next : Spent;
+        return step!=Spent;
+    }
+public:
+    Attempt(const Evidence& prior,const Evidence& current):
+        step(ordered(prior,current)?ReviewShown:Spent),
+        bound{current.review,current.board,current.peer,13,14,0,0,true,-1} {}
+    Attempt(const Attempt&)=delete;
+    Attempt& operator=(const Attempt&)=delete;
+    // A protected gesture mints a fresh correlation, never a paired session.
+    bool click(unsigned presentOwner,unsigned gesture,int64_t eventUs) {
+        if (!advance(ReviewShown,Clicked,presentOwner==bound.owner && gesture && eventUs>=0))
+            return false;
+        clickUs=eventUs;
+        bound.gesture=gesture;
+        return true;
+    }
+    bool issue(unsigned gesture,unsigned nonce,int64_t deviceUs,Ticket& out) {
+        if (!advance(Clicked,Issued,gesture==bound.gesture && nonce && deviceUs>=bound.review.readyUs))
+            return false;
+        bound.challenge=nonce;
+        bound.issuedUs=deviceUs;
+        out=bound;
+        return true;
+    }
+    bool release(const Ticket& echo,int64_t received,int64_t lastRelease) {
+        return advance(Issued,Released,echo==bound && fresh(clickUs,received) &&
+                       lastRelease>=received && fresh(clickUs,lastRelease));
+    }
+    bool wouldAdmit(const Ticket& proof,const Evidence& live,int64_t returned,int64_t handoff) {
+        const bool released=step==Released;
+        step=Spent;
+        return released && proof==bound && live.matches(slotB,recovery,eyesOff) &&
+               live.review==bound.review && fresh(bound.issuedUs,returned) &&
+               handoff>=returned && fresh(bound.issuedUs,handoff);
+    }
+};
+
+static_assert(!std::is_copy_assignable_v<Attempt> && !std::is_move_assignable_v<Attempt>);
+
+void check() {
+    // Independent clocks. With no pause, device issue is 120 s after ready.
+    constexpr int64_t click=730000000,issue=121000000;
+    auto deny=[](const Evidence& prior,const Evidence& now) {
+        Attempt rejected(prior,now);
+        assert(!rejected.click(14,15,click));
+    };
+    auto x=before,y=after;
+    x.review.snapshot.images[1]=eyesOff;deny(x,after); // prospective B is not old B
+    y.review.snapshot.images[1]=oldDisplay;deny(before,y);
+    y=after;y.review.snapshot.images={eyesOff,recovery};deny(before,y);
+    y=after;y.review.snapshot.layout={slotA,slotA,{7,6}};deny(before,y);
+    x=before;x.review.snapshot.layout={slotB,slotB,{7,8}};deny(x,after);
+    x=before;x.review.snapshot.layout={slotA,slotA,{9,6}};deny(x,after);
+    y=after;y.review.boot=before.review.boot;deny(before,y);
+    y=after;y.bothValid=false;deny(before,y);
+    y=after;++y.peer;deny(before,y);
+
+    Ticket early{};
+    Attempt paired(before,after),premature(before,after),previous(before,after),later(before,after);
+    assert(!paired.click(0,15,click) && !paired.click(14,15,click));
+    assert(!premature.issue(15,16,issue,early) && !premature.click(14,15,click));
+    assert(previous.click(14,17,click-1) && previous.issue(17,16,issue,early));
+    Ticket current{};
+    assert(later.click(14,15,click) && later.issue(15,16,issue,current));
+    assert(!later.release(early,click+1,click+2) && !later.release(current,click+1,click+2));
+    assert(!previous.issue(17,18,issue+1,current) && !previous.release(early,click+1,click+2));
+
+    enum Result { NoRelease,Denied,Admitted };
+    auto journey=[](int64_t pause,int64_t returned,int64_t handoff,Result want) {
+        Attempt once(before,after);
+        Ticket t{};
+        // Pause AFTER click, BEFORE issue. Then 30 ms outbound and 20 ms
+        // helper work. Returned and handoff are offsets from device issue.
+        assert(once.click(14,15,click) && once.issue(15,16,issue+pause,t));
+        const auto arrival=click+pause+30000;
+        const bool sent=once.release(t,arrival,arrival+20000);
+        assert(sent==(want!=NoRelease));
+        const auto origin=issue+pause;
+        assert(t.issuedUs==origin);
+        assert(once.wouldAdmit(t,after,origin+returned,origin+handoff)==(want==Admitted));
+        assert(!once.wouldAdmit(t,after,origin+returned,origin+handoff));
+        assert(!once.release(t,arrival,arrival+20000));
+        assert(!once.click(14,18,click+pause+handoff));
+    };
+    journey(0,150000,1800000,Admitted);
+    journey(120000000,150000,1800000,NoRelease); // modeled helper suspend
+    journey(1949999,150000,1800000,Admitted);
+    journey(1950000,150000,1800000,NoRelease);
+    // 1.55 s helper and 1.8 s device pass; 3.3 s total is not a third gate.
+    journey(1500000,150000,1800000,Admitted);
+    journey(1500000,2000000,2010000,Denied);
+    journey(1500000,150000,1999999,Admitted);
+    journey(1500000,150000,2000000,Denied);
+
+    auto changed=[](auto alter) {
+        Attempt once(before,after);
+        Ticket t{};
+        assert(once.click(14,15,click) && once.issue(15,16,issue,t));
+        assert(once.release(t,click+1,click+2));
+        auto live=after;
+        auto proof=t;
+        alter(proof,live);
+        assert(!once.wouldAdmit(proof,live,issue+3,issue+4));
+        assert(!once.wouldAdmit(t,after,issue+3,issue+4));
+    };
+    changed([](Ticket& t,Evidence&){++t.owner;});
+    changed([](Ticket& t,Evidence&){++t.channel;});
+    changed([](Ticket& t,Evidence&){++t.challenge;});
+    changed([](Ticket& t,Evidence&){++t.issuedUs;});
+    changed([](Ticket& t,Evidence&){t.staticIdleOnce=false;});
+    changed([](Ticket&,Evidence& e){++e.board;});
+    changed([](Ticket&,Evidence& e){e.stable=false;});
+    changed([](Ticket&,Evidence& e){++e.review.boot[15];});
+    changed([](Ticket&,Evidence& e){e.review.snapshot.layout.sequence[1]+=2;});
+    for (unsigned i:{0,1}) {
+        changed([i](Ticket& t,Evidence&){++t.review.snapshot.images[i].length;});
+        changed([i](Ticket&,Evidence& e){++e.review.snapshot.images[i].digest[31];});
+    }
+    std::puts("PASS: hypothetical owner only; ordered roles, one gesture, independent strict deadlines");
+}
+}
 
 void refusals(){
     // The linked owner seam neither invokes a callback nor returns a proof.
@@ -281,6 +455,7 @@ void exclusion(){
 }
 
 int main(){
+    owner::check();
     refusals();
     timing();
     exclusion();
