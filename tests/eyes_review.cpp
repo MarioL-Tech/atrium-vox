@@ -3,6 +3,7 @@
 #include <cassert>
 #include <cstdio>
 #include <future>
+#include <optional>
 #include <thread>
 #include <type_traits>
 #include <vector>
@@ -198,10 +199,13 @@ public:
         return advance(Issued,Released,echo==bound && fresh(clickUs,received) &&
                        lastRelease>=received && fresh(clickUs,lastRelease));
     }
-    bool wouldAdmit(const Ticket& proof,const Evidence& live,int64_t returned,int64_t handoff) {
+    bool take(const Ticket& proof) {
         const bool released=step==Released;
         step=Spent;
-        return released && proof==bound && live.matches(slotB,recovery,eyesOff) &&
+        return released && proof==bound;
+    }
+    bool wouldAdmit(const Ticket& proof,const Evidence& live,int64_t returned,int64_t handoff) {
+        return take(proof) && live.matches(slotB,recovery,eyesOff) &&
                live.review==bound.review && fresh(bound.issuedUs,returned) &&
                handoff>=returned && fresh(bound.issuedUs,handoff);
     }
@@ -290,6 +294,99 @@ void check() {
     }
     std::puts("PASS: hypothetical owner only; ordered roles, one gesture, independent strict deadlines");
 }
+}
+
+// Separate integration test. Only the fake below hands a modeled proof
+// to Candidate. Its own remeasurement and open guard decide the outcome;
+// the helper does not consult wouldAdmit or predict the final clock.
+struct ProofBoard : Board {
+    std::optional<owner::Attempt> attempt;
+    owner::Ticket proof{};
+    unsigned images[2]{},samples=0;
+    int64_t gapUs=0,checkedAt=-1,guardedAt=-1;
+
+    ProofBoard() {
+        live=owner::after.review.snapshot;
+        boot=2;
+    }
+    void offer(const Review& review,bool (*)()) {
+        ++offers;
+        assert(!attempt && review.snapshot==live && review.readyUs==now);
+        attempt.emplace(owner::before,owner::Evidence{11,12,review,valid,stable()});
+    }
+    bool consume(IdleOnce& out) {
+        ++takes;
+        if (!attempt || !attempt->take(proof)) return false;
+        out={proof.review,proof.issuedUs};
+        return true;
+    }
+    bool image(unsigned i,Image& out) {
+        assert(i<2);
+        if (++images[i]==2) now+=820000;
+        return Board::image(i,out);
+    }
+    int64_t nowUs() {
+        if (images[1]!=2) return now;
+        // Script the first two clock observations after remeasurement:
+        // the post-measure check, then an extra scheduling gap at open.
+        if (++samples==1) return checkedAt=now;
+        if (samples==2) guardedAt=now+gapUs;
+        return now+gapUs;
+    }
+};
+
+void handoff() {
+    enum Case { Healthy,LastUs,Tie,Late,ChangedA,WrongGesture,HelperExpired };
+    for (auto test:{Healthy,LastUs,Tie,Late,ChangedA,WrongGesture,HelperExpired}) {
+        ProofBoard b;
+        Bus bus(b);
+        Candidate<Bus,ProofBoard> gate(bus,b);
+        gate.prepare(nullptr);
+        assert(b.offers==1 && !b.approved && !bus.opens && b.reads==2);
+        assert(b.images[0]==1 && b.images[1]==1 && b.attempt);
+        auto& attempt=*b.attempt;
+
+        constexpr int64_t click=730000000;
+        const int64_t pause=test==HelperExpired ? 1950000 : 1500000;
+        const auto issue=b.now+120000000+pause;
+        b.now=issue;
+        assert(attempt.click(14,15,click) && attempt.issue(15,16,b.now,b.proof));
+        const auto arrival=click+pause+30000;
+        const bool sent=attempt.release(b.proof,arrival,arrival+20000);
+        if (test==HelperExpired) {
+            assert(!sent && !attempt.release(b.proof,arrival,arrival+20000));
+            assert(!b.takes && !bus.opens && !bus.writes);
+            continue; // no proof, no dispatch
+        }
+        assert(sent && b.proof.issuedUs==issue);
+        if (test==ChangedA) ++b.live.images[0].digest[31];
+        if (test==WrongGesture) ++b.proof.gesture;
+        b.now=issue+150000;
+        // 150 ms return + two 820 ms reads = 1790 ms, still timely in
+        // every boundary case. Only the final open observation varies.
+        const int64_t edge=test==LastUs ? 1999999 : test==Tie ? 2000000 :
+                           test==Late ? 2000001 : 1800000;
+        b.gapUs=edge-1790000;
+        const bool success=test==Healthy || test==LastUs;
+        const bool ok=gate.activate();
+        assert(ok==success);
+        // Even a corrected retry cannot reuse the gesture or this boot.
+        if (test==WrongGesture) --b.proof.gesture;
+        if (test==ChangedA) b.live=b.proof.review.snapshot;
+        assert(!gate.activate() && b.takes==1 && !attempt.take(b.proof));
+        const unsigned passes=test==WrongGesture ? 1 : 2;
+        assert(b.images[0]==passes && b.images[1]==passes && b.reads==2*passes);
+        if (test==ChangedA || test==WrongGesture) {
+            assert(!b.samples && b.guardedAt==-1);
+        } else {
+            assert(b.checkedAt==issue+1790000 && b.guardedAt==issue+edge);
+        }
+        assert(bus.opens==unsigned(success) && bus.closes==unsigned(success));
+        assert(bus.writes==(success ? 2043u : 0u));
+        // A veto inside renderer open seals, unlike a pre-render refusal.
+        assert(gate.beginUpdate()==(test!=Tie && test!=Late));
+    }
+    std::puts("PASS: synthetic Candidate handoff, split clocks, both slot reads and strict open guard");
 }
 
 void refusals(){
@@ -456,6 +553,7 @@ void exclusion(){
 
 int main(){
     owner::check();
+    handoff();
     refusals();
     timing();
     exclusion();
