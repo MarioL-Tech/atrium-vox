@@ -5,16 +5,24 @@ const hide=()=>{
   byId("key").textContent="";
   byId("steps").hidden=true;
 };
+const checkScope="Check Wi-Fi is read-only. It does not confirm LAN access, firmware version or trial status.";
+const setupLoss="Wi-Fi setup revokes LAN access for paired browsers. It is not restored automatically.";
 const messages={
-  EMPTY:"No saved Wi-Fi profile. Use Set up Wi-Fi first.",
-  UPDATED:"Studio settings saved. Allow a few seconds for Wi-Fi to reconnect, then check Wi-Fi.",
+  EMPTY:"No saved Wi-Fi profile.",
+  UPDATED:"Studio settings saved. Allow a few seconds for Wi-Fi to reconnect, then use read-only Check Wi-Fi.",
   READY:"Setup network ready.",
   TESTING:"Testing Wi-Fi…",
-  SAVED:"Joined and saved. You can close this tab.",
-  FAILED:"Setup failed. Previous settings retained. Try pairing again.",
-  EXPIRED:"Setup expired. Start again.",
-  ERROR:"Device error. Check storage and firmware before retrying."
+  SAVED:"Joined and saved. "+setupLoss,
+  FAILED:"Could not join. Any previous Wi-Fi profile was kept. "+setupLoss,
+  EXPIRED:"Wi-Fi setup expired. Any previous Wi-Fi profile was kept. "+setupLoss
 };
+function unconfirmed(mode){
+  if(mode==="check") return "Wi-Fi status unknown. No reply does not mean Wi-Fi is down. "+checkScope;
+  const detail=mode==="pair" ? "LAN access for paired browsers may already have been revoked." :
+    mode==="disable" ? "Neither revocation nor continued LAN access is confirmed." :
+    mode==="enable" || mode==="invite" ? "LAN access is unconfirmed." : "Studio changes are unconfirmed.";
+  return "Outcome unknown. "+detail+" Closing the USB port does not cancel a sent request. Do not resend. USB changes do not cancel a wireless update.";
+}
 const buttons=["pair","check","edit","enable","disable","invite"];
 let conceal;
 function forget(){
@@ -53,16 +61,16 @@ for (const mode of buttons) byId(mode).onclick=async()=>{
     limit(mode==="check" ? 6000 : 40000);
     for (;;) {
       const {value,done}=await reader.read();
-      if (done) return show("No response. Check USB and firmware version. A timeout does not mean Wi-Fi is down.");
+      if (done) return show("No final reply. "+unconfirmed(mode));
       buffer+=decoder.decode(value,{stream:true});
       const lines=buffer.split("\n");
       buffer=lines.pop().slice(-128);
       for (const line of lines) {
         if(lan) {
           const value=line.trim();
-          if(value==="VOX:OFFLINE") return show("Check Wi-Fi and make sure LAN access is enabled.");
+          if(value==="VOX:OFFLINE") return show("LAN action unavailable. Wi-Fi may still be connected. "+checkScope);
           if(value==="VOX:UNSUPPORTED") return show("LAN firmware required.");
-          if(value==="VOX:ERROR") return show("Could not confirm LAN state. Check firmware and retry.");
+          if(value==="VOX:ERROR") return show("Device error. "+unconfirmed(mode));
           if(mode==="disable" && value==="VOX:DISABLED:"+key) return show("LAN disabled. Access revoked.");
           const secure=/^VOX:SECURE:([A-F0-9]{64})$/.exec(value);
           const invite=/^VOX:PAIR:([a-f0-9]{22}):([A-F0-9]{64})(?::([0-9.]{7,15}))?$/.exec(value);
@@ -85,13 +93,14 @@ for (const mode of buttons) byId(mode).onclick=async()=>{
           const result=/^VOX:STATUS:([0-9a-f]{32}):(EMPTY|ONLINE|OFFLINE):(\d{1,7}):(\d{1,7})\r?$/.exec(line);
           if (!result || result[1]!==key) continue;
           const label=result[2]==="ONLINE" ? "Connected · IPv4 assigned" :
-            result[2]==="EMPTY" ? messages.EMPTY : "Saved profile · not connected yet. Retry in 30 seconds.";
-          return show(label+"\nFree heap: "+result[3]+" B · Minimum: "+result[4]+" B");
+            result[2]==="EMPTY" ? messages.EMPTY : "Saved profile · not connected yet.";
+          return show(label+"\nFree heap: "+result[3]+" B · Minimum: "+result[4]+" B\n"+checkScope);
         }
         const match=/^VOX:(READY|TESTING|SAVED|FAILED|EXPIRED|ERROR|UPDATED|EMPTY)\r?$/.exec(line);
         if (!match) continue;
         const state=match[1];
-        show(messages[state]);
+        show(state==="ERROR" ? "Device error. "+unconfirmed(mode) :
+          state==="EXPIRED" && mode==="edit" ? "USB Studio expired. No save confirmed." : messages[state]);
         if (state==="READY") {
           byId("key").textContent=key;
           byId("steps").hidden=false;
@@ -104,7 +113,7 @@ for (const mode of buttons) byId(mode).onclick=async()=>{
       }
     }
   } catch {
-    show("Could not complete pairing. Check your USB connection and close other serial monitors.");
+    show("Could not complete USB communication. "+unconfirmed(mode));
   } finally {
     clearTimeout(timeout);
     hide();

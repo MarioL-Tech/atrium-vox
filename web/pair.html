@@ -11,21 +11,25 @@ button{margin:4px 0}button:disabled{opacity:.55}
 </style>
 <strong>Atrium Vox / USB pairing</strong>
 <h1>Set up your companion</h1>
-<p>Connect by USB, close other serial monitors and use desktop Chromium. Check the saved connection without restarting Wi-Fi or opening a setup network.</p>
+<p><strong>Keep the affected R6 display assembly off.</strong> Do not connect it for these steps.</p>
+<p>USB changes do not cancel a wireless update. Wait until the outcome is known and any restart and trial are complete before routine changes. Urgent access revocation is a separate safety decision.</p>
+<p>For other boards, connect by USB, close other serial monitors and use desktop Chromium.</p>
+<p>Check Wi-Fi is read-only. It does not confirm LAN access, firmware version or trial status.</p>
 <button id="check">Check Wi-Fi</button>
 <button id="invite">Pair a browser</button>
 <p>For a board with LAN enabled, generate a one-time code for a trusted phone or computer. This keeps your current certificate and Wi-Fi connection.</p>
-<p>Studio and network setup temporarily interrupt Wi-Fi. Studio and status require the new firmware.</p>
+<p>Temporary USB Studio interrupts Wi-Fi. Studio and status require compatible firmware.</p>
 <button id="edit">Open Studio</button>
+<p><strong>Before Wi-Fi setup:</strong> Starting setup interrupts Wi-Fi and can revoke LAN access for every paired browser before the setup network is ready. Failure or expiry does not restore access.</p>
 <button id="pair">Set up Wi-Fi</button>
 <details><summary>Local Wi-Fi access · optional LAN firmware</summary>
-<p>Enable only on a trusted private network. Replacing the certificate revokes every paired browser. Starting Wi-Fi setup also revokes LAN access.</p>
+<p>Enable only on a trusted private network. Replacing the certificate revokes every paired browser.</p>
 <button id="enable">Enable / replace LAN identity</button>
 <button id="disable">Disable LAN</button></details>
 <pre id="status" role="status"></pre>
 <section hidden id="access">
 <strong>https://vox.local/</strong>
-<p>Verify the entire SHA-256 certificate fingerprint in your browser before trusting the device. If you cannot verify it, stop and use USB Studio instead.</p>
+<p>Verify the entire SHA-256 certificate fingerprint in your browser before trusting the device. If you cannot verify it, stop. Use USB Studio only outside an update and never on the affected assembly.</p>
 <code id="fingerprint"></code>
 <p id="keyLabel"></p>
 <code id="token"></code><button id="hide">Hide details</button>
