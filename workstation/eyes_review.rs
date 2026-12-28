@@ -71,12 +71,16 @@ fn hex(bytes: &[u8]) -> String {
 
 fn review(input: impl BufRead, mut out: impl Write, page: Review) -> io::Result<()> {
     writeln!(out, "OFFLINE · FICTIONAL REVIEW · No device access or activation.")?;
+    writeln!(out, "Keep the affected R6 assembly powered off.")?;
     // Only this exact recorded pair of boots is in scope. Never accept live inputs.
     if page != DEMO {
         return writeln!(out, "Stopped: the review no longer matches the example. Nothing sent.");
     }
-    writeln!(out, "\n{} — two turquoise eyes, ring and IDLE, held for two seconds.", page.action)?;
+    writeln!(out, "\n{} — two turquoise eyes, ring and IDLE.", page.action)?;
     writeln!(out, "One static face only. No update, listening or automatic repeat.")?;
+    writeln!(out, "After sending the complete frame, the device would request a two-second hold.")?;
+    writeln!(out, "This does not guarantee a visible image or how long it stays visible.")?;
+    writeln!(out, "Software cannot cut panel or backlight power. Failure can leave the panel on.")?;
     writeln!(out, "\nBoard: {}    Owner: {}", page.board, page.owner)?;
     writeln!(out, "Peer:  {}     Channel: {}", page.peer, page.channel)?;
     writeln!(out, "Boot:  {}    Ready: {} µs", hex(&page.current.boot), page.current.ready_us)?;
@@ -313,6 +317,14 @@ mod tests {
             review(input.as_bytes(), &mut out, DEMO).unwrap();
             let text = String::from_utf8(out).unwrap();
             assert!(text.starts_with("OFFLINE · FICTIONAL"));
+            let (before, _) = text.split_once("[Enter/c]").unwrap();
+            assert!(before.contains("Keep the affected R6 assembly powered off."));
+            assert!(before.contains("After sending the complete frame, the device would request"));
+            assert!(before.contains("a two-second hold."));
+            assert!(before.contains("does not guarantee a visible image or how long it stays visible"));
+            assert!(before.contains("cannot cut panel or backlight power"));
+            assert!(before.contains("Failure can leave the panel on."));
+            assert!(!text.contains("held for two seconds"));
             assert_eq!(text.matches("Nothing sent.").count(), 1);
             let request = input == "r\nr\n" || input == "r\r\n";
             assert_eq!(text.contains("confirmation unavailable"), request);
