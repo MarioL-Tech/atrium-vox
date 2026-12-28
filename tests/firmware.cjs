@@ -20,6 +20,13 @@ const diagnostics={release:1,slot:"A",uptime:20,free:1,minimum:1,largest:1};
 const changed={...diagnostics,release:2,slot:"B",uptime:1};
 const savedReply=mode=>mode==="ap"?"Saved. The device will reconnect to Wi-Fi.":"Saved.";
 const prefs=html.split('<form hidden id="prefs"')[1].split("</form>")[0];
+const nameField=prefs.match(/<input\b[^>]*\bname="name"[^>]*>/)[0];
+assert.doesNotMatch(nameField,/\bmaxlength\b/i);
+assert.match(nameField,/\brequired\b/);
+assert(nameField.includes('pattern="[a-zA-Z0-9 _\\-]+"'));
+assert.match(nameField,/aria-describedby="nameHelp nameError"/);
+assert.match(prefs,/id="nameHelp">Use 1–24 characters: A–Z, a–z, 0–9, spaces, hyphens or underscores/);
+assert.match(prefs,/id="nameError" role="status"/);
 const names=Array.from(prefs.matchAll(/<(?:select|input)\b[^>]*\bname="([^"]+)"/g),m=>m[1]);
 const initial={name:"Orbit Room",brightness:60,profile:0,theme:0,pack:0,view:2,volume:75,
   eco:0,actuarius:1,inbox:1,planner:1,enabled:1023};
@@ -39,6 +46,10 @@ async function page({mode="ota",manual=false,trial=false}={}) {
   install.disabled=true;
   get("prefs").querySelector=()=>save;
   get("prefs").elements=new Proxy({},{get:(_,id)=>get(id)});
+  Object.assign(get("name"),{
+    focuses:0,focus(){++this.focuses;},
+    setAttribute(key,value){assert.equal(key,"aria-invalid");this.invalid=value;}
+  });
   Object.defineProperty(get("view"),"selectedIndex",{
     get(){return Number(this.value);},set(index){this.value=String(index);}
   });
@@ -524,6 +535,99 @@ function edit(p,key,value,event="input"){
   p.get("prefs")["on"+event]?.({target:field});
 }
 
+// Feed whole strings to the field. The fake DOM does not implement native
+// editing, constraint validation or paste, so check the markup separately.
+async function studioName(){
+  const prefix="Orbit Observatory Room 1";
+  assert.equal(prefix.length,24);
+  const tail="&brightness=60&profile=0&theme=0&pack=0&view=2&volume=75"+
+    "&eco=0&actuarius=1&inbox=1&planner=1&enabled=1023";
+  const encoded=value=>"name="+value.replaceAll(" ","+")+tail;
+  const tooLong=/Name too long.*24/;
+  for(const mode of ["ota","lan","ap"]){
+    const open=async()=>{
+      const p=await page({mode,manual:mode!=="ota"});
+      if(mode==="lan") await p.reply("/diagnostics",{...diagnostics,release:0,slot:"USB"});
+      p.log.requests.length=0;
+      return p;
+    };
+    for(const [suffix,correction] of [["0",prefix],["1","  Orbit_11-A  "]]){
+      const p=await open();
+      const name=p.get("name"),error=p.get("nameError");
+      const intended=prefix+suffix;
+      edit(p,"name",intended);
+      assert.match(error.textContent,tooLong);
+      for(const [input,why] of [[intended,tooLong],["",/Enter a name/],["   ",/Enter a name/],
+          ["Orbit!",/character/],["Orbít",/character/],[intended,tooLong]]){
+        edit(p,"name",input,"change");
+        const rejected=p.submit();
+        assert.deepEqual(p.log.requests,[]);
+        await rejected;
+        assert.equal(name.value,input);
+        assert.equal(name.invalid,"true");
+        assert.match(error.textContent,why);
+        assert(!p.save.disabled);
+      }
+      assert.equal(name.focuses,6);
+      edit(p,"name",correction);
+      assert.equal(name.value,correction);
+      assert.equal(name.invalid,"false");
+      assert.equal(error.textContent,"");
+      assert.deepEqual(p.log.requests,[]);
+      const save=p.submit();
+      assert.deepEqual(p.log.bodies,[encoded(correction)]);
+      await p.reply("/settings",savedReply(mode));
+      await save;
+      assert.equal(p.get("result").textContent,mode==="ap"?"Saved. Reconnecting to Wi-Fi.":"Saved to device.");
+      assert.equal(p.save.disabled,mode==="ap");
+      assert.deepEqual(p.log.requests,["POST /settings"]);
+    }
+
+    const p=await open();
+    edit(p,"name",prefix);
+    const finish=await holdSave(p,mode);
+    edit(p,"name",prefix+"1");
+    assert.match(p.get("nameError").textContent,tooLong);
+    assert.match(p.get("result").textContent,/Later edits not included/);
+    await p.submit();
+    await finish("complete");
+    const receipt=p.get("result").textContent;
+    assert.match(receipt,/Earlier choices saved\. Later edits not saved/);
+    assert.equal(receipt.includes("Reconnecting"),mode==="ap");
+    const invalid=p.submit();
+    assert.deepEqual(p.log.bodies,[encoded(prefix)]);
+    await invalid;
+    assert.equal(p.get("name").value,prefix+"1");
+    assert.equal(p.get("result").textContent,receipt);
+    edit(p,"name",prefix);
+    assert.equal(p.get("nameError").textContent,"");
+    assert.equal(p.get("result").textContent,mode==="ap"?"Saved. Reconnecting to Wi-Fi.":"Saved to device.");
+    assert.equal(p.save.disabled,mode==="ap");
+    assert.deepEqual(p.log.requests,["POST /settings"]);
+  }
+
+  const direct=await page();
+  direct.get("name").value=prefix+"0"; // no preceding input event
+  const refused=direct.submit();
+  assert.deepEqual(direct.log.requests,[]);
+  await refused;
+  assert.match(direct.get("nameError").textContent,tooLong);
+
+  for(const trial of [true,false]){
+    const p=await page({trial});
+    if(!trial) await p.poll(changed);
+    const prior=p.get("result").textContent,status=p.status();
+    for(const value of [prefix+"1","Room 11"]){
+      edit(p,"name",value);
+      await p.submit();
+      assert(p.save.disabled);
+      assert.equal(p.get("result").textContent,prior);
+      assert.equal(p.status(),status);
+      assert.deepEqual(p.log.bodies,[]);
+    }
+  }
+}
+
 async function settingsReceipts(){
   const sent="name=Orbit+Room&brightness=80&profile=0&theme=0&pack=0&view=2&volume=75"+
     "&eco=0&actuarius=3&inbox=1&planner=1&enabled=1023";
@@ -619,8 +723,10 @@ async function settingsReceipts(){
   assert.match(result(),unsaved);
   edit(p,"name"," ");
   await p.submit();
+  assert.equal(p.get("nameError").textContent,"Enter a name.");
+  assert.match(result(),unsaved);
   edit(p,"name","Orbit Room");
-  assert.equal(result(),"Enter a name.");
+  assert.equal(result(),"Saved to device.");
   assert.equal(p.log.bodies.length,3);
 }
 
@@ -993,6 +1099,8 @@ async function check(){
   await reviews();
   await diagnosticsGaps();
   console.log("PASS: observed diagnostics gaps block package review only, including late reports and previews");
+  await studioName();
+  console.log("PASS: Studio Name markup and inert field validation, manual correction and late receipts");
   await settingsReceipts();
   console.log("PASS: serialized settings receipts, later edits, app mask and home selection");
   await completeReceipts();

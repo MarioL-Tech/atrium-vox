@@ -187,10 +187,19 @@ function exactReceipt(buffer,expected){
   const bytes=new Uint8Array(buffer);
   return bytes.length===expected.length && bytes.every((b,i)=>b===expected.charCodeAt(i));
 }
+function checkName(){
+  const value=fields.name.value;
+  const error=value.length>24 ? "Name too long. Shorten it to 24 characters or fewer." :
+    /[^a-zA-Z0-9 _-]/.test(value) ? "Name contains a character not listed above." :
+    /^ *$/.test(value) ? "Enter a name." : "";
+  fields.name.setAttribute("aria-invalid",String(!!error));
+  if($("nameError").textContent!==error) $("nameError").textContent=error;
+  return !error;
+}
 const settingsBody=()=>new URLSearchParams(new FormData(form)).toString();
-function showSettingsReview(){
+function showSettingsReview(validName=checkName()){
   if(!settingsReview || form.hidden || ota?.retired) return;
-  const same=settingsReview.body===settingsBody();
+  const same=validName && settingsReview.body===settingsBody();
   if(!settingsReview.saved){
     $("result").textContent=same ? "Saving…" : "Saving earlier choices. Later edits not included.";
     return;
@@ -209,8 +218,12 @@ form.onsubmit=async event=>{
   event.preventDefault();
   const button=form.querySelector("button");
   if(button.disabled || !canSave()) return;
+  if(!checkName()){
+    showSettingsReview(false);
+    fields.name.focus();
+    return;
+  }
   settingsReview=null;
-  if(!fields.name.value.trim()) { $("result").textContent="Enter a name."; return; }
   button.disabled=true;
   $("result").textContent="Saving…";
   const review={body:null,saved:false};

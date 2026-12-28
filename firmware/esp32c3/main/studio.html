@@ -60,7 +60,9 @@ dt{font-size:13px;color:#a6bad1}dd{font-size:18px;margin:2px 0;font-variant-nume
 </dl></details></section>
 <form hidden id="prefs" autocomplete="off" method="post" action="/settings">
 <fieldset><strong>Companion</strong>
-<label>Name<input name="name" required maxlength="24" pattern="[a-zA-Z0-9 _\-]+"></label>
+<label>Name<input name="name" required pattern="[a-zA-Z0-9 _\-]+" aria-describedby="nameHelp nameError"></label>
+<small id="nameHelp">Use 1–24 characters: A–Z, a–z, 0–9, spaces, hyphens or underscores.</small>
+<strong id="nameError" role="status"></strong>
 <label>Brightness <output id="light"></output><input name="brightness" type="range" min="20" max="100"></label>
 <label>Personality<select name="profile"></select></label>
 <label>Color<select name="theme"></select></label>
