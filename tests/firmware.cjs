@@ -69,7 +69,7 @@ async function page({mode="ota",manual=false,trial=false}={}) {
   }
   const poll=(data,code)=>{tick();return reply("/diagnostics",data,code);};
   const submit=()=>get("prefs").onsubmit({preventDefault(){}});
-  studio.runInNewContext({
+  const scope={
     document:{getElementById:get,createElement(tag){
       const element={append(){}};
       if(tag==="input") boxes.push(element);
@@ -82,7 +82,7 @@ async function page({mode="ota",manual=false,trial=false}={}) {
     confirm(message){
       log.prompts.push(message);
       if(!message.startsWith("Give another browser")) assert.match(message,warning);
-      log.duringConfirm?.();
+      log.duringConfirm?.(scope);
       return log.confirm;
     },
     // Snapshot the named controls of this specific form in markup order.
@@ -123,7 +123,8 @@ async function page({mode="ota",manual=false,trial=false}={}) {
         this.onloadend();
       }
     }
-  });
+  };
+  studio.runInNewContext(scope);
   await settle();
   assert.deepEqual(log.requests,["GET /settings",...(mode==="ota"?["GET /firmware"]:[]),
     ...(mode==="ap"?[]:["GET /diagnostics"])]);
@@ -330,6 +331,124 @@ async function start(first,info=firmware,data=diagnostics){
     await p.reply("/"+name,name==="firmware"?info:data);
   }
   return p;
+}
+
+function packageBlocked(p){
+  assert(p.install.disabled && p.file.disabled && p.file.value==="");
+  assert(!p.get("firmware").hidden);
+  assert.match(p.status(),/Diagnostics were interrupted\. Reload Studio to review firmware/);
+  assert.doesNotMatch(p.status(),/changed|trial|staged|Release \d/);
+}
+
+async function diagnosticsGaps(){
+  // No usable sample yet: failures do not spend the first review.
+  const initial=await page({manual:true});
+  await initial.reply("/diagnostics",{},500);
+  await initial.reply("/firmware",firmware);
+  await initial.poll({},0);
+  assert(initial.file.disabled && initial.install.disabled);
+  await initial.poll(diagnostics);
+  await choose(initial.file);
+  assert(!initial.install.disabled);
+
+  const previews=["none","selected","pending","late","late-error"];
+  for(const failure of [500,0,"json"]) for(const preview of previews){
+    const p=await page();
+    const click=p.install.onclick,change=p.file.onchange;
+    const finish=preview==="none"?null:await choose(p.file,2,preview!=="selected");
+    const result=p.get("result").textContent;
+    if(failure==="json") await p.poll({then(_,reject){reject(new SyntaxError("Invalid JSON"));}});
+    else await p.poll({},failure);
+    assert.match(p.get("connection").textContent,/No fresh data/);
+    packageBlocked(p);
+    p.log.confirm=true;
+    click();
+    if(preview==="pending") await finish();
+    packageBlocked(p);
+    await p.poll({...diagnostics,uptime:25});
+    assert.match(p.get("connection").textContent,/^Live/);
+    if(preview==="late") await finish();
+    if(preview==="late-error") await finish("reject");
+    packageBlocked(p);
+    click(); // same item in this double even after the visible choice cleared
+    // Simulate a queued change even though the picker is now disabled.
+    let reads=0;
+    p.file.files=[{name:"other.vox",size:256,slice(){++reads;throw Error();}}];
+    await change();
+    click();
+    assert.equal(reads,0);
+    packageBlocked(p);
+    assert(!p.save.disabled && p.get("result").textContent===result);
+    assert.deepEqual(p.log.prompts,[]);
+    assert.deepEqual(p.log.requests,["GET /diagnostics","GET /diagnostics"]);
+  }
+
+  // The diagnostics sample can go stale before the first firmware reply.
+  for(const late of ["match","recovered","trial","error","conflict","lock"]){
+    const p=await page({manual:true});
+    await p.reply("/diagnostics",diagnostics);
+    await p.poll({},500);
+    packageBlocked(p);
+    if(late==="recovered") await p.poll(diagnostics);
+    const info={...firmware,trial:late==="trial",release:late==="conflict"?2:1};
+    await p.reply("/firmware",info,late==="lock"?401:late==="error"?500:200);
+    if(late==="lock"){
+      assert.deepEqual(p.log.redirects,["/"]);
+      assert(p.get("firmware").hidden);
+    } else if(late==="conflict") retired(p);
+    else if(late==="trial"){
+      await p.poll({},500);
+      assert(p.save.disabled && !p.get("trial").hidden);
+      assert.match(p.status(),/^Trial in progress/);
+    } else {
+      await p.poll(diagnostics);
+      packageBlocked(p);
+      assert(!p.save.disabled);
+    }
+    assert(!p.file.onchange && !p.install.onclick);
+  }
+
+  // Inject the failure handler synchronously in the fake prompt. This
+  // checks the second guard, not browser event delivery during confirm().
+  const prompt=await page();
+  await choose(prompt.file);
+  prompt.log.confirm=true;
+  prompt.log.duringConfirm=scope=>scope.diagnosticsUnavailable();
+  prompt.install.onclick();
+  packageBlocked(prompt);
+  assert.equal(prompt.log.prompts.length,1);
+  assert.deepEqual(prompt.log.requests,[]);
+
+  const save=await page();
+  await choose(save.file);
+  const finish=await holdSave(save);
+  await save.poll({},500);
+  assert.equal(save.get("result").textContent,"Saving…");
+  await finish("complete");
+  assert.equal(save.get("result").textContent,"Saved to device.");
+  assert(!save.save.disabled);
+  packageBlocked(save);
+  const next=save.submit();
+  await save.reply("/settings",transition,409);
+  await next;
+  conflict(save);
+  assert.deepEqual(save.log.requests,["POST /settings","GET /diagnostics","POST /settings"]);
+
+  for(const stop of ["lock","slot","uptime"]){
+    const p=await page();
+    await choose(p.file);
+    await p.poll({},500);
+    if(stop==="lock"){
+      await p.poll({},401);
+      assert.deepEqual(p.log.redirects,["/"]);
+      assert(p.get("firmware").hidden && !p.timers.size);
+    } else {
+      await p.poll(stop==="slot"?{...diagnostics,slot:"B"}:{...diagnostics,uptime:1});
+      retired(p);
+    }
+    p.install.onclick();
+    assert.deepEqual(p.log.prompts,[]);
+  }
 }
 
 async function reviews(){
@@ -707,6 +826,10 @@ async function saveConflict(){
   edit(lost,"brightness",30);
   assert.match(lost.get("result").textContent,/Settings save unconfirmed\. Reload/);
   assert(lost.save.disabled && !lost.install.disabled && !lost.file.disabled);
+  await lost.poll({},500);
+  packageBlocked(lost);
+  assert(lost.save.disabled);
+  assert.match(lost.get("result").textContent,/Settings save unconfirmed\. Reload/);
 }
 
 async function saveDuringUpload(){
@@ -749,7 +872,7 @@ async function saveDuringUpload(){
 }
 
 async function issuedUpload(){
-  for(const late of [false,true]) for(const [code,body,receipt] of [
+  for(const failed of [false,true]) for(const late of [false,true]) for(const [code,body,receipt] of [
     [200,"Staged",/^Staged only/],[400,"Update rejected.",/^Not staged/],
     [0,"",/^Update outcome unknown\. Do not resend/],[409,"Conflict",/^Update outcome unknown\. Do not resend/]
   ]){
@@ -759,16 +882,21 @@ async function issuedUpload(){
     p.log.confirm=true;
     p.install.onclick();
     const xhr=p.log.xhr;
+    const report=async()=>{
+      await p.reply("/diagnostics",changed,failed?500:200);
+      if(!failed) return retired(p,true);
+      assert.match(p.get("connection").textContent,/paused/);
+      assert(!p.timers.size && p.install.disabled && p.file.disabled && p.save.disabled);
+    };
     if(!late){
-      await p.reply("/diagnostics",changed);
+      await report();
       assert.equal(p.status(),"Uploading…");
-      retired(p,true);
     }
     xhr.finish(code,body);
     const text=p.status();
     assert.match(text,receipt);
-    if(late) await p.reply("/diagnostics",changed);
-    retired(p,true);
+    if(late) await report();
+    if(!failed) retired(p,true);
     assert.equal(p.status(),text);
     p.install.onclick();
     assert(!p.timers.size);
@@ -863,6 +991,8 @@ async function check(){
     await upload(code,body,/^Update outcome unknown.*release, slot and trial/);
   console.log("PASS: embedded Studio fallback warnings, Cancel, exact receipts, uncertainty, lock and trial");
   await reviews();
+  await diagnosticsGaps();
+  console.log("PASS: observed diagnostics gaps block package review only, including late reports and previews");
   await settingsReceipts();
   console.log("PASS: serialized settings receipts, later edits, app mask and home selection");
   await completeReceipts();

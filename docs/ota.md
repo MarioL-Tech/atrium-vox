@@ -58,10 +58,22 @@ options before confirming **Install and restart**. The progress bar tracks
 browser upload, not validation.
 
 On OTA builds, package selection waits for a non-trial firmware report
-and matching running release in diagnostics. If Studio observes conflicting
-releases, a changed running slot or decreasing uptime, it discards the
-selection, hides the outdated trial and device status, and disables Install
-and preference Save for this page. Even a return to the original values
+and matching running release in diagnostics. A 401 still locks Studio.
+If no usable diagnostics report has arrived yet, a later successful poll
+can supply the first match.
+
+After a usable diagnostics report, a failed poll before upload clears the
+package choice and disables selection and Install for this page, even if
+the first firmware report is still pending. **Reload Studio and review
+again** before choosing a package. A return to **Live** does not restore
+the review. This interruption is not evidence of a reboot and does not
+change Save or trial restrictions. The check requires an observed failure;
+it does not cover time with the page hidden or a poll still in flight.
+
+If Studio observes conflicting releases, a changed running slot or
+decreasing uptime, it discards the selection, hides the outdated trial
+and device status, and disables Install and preference Save for this
+page. Even a return to the original values
 does not restore them. **Reload Studio and review again.** If an upload
 was already issued, read its result under Firmware first. A status change
 does not cancel an upload or recall a preference save.

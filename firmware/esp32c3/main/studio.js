@@ -64,12 +64,17 @@ async function session(value){
 }
 // One review per OTA document. A later matching poll cannot restore it.
 const checkUpload="Check the upload status under Firmware before reloading Studio.";
+const packageGap="Diagnostics were interrupted. Reload Studio to review firmware before choosing a package.";
+function discardPackage(){
+  ota.candidate=null;
+  $("package").value="";
+  $("package").disabled=$("install").disabled=true;
+}
 function retireFirmware(reason="Device status changed."){
   settingsReview=null;
   ota.retired=true;
-  ota.candidate=null;
-  $("package").value="";
-  $("package").disabled=$("install").disabled=form.querySelector("button").disabled=true;
+  discardPackage();
+  form.querySelector("button").disabled=true;
   $("trial").hidden=$("stats").hidden=true;
   $("firmware").hidden=false;
   $("release").textContent="Firmware · reload required";
@@ -82,7 +87,7 @@ function reconcileFirmware(){
   const {info,last}=ota;
   if(!info || !last || ota.retired) return;
   if(info.release!==last.release) return retireFirmware();
-  if(!info.trial && !ota.ready){
+  if(!info.trial && !ota.ready && !ota.packageBlocked){
     ota.ready=true;
     offerPackage(info);
   }
@@ -109,6 +114,19 @@ function showDiagnostics(data){
   $("connection").textContent="Live · refreshed every 5 seconds";
   $("stats").style.opacity="1";
 }
+function diagnosticsUnavailable(){
+  if(form.hidden || updating || ota?.retired) return;
+  $("connection").textContent="No fresh data · retrying";
+  $("stats").style.opacity=".45";
+  // Keep the last sample for detecting conflicts, not for granting a
+  // package review, even if the first firmware report is still pending.
+  if(ota?.last && !ota.info?.trial){
+    ota.packageBlocked=true;
+    discardPackage();
+    $("firmware").hidden=false;
+    $("updateStatus").textContent=packageGap;
+  }
+}
 async function diagnostics(){
   if(form.hidden || updating) return;
   if(!document.hidden) {
@@ -120,10 +138,7 @@ async function diagnostics(){
       const data=await response.json();
       if(!form.hidden) showDiagnostics(data);
     } catch {
-      if(!form.hidden && !updating && !ota?.retired){
-        $("connection").textContent="No fresh data · retrying";
-        $("stats").style.opacity=".45";
-      }
+      diagnosticsUnavailable();
     }
   }
   if(!form.hidden && !updating) pollTimer=setTimeout(diagnostics,5000);
@@ -273,7 +288,7 @@ async function load(){
       ota={};
       $("package").disabled=true;
       firmware().catch(()=>{
-        if(form.hidden || ota.retired) return;
+        if(form.hidden || ota.retired || ota.packageBlocked) return;
         $("firmware").hidden=false;
         $("updateStatus").textContent="Firmware information unavailable. Reload to retry.";
       });
@@ -302,12 +317,12 @@ async function firmware(){
   if(info.trial){
     form.querySelector("button").disabled=true;
     $("updateStatus").textContent="Trial in progress. Reload in 20 seconds to check status.";
-  } else $("updateStatus").textContent="Waiting for device status…";
+  } else $("updateStatus").textContent=ota.packageBlocked ? packageGap : "Waiting for device status…";
   reconcileFirmware();
 }
 function offerPackage(info){
   const status=$("updateStatus"),file=$("package"),install=$("install"),bar=$("progress");
-  const active=()=>paired && !form.hidden && !ota.retired && !updating;
+  const active=()=>paired && !form.hidden && !ota.retired && !ota.packageBlocked && !updating;
   status.textContent="";
   file.disabled=false;
   let selection=0;
