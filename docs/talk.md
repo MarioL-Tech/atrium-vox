@@ -229,10 +229,22 @@ review the rest. If you cannot tell which speaker it is, leave **P** off.
 Every **O** clears public speech approval, not your separate microphone
 and text permission. Identical names are skipped. If the list is empty
 or unavailable when you press **O**, Vox clears the previous name and
-stays text only. If speakers return, choose again with **O** and approve
-again with **P**. If the approved name is missing or ambiguous at Begin,
-the session ends instead of trying a different output. A name is not
-proof of a physical speaker, a private route or a pair of headphones.
+stays text only. If the approved name is missing or ambiguous at Begin,
+the session ends instead of trying a different output.
+
+**If an output changes or reconnects after O or P, do not begin with the
+old approval.** P applies to a name. The same name can now refer to a
+different speaker. It does not prove you have headphones or a private
+route. If the session is running, **stop with X first**. In setup, choose
+again with **O**, check the actual output and press **P** again, or stay
+**text only**.
+
+**Wenn das Ausgabegerät nach O oder P wechselt oder sich neu verbindet,
+starte nicht mit der alten Freigabe.** P gilt für einen Namen. Auch bei gleichem
+Namen kann es ein anderer Lautsprecher sein. Läuft das Gespräch schon,
+**stoppe es zuerst mit X**. Wähle vor dem Start mit **O** neu, prüfe die
+tatsächliche Ausgabe und gib sie mit **P** erneut frei. Im Zweifel bleib
+bei **Nur Text**.
 
 ### Setup event ordering
 
