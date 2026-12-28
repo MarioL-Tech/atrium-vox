@@ -75,7 +75,12 @@ conversation and optional dual-input experiments do not run in that application.
   recovery. The subsequent static timing change reserves one 10 ms tick
   per outstanding wait. Host checks with exact and modeled 100 Hz waits
   reject the late On and hold while preserving the healthy wire trace.
-  No new C3 build or device timing measurement for this change.
+  At `9b38550`, a disposable ESP-IDF 5.5.7 C3 link of `eyes-review`
+  (fictional version 1) included the timing change from `4632469`. The
+  application was 904,144 bytes; its initial timing reserve was 2,941,412 µs.
+  This was not a build of current sources: the embedded `studio.js` has
+  since changed. The image was never installed. No device timing was
+  measured or visible output verified.
 - [ ] Decide how an explicit owner action would authenticate the reviewed
   images for this boot. No paired administrator or automatic trigger.
 - [ ] Keep the affected assembly off. Check continuity unpowered and
