@@ -7,12 +7,19 @@ const hide=()=>{
 };
 const checkScope="Check Wi-Fi is read-only. It does not confirm LAN access, firmware version or trial status.";
 const setupLoss="Wi-Fi setup revokes LAN access for paired browsers. It is not restored automatically.";
+// These portal lines have no request ID. Order can rule out a reply,
+// but cannot distinguish a delayed report from an earlier request.
+const portalOrder={
+  edit:{start:["READY","EMPTY"],READY:["UPDATED","EXPIRED"]},
+  pair:{start:["READY"],READY:["TESTING","EXPIRED"],TESTING:["SAVED","FAILED"]}
+};
+const delayed="This report could be from an earlier request. It cannot confirm this save. Do not resend.";
 const messages={
   EMPTY:"No saved Wi-Fi profile.",
-  UPDATED:"Studio settings saved. Allow a few seconds for Wi-Fi to reconnect, then use read-only Check Wi-Fi.",
+  UPDATED:"USB reports: Studio settings saved. "+delayed,
   READY:"Setup network ready.",
   TESTING:"Testing Wi-Fi…",
-  SAVED:"Joined and saved. "+setupLoss,
+  SAVED:"USB reports: Joined and saved. "+delayed+" "+setupLoss,
   FAILED:"Could not join. Any previous Wi-Fi profile was kept. "+setupLoss,
   EXPIRED:"Wi-Fi setup expired. Any previous Wi-Fi profile was kept. "+setupLoss
 };
@@ -54,13 +61,18 @@ for (const mode of buttons) byId(mode).onclick=async()=>{
       "Checking Wi-Fi over USB…" : "Waiting for the setup network…");
     const decoder=new TextDecoder();
     let buffer="";
+    let phase="start", portalTimedOut=false;
     const limit=ms=>{
       clearTimeout(timeout);
-      timeout=setTimeout(()=>reader.cancel().catch(()=>{}),ms);
+      timeout=setTimeout(()=>{
+        if(portalOrder[mode]) portalTimedOut=true;
+        reader.cancel().catch(()=>{});
+      },ms);
     };
     limit(mode==="check" ? 6000 : 40000);
     for (;;) {
       const {value,done}=await reader.read();
+      if (portalTimedOut) return show("USB wait timed out. "+unconfirmed(mode));
       if (done) return show("No final reply. "+unconfirmed(mode));
       buffer+=decoder.decode(value,{stream:true});
       const lines=buffer.split("\n");
@@ -99,6 +111,9 @@ for (const mode of buttons) byId(mode).onclick=async()=>{
         const match=/^VOX:(READY|TESTING|SAVED|FAILED|EXPIRED|ERROR|UPDATED|EMPTY)\r?$/.exec(line);
         if (!match) continue;
         const state=match[1];
+        if(state!=="ERROR" && !portalOrder[mode][phase].includes(state))
+          return show("Unexpected USB reply. "+unconfirmed(mode));
+        phase=state;
         show(state==="ERROR" ? "Device error. "+unconfirmed(mode) :
           state==="EXPIRED" && mode==="edit" ? "USB Studio expired. No save confirmed." : messages[state]);
         if (state==="READY") {

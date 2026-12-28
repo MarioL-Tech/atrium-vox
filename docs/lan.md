@@ -56,8 +56,7 @@ mode: exactly `Saved.` on LAN or `Saved. The device will reconnect to Wi-Fi.`
 in temporary USB Studio. The editor keeps waiting while the reply is open.
 A lost reply, an incomplete or unexpected body, or any other 2xx status
 leaves the save **unconfirmed**. The device might already have saved it.
-Save stays disabled. In temporary Studio, check the existing USB setup page
-for the Studio result; a Wi-Fi connection alone does not confirm the save.
+Save stays disabled.
 
 The editor shows **Earlier choices saved. Later edits not saved.**
 when the form differs from the successful submission. Older versions can
@@ -67,9 +66,16 @@ remaining edits before deliberately saving again. In temporary USB Studio,
 the original save ends the setup session and starts Wi-Fi reconnection;
 later edits on the page do not change that result.
 
-If Save is unconfirmed or conflicts, do not resend to find out what happened.
-Check any separate [upload result](ota.md) under **Firmware** first. When
-safe to reopen Studio, check the stored choices before making another change.
+If Save is unconfirmed or conflicts, check any separate [upload result](ota.md)
+under **Firmware** first. **Do not resend or start another USB action to
+find out what happened.** When safe to reopen Studio, review the stored
+choices before making another change.
+
+The existing USB page can report `READY → UPDATED` for temporary Studio or
+`READY → TESTING → SAVED` for Wi-Fi setup. These lines have no request ID.
+Even in the expected order, a delayed report can belong to an earlier
+request. It cannot resolve an uncertain Save. A Wi-Fi connection does not
+confirm which settings were saved either.
 
 ## Pairing without a connected PC (release 5)
 
