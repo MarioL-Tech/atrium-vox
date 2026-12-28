@@ -18,6 +18,11 @@ assert.match(html,/#stats\[hidden\]\s*\{\s*display:\s*none\s*;?\s*\}/);
 const firmware={release:1,trial:false,max:4096};
 const diagnostics={release:1,slot:"A",uptime:20,free:1,minimum:1,largest:1};
 const changed={...diagnostics,release:2,slot:"B",uptime:1};
+const prefs=html.split('<form hidden id="prefs"')[1].split("</form>")[0];
+const names=Array.from(prefs.matchAll(/<(?:select|input)\b[^>]*\bname="([^"]+)"/g),m=>m[1]);
+const initial={name:"Orbit Room",brightness:60,profile:0,theme:0,pack:0,view:2,volume:75,
+  eco:0,actuarius:1,inbox:1,planner:1,enabled:1023};
+assert.deepEqual(names,Object.keys(initial));
 const settle=()=>new Promise(setImmediate);
 async function page({mode="ota",manual=false,trial=false}={}) {
   const elements=new Map();
@@ -33,7 +38,11 @@ async function page({mode="ota",manual=false,trial=false}={}) {
   install.disabled=true;
   get("prefs").querySelector=()=>save;
   get("prefs").elements=new Proxy({},{get:(_,id)=>get(id)});
-  const log={confirm:false,requests:[],redirects:[],prompts:[]};
+  Object.defineProperty(get("view"),"selectedIndex",{
+    get(){return Number(this.value);},set(index){this.value=String(index);}
+  });
+  const boxes=[];
+  const log={confirm:false,requests:[],redirects:[],prompts:[],bodies:[]};
   const pending=new Map(),timers=new Set();
   async function reply(path,data,code=200){
     const request=pending.get(path);
@@ -60,21 +69,36 @@ async function page({mode="ota",manual=false,trial=false}={}) {
   const poll=(data,code)=>{tick();return reply("/diagnostics",data,code);};
   const submit=()=>get("prefs").onsubmit({preventDefault(){}});
   studio.runInNewContext({
-    document:{getElementById:get,createElement:()=>({append(){}}),addEventListener(){}},
-    window:{addEventListener(){}},navigator:{},Option:class{},TextDecoder,
+    document:{getElementById:get,createElement(tag){
+      const element={append(){}};
+      if(tag==="input") boxes.push(element);
+      return element;
+    },addEventListener(){}},
+    window:{addEventListener(){}},navigator:{},Option:class{
+      constructor(text,value){this.text=text;this.value=value;}
+    },TextDecoder,
     location:{protocol:mode==="ap"?"http:":"https:",hostname:"vox.local",replace:url=>log.redirects.push(url)},
     confirm(message){
       log.prompts.push(message);
       if(!message.startsWith("Give another browser")) assert.match(message,warning);
       return log.confirm;
     },
-    FormData:class{},URLSearchParams:class{toString(){return "sample";}},
+    // Snapshot the named controls of this specific form in markup order.
+    // The app checkboxes are unnamed; only the hidden mask is serialized.
+    FormData:class{
+      constructor(form){
+        assert.equal(form,get("prefs"));
+        this.items=names.filter(k=>!get(k).disabled).map(k=>[k,String(get(k).value)]);
+      }
+      [Symbol.iterator](){return this.items[Symbol.iterator]();}
+    },URLSearchParams,
     clearInterval(){},clearTimeout(fn){timers.delete(fn);},
     setTimeout(fn,ms){assert.equal(ms,5000);timers.add(fn);return fn;},AbortSignal:{timeout(){}},
     async fetch(path,options){
       log.requests.push((options.method || "GET")+" "+path);
       if(path==="/settings" && !options.method) return {
-        ok:true,headers:{get:()=>mode==="ota"?"1":null},json:async()=>({enabled:1,name:"Desk"})};
+        ok:true,headers:{get:()=>mode==="ota"?"1":null},json:async()=>({...initial})};
+      if(path==="/settings" && options.method==="POST") log.bodies.push(options.body);
       assert(!pending.has(path));
       return new Promise((resolve,reject)=>pending.set(path,{resolve,reject}));
     },
@@ -92,7 +116,7 @@ async function page({mode="ota",manual=false,trial=false}={}) {
   await settle();
   assert.deepEqual(log.requests,["GET /settings",...(mode==="ota"?["GET /firmware"]:[]),
     ...(mode==="ap"?[]:["GET /diagnostics"])]);
-  const p={get,log,file,install,save,reply,submit,tick,poll,timers,status:()=>get("updateStatus").textContent};
+  const p={get,log,file,install,save,reply,submit,tick,poll,timers,boxes,status:()=>get("updateStatus").textContent};
   if(manual) return p;
   await reply("/firmware",{...firmware,trial});
   await reply("/diagnostics",diagnostics);
@@ -240,6 +264,113 @@ async function reviews(){
     "GET /diagnostics","GET /diagnostics","POST /firmware"]);
 }
 
+function edit(p,key,value,event="input"){
+  const field=p.get(key);
+  assert(!field.disabled);
+  field.value=String(value);
+  p.get("prefs")["on"+event]?.({target:field});
+}
+
+async function settingsReceipts(){
+  const sent="name=Orbit+Room&brightness=80&profile=0&theme=0&pack=0&view=2&volume=75"+
+    "&eco=0&actuarius=3&inbox=1&planner=1&enabled=1023";
+  const unsaved=/Earlier choices saved\. Later edits not saved\./;
+  for(const mode of ["ota","lan","ap"]) for(const when of ["same","pending","restored","after"]){
+    const p=await page({mode,manual:mode!=="ota"});
+    if(mode==="lan") await p.reply("/diagnostics",{...diagnostics,release:0,slot:"USB"});
+    const {get,save,log}=p;
+    const message=()=>get("result").textContent;
+    const status=p.status();
+    log.requests.length=0;
+    edit(p,"brightness",80);
+    edit(p,"actuarius",3);
+    assert.equal(get("actuarius").options[get("actuarius").value].text,"Full");
+    assert.equal(get("light").value,"80%");
+    const pending=p.submit();
+    assert(save.disabled);
+    assert.deepEqual(log.bodies,[sent]);
+    assert.equal(message(),"Saving…");
+    const later=()=>{
+      edit(p,"actuarius",0);
+      assert.equal(get("actuarius").options[get("actuarius").value].text,"Off");
+      assert.match(message(),when==="pending" ? /Later edits not included/ : unsaved);
+      edit(p,"brightness",30);
+      assert.equal(get("light").value,"30%");
+    };
+    if(when==="pending") later();
+    if(when==="restored"){
+      edit(p,"brightness",30);
+      assert.match(message(),/Later edits not included/);
+      edit(p,"brightness",80);
+      assert.equal(message(),"Saving…");
+    }
+    await p.reply("/settings",mode==="ap"?"Saved. The device will reconnect to Wi-Fi.":"Saved.");
+    await pending;
+    const saved=mode==="ap"?"Saved. Reconnecting to Wi-Fi.":"Saved to device.";
+    if(when!=="pending") assert.equal(message(),saved);
+    if(when==="after") later();
+    if(when==="pending" || when==="after"){
+      assert.match(message(),unsaved);
+      assert.equal(message().includes("Reconnecting to Wi-Fi."),mode==="ap");
+      assert.equal(get("actuarius").value,"0");
+      assert.equal(get("brightness").value,"30");
+      edit(p,"brightness",80);
+      assert.match(message(),unsaved);
+      edit(p,"actuarius",3,"change");
+      assert.equal(message(),saved); // exact submitted values again
+    }
+    assert.equal(save.disabled,mode==="ap");
+    assert.equal(p.status(),status);
+    assert.deepEqual(log.requests,["POST /settings"]);
+    assert.deepEqual(log.bodies,[sent]);
+  }
+
+  // Model target handlers before bubbling to the form, input before change.
+  const p=await page();
+  const result=()=>p.get("result").textContent;
+  const toggle=(index,on,expected)=>{
+    const target=p.boxes[index-1];
+    target.checked=on;
+    for(const event of ["oninput","onchange"]){
+      target[event]?.({target});
+      p.get("prefs")[event]?.({target});
+      assert.match(result(),expected);
+    }
+  };
+  edit(p,"brightness",80);
+  edit(p,"actuarius",3);
+  const first=p.submit();
+  toggle(1,false,/Later edits not included/); // mask only, home unchanged
+  await p.reply("/settings","Saved.");
+  await first;
+  assert.match(result(),unsaved);
+  assert.equal(p.get("enabled").value,1021);
+  toggle(1,true,/^Saved to device\.$/);
+  toggle(2,false,unsaved); // disabling the current home also selects Eyes
+  assert.equal(p.get("view").selectedIndex,0);
+  assert.equal(p.get("enabled").value,1019);
+  toggle(2,true,unsaved); // mask restored but home is still Eyes
+  toggle(2,false,unsaved);
+  const second=p.submit(); // only a new deliberate Save submits those edits
+  assert.deepEqual(p.log.bodies,[sent,sent.replace("view=2","view=0").replace("1023","1019")]);
+  await p.reply("/settings","Saved.");
+  await second;
+  assert.equal(result(),"Saved to device.");
+  assert.deepEqual(p.log.requests,["POST /settings","POST /settings"]);
+
+  // Compare again at response time, not just when an input event arrives.
+  const late=p.submit();
+  p.get("name").value="Different";
+  await p.reply("/settings","Saved.");
+  await late;
+  assert.match(result(),unsaved);
+  edit(p,"name"," ");
+  await p.submit();
+  edit(p,"name","Orbit Room");
+  assert.equal(result(),"Enter a name.");
+  assert.equal(p.log.bodies.length,3);
+}
+
 async function overlappingSave(){
   for(const code of [200,400,409,500]){
     const p=await page();
@@ -247,6 +378,7 @@ async function overlappingSave(){
     await p.poll(changed);
     await p.reply("/settings",{},code);
     await earlier;
+    edit(p,"actuarius",0);
     await p.submit();
     retired(p);
     assert.deepEqual(p.log.requests,["POST /settings","GET /diagnostics"]);
@@ -258,6 +390,11 @@ async function overlappingSave(){
   await earlier;
   assert(p.save.disabled && !p.get("trial").hidden);
   assert.match(p.get("result").textContent,/Saved to device/);
+  edit(p,"brightness",30);
+  await p.submit();
+  assert.match(p.get("result").textContent,/Later edits not saved/);
+  assert.match(p.status(),/Trial in progress/);
+  assert(p.save.disabled && p.log.bodies.length===1);
 }
 
 const transition="Firmware transition in progress.";
@@ -322,12 +459,13 @@ async function saveConflict(){
   const save=lost.submit();
   await lost.reply("/settings",null,0);
   await save;
+  edit(lost,"brightness",30);
   assert.match(lost.get("result").textContent,/Connection lost\. Reload/);
   assert(lost.save.disabled && !lost.install.disabled && !lost.file.disabled);
 }
 
 async function saveDuringUpload(){
-  for(const saveCode of [409,0]) for(const when of ["sending","verifying","finished"])
+  for(const saveCode of [200,409,0]) for(const when of ["sending","verifying","finished"])
     for(const [code,body,receipt] of [
       [200,"Staged",/^Staged only/],[400,"Update rejected.",/^Not staged/],
       [0,"",/^Update outcome unknown\. Do not resend/],[409,transition,/^Update outcome unknown\. Do not resend/]
@@ -343,10 +481,13 @@ async function saveDuringUpload(){
       if(when!=="sending") progress();
       if(when==="finished") finish();
       const before=p.status();
-      await p.reply("/settings",saveCode?transition:null,saveCode);
+      edit(p,"brightness",30);
+      await p.reply("/settings",saveCode===200?"Saved.":saveCode?transition:null,saveCode);
       await save;
+      edit(p,"actuarius",0);
       assert.equal(p.status(),before);
       if(saveCode===409) conflict(p,true);
+      else if(saveCode===200) assert.match(p.get("result").textContent,/Later edits not saved/);
       else assert.match(p.get("result").textContent,/unconfirmed.*upload status under Firmware before reloading/i);
       if(when==="sending") progress();
       if(when!=="finished"){
@@ -411,6 +552,7 @@ async function controls(){
     const rejected=other.submit();
     await other.reply("/settings",transition,409);
     await rejected;
+    edit(other,"brightness",30);
     assert(!other.save.disabled && other.get("firmware").hidden);
     assert.equal(other.get("result").textContent,"Storage error. Check USB.");
     const p=await page({mode,manual:true});
@@ -444,6 +586,9 @@ async function controls(){
     else await q.poll(changed); // even retirement must not mask 401
     await q.reply("/settings","Pair this browser.",401);
     await save;
+    const hidden=q.get("result").textContent;
+    edit(q,"brightness",30);
+    assert.equal(q.get("result").textContent,hidden);
     assert.deepEqual(q.log.redirects,["/"]);
     assert(q.get("prefs").hidden && q.get("firmware").hidden);
   }
@@ -470,6 +615,8 @@ async function check(){
     await upload(code,body,/^Update outcome unknown.*release, slot and trial/);
   console.log("PASS: embedded Studio fallback warnings, Cancel, exact receipts, uncertainty, lock and trial");
   await reviews();
+  await settingsReceipts();
+  console.log("PASS: serialized settings receipts, later edits, app mask and home selection");
   await overlappingSave();
   await saveConflict();
   await saveDuringUpload();

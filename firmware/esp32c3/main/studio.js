@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id);
 const form=$("prefs"), fields=form.elements;
 const lan=location.protocol==="https:";
 let pollTimer, paired=false, updating=false;
-let ota=null;
+let ota=null, settingsReview=null;
 const headers=()=>lan ? {"X-Vox-Client":"Studio"} : {};
 const credentials=()=>paired ? "same-origin" : "omit";
 let invitationTimer, generation=0;
@@ -47,6 +47,7 @@ async function inviteBrowser(){
   }
 }
 function clearView(){
+  settingsReview=null;
   conceal();
   $("sharing").hidden=true;
   clearTimeout(pollTimer);
@@ -64,6 +65,7 @@ async function session(value){
 // One review per OTA document. A later matching poll cannot restore it.
 const checkUpload="Check the upload status under Firmware before reloading Studio.";
 function retireFirmware(reason="Device status changed."){
+  settingsReview=null;
   ota.retired=true;
   ota.candidate=null;
   $("package").value="";
@@ -163,7 +165,21 @@ function preview(){
   $("light").value=fields.brightness.value+"%";
   $("level").value=fields.volume.value+"%";
 }
-form.oninput=preview;
+const settingsBody=()=>new URLSearchParams(new FormData(form)).toString();
+function showSettingsReview(){
+  if(!settingsReview || form.hidden || ota?.retired) return;
+  const same=settingsReview.body===settingsBody();
+  if(!settingsReview.saved){
+    $("result").textContent=same ? "Saving…" : "Saving earlier choices. Later edits not included.";
+    return;
+  }
+  const receipt=same ? (lan ? "Saved to device." : "Saved.") : "Earlier choices saved. Later edits not saved.";
+  $("result").textContent=receipt+(lan ? "" : " Reconnecting to Wi-Fi.");
+}
+form.oninput=form.onchange=()=>{
+  preview();
+  showSettingsReview();
+};
 function canSave(){
   return !form.hidden && !updating && !ota?.retired && !ota?.info?.trial;
 }
@@ -171,24 +187,28 @@ form.onsubmit=async event=>{
   event.preventDefault();
   const button=form.querySelector("button");
   if(button.disabled || !canSave()) return;
+  settingsReview=null;
   if(!fields.name.value.trim()) { $("result").textContent="Enter a name."; return; }
   button.disabled=true;
   $("result").textContent="Saving…";
   try {
+    const body=settingsBody();
+    settingsReview={body,saved:false};
     const response=await fetch("/settings",{method:"POST",
       headers:{...headers(),"Content-Type":"application/x-www-form-urlencoded"},
-      redirect:"error",credentials:credentials(),
-      body:new URLSearchParams(new FormData(form)).toString()});
+      redirect:"error",credentials:credentials(),body});
     if(lan && response.status===401) return lock();
     if(form.hidden || ota?.retired) return;
     // The conflict alone invalidates this review, even before the first
     // firmware report. It does not identify a trial or an upload outcome.
     if(ota && response.status===409) return retireFirmware("Settings conflict.");
     if(response.ok) {
-      $("result").textContent=lan ? "Saved to device." : "Saved. Reconnecting to Wi-Fi.";
+      settingsReview.saved=true;
+      showSettingsReview();
       if(lan && canSave()) button.disabled=false;
       return;
     }
+    settingsReview=null;
     if(!canSave()){
       $("result").textContent="Earlier save failed. Check settings after reload.";
       return;
@@ -197,6 +217,7 @@ form.onsubmit=async event=>{
     button.disabled=false;
   } catch {
     if(form.hidden || ota?.retired) return;
+    settingsReview=null;
     $("result").textContent=updating ? "Settings save unconfirmed. "+checkUpload :
       lan ? "Connection lost. Reload to check your settings." :
       "Connection closed. Check USB to confirm whether settings were saved.";
@@ -219,7 +240,8 @@ async function load(){
       fields.enabled.value=box.checked ? Number(fields.enabled.value)|(1<<i) :
         Number(fields.enabled.value)&~(1<<i);
     };
-    box.onchange=sync;
+    // Both events bubble to the receipt check. Sync the submitted fields first.
+    box.oninput=box.onchange=sync;
     sync();
     label.append(options.view[i],box);
     $("apps").append(label);

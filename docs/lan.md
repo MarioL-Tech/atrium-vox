@@ -44,6 +44,25 @@ firmware can still accept a previous key after rollback; if one was disclosed,
 replace the LAN identity via USB and verify the new certificate. Use matching
 versions of the USB setup page and firmware.
 
+## Check what Save included
+
+Finish editing before **Save to device** and wait for the result. Save sends
+one snapshot. If you change Actuarius from Full to Off while saving or after
+success, that save still contains Full. These are stored preferences, not
+live agent permissions or a way to revoke browser access.
+
+The development editor shows **Earlier choices saved. Later edits not saved.**
+when the form differs from the successful submission. Older versions can
+still say **Saved to device** beside later edits. The receipt is not a fresh
+read from the device. Later edits are not sent automatically. On LAN, review
+remaining edits before deliberately saving again. In temporary USB Studio,
+the original save ends the setup session and starts Wi-Fi reconnection;
+later edits on the page do not change that result.
+
+If Save is unconfirmed or conflicts, do not resend to find out what happened.
+Check any separate [upload result](ota.md) under **Firmware** first. When
+safe to reopen Studio, check the stored choices before making another change.
+
 ## Pairing without a connected PC (release 5)
 
 After one browser is paired, use **Pair another device → Show one-time code**
