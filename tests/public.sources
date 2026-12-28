@@ -179,3 +179,4 @@ web/preview.js
 web/studio.css
 web/studio.js
 web/vox_studio.py
+workstation/eyes_review.rs
