@@ -146,6 +146,27 @@ English p95 STT leave strictly less than 2143 and 2174 ms respectively
 for everything else. These are illustrative budgets, not measured Relay
 latencies. No live source of trustworthy clock bounds has been established.
 
+## Local interruption check (test only)
+
+The same host test uses [PlaybackRetirement](../tests/playback_retirement.hpp)
+to ask why a source is still blocked after Stop. The text reply is already
+settled. One block reached the synthetic driver and another is queued when
+the playback bridge accepts End. Stop flushes that queue without finishing
+playback, reopening capture or cancelling the private conversation. Only a
+matched **pre-Stop** End counts. Even an exact late End cannot repair a miss.
+
+The fixture supplies the original sink lifetime and separate driver reports:
+clearing the local busy bit is not evidence of drain. In this example the
+120 ms guard starts at drain (7070), overlapping disposal of a late worker
+result (7091). A ready but uncollected result still blocks. At 7189 the guard
+is incomplete. At 7190 the test also checks the source is idle. A changed
+binding, unknown drain or interruption during the guard blocks this attempt.
+
+One sample per millisecond and one controlled future are test assumptions,
+not a device polling rule or evidence of acoustic silence. **Locally quiet**
+describes one observation only. It grants no transfer or next turn, says
+nothing about another endpoint and is not part of HF1 or Hx1.
+
 ## Before live use
 
 Activity is **not** proof someone is addressing Vox. A TV, a visitor or

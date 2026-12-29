@@ -51,6 +51,7 @@ tests/hf1.cpp
 tests/holdout.hpp
 tests/local_voice.cpp
 tests/playback16.cpp
+tests/playback_retirement.hpp
 tests/projected.hpp
 tests/raw_frames.cpp
 tests/relay.cpp

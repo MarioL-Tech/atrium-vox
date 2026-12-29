@@ -2,6 +2,8 @@
 #include "../sim/conversation_playback.hpp"
 #include "../sim/relay_turn.hpp"
 #include "../firmware/communication/mock.hpp"
+#include "playback_retirement.hpp"
+#include "voice_fixture.hpp"
 #include <cassert>
 #include <cstdio>
 #include <fstream>
@@ -357,4 +359,107 @@ static void ceiling() {
     std::puts("HF1 cap PASS: repeated admissions cannot extend the absolute session deadline");
 }
 
-int main() { admission(); playback(); ceiling(); independentClocks(); }
+// Separate local interruption exercise. No peer, takeover or clean finish.
+static void retirement() {
+    using Gate=synthetic::PlaybackRetirement;
+    using Drain=Gate::Drain;
+    enum Case { Tail, StopFirst, ForeignEnd, Replaced, Reopened, OtherTurn, OtherStream,
+                Unknown, BusyAgain, Gap, LateDrain, Pending, Uncollected, InputAllowed, Reconnect };
+    struct Check { Case fault; const char* name; std::string_view expected; };
+    for(auto test:{
+        Check{Tail,"queued tail","locally quiet: prior End, driver guard complete, worker discarded, source idle"},
+        Check{StopFirst,"Stop first","blocked: no matched End before Stop"},
+        Check{ForeignEnd,"foreign End","blocked: no matched End before Stop"},
+        Check{Replaced,"replacement sink","blocked: different output or lifetime"},
+        Check{Reopened,"same sink reopened","blocked: different output or lifetime"},
+        Check{OtherTurn,"other ticket","blocked: different output or lifetime"},
+        Check{OtherStream,"other stream","blocked: different output or lifetime"},
+        Check{Unknown,"unknown drain","blocked: drain unknown"},
+        Check{BusyAgain,"busy again","blocked: guard interrupted"},
+        Check{Gap,"missing sample","blocked: observation gap"},
+        Check{LateDrain,"drain 1 ms late","blocked: guard incomplete"},
+        Check{Pending,"worker pending","blocked: worker pending"},
+        Check{Uncollected,"worker ready","blocked: worker result not discarded"},
+        Check{InputAllowed,"input still allowed","blocked: source not idle"},
+        Check{Reconnect,"reconnect without continuity","blocked: drain unknown"}
+    }) {
+        Trace t;
+        t.admit();
+        t.mode.tick(6500);
+        const auto submission=t.text.lastRequest();
+        const Json settled={{"v","atrium.draft1"},{"type","turn.snapshot"},
+            {"request_id",t.capture.request},{"state","succeeded"},{"reply","Synthetic reply"}};
+        assert(t.text.receive(settled));
+        auto grant=t.capture;
+        grant.stream=2;
+        grant.capture=false;
+        grant.playback=true;
+        const Gate::Origin original{&t.speaker,1,t.id,grant};
+        std::promise<Block> late;
+        Gate gate(t.mode,t.text,t.mic,t.capture,original,false,9000,late.get_future());
+
+        auto start=synthetic::event(grant,"playback.start");
+        start["format"]="pcm_s16le_24000_mono";
+        Block marker{};
+        marker[0]=23;
+        auto first=synthetic::playbackFrame(grant,0,marker);
+        auto tail=synthetic::playbackFrame(grant,1,marker);
+        auto end=synthetic::event(grant,"playback.end");
+        end["frame_count"]=2;
+        assert(gate.receive(start,7000)==Result::Start);
+        assert(gate.receive(first,7020)==Result::Frame);
+        t.mode.tick(7020); // one delivered, the second will stay queued
+        assert(gate.receive(tail,7040)==Result::Frame);
+        if(test.fault==ForeignEnd) {
+            auto other=end;
+            other["stream_generation"]=3;
+            assert(gate.receive(other,7041)==Result::Ignore);
+        } else if(test.fault!=StopFirst) assert(gate.receive(end,7041)==Result::End);
+        assert(t.mode.view().state()==State::Speaking && t.mode.view().pending()==1);
+        assert(t.speaker.busy && t.speaker.blocks==1 && t.text.playbackTicket()==t.id);
+        assert(gate.sample(7042,original,Drain::Drained)=="blocked: playback not stopped");
+
+        t.mic.valid=test.fault==InputAllowed;
+        gate.stop(7050);
+        assert(!t.mode.on() && !t.mode.view().pending() && t.speaker.flushes==1);
+        // Driver::silence cleared busy. That is NOT the supplied drain report.
+        assert(t.speaker.drained() && t.text.stops()==1 && !t.text.playbackTicket());
+        assert(gate.receive(end,7051)==Result::Ignore && !gate.discardWorker());
+        Driver replacement;
+        std::string_view result;
+        for(uint32_t now=7052;now<=7190;++now) {
+            if(now==7090 && test.fault!=Pending) late.set_value(marker);
+            if(now==7091 && test.fault!=Pending && test.fault!=Uncollected)
+                assert(gate.discardWorker() && !gate.discardWorker());
+            auto source=original;
+            auto driver=now<7070u+(test.fault==LateDrain) ? Drain::Busy : Drain::Drained;
+            if(now==7100) {
+                switch(test.fault) {
+                case Replaced: source.sink=&replacement; break;
+                case Reopened: ++source.lifetime; break;
+                case OtherTurn: ++source.ticket; break;
+                case OtherStream: ++source.grant.stream; break;
+                case Reconnect: t.mode.link(false); t.mode.link(true); driver=Drain::Unknown; break;
+                case Unknown: driver=Drain::Unknown; break;
+                case BusyAgain: driver=Drain::Busy; break;
+                case Gap: continue;
+                default: break;
+                }
+            }
+            result=gate.sample(now,source,driver);
+            if(test.fault==Tail && now==7069) assert(result=="blocked: waiting for original driver");
+            if(test.fault==Tail && now==7189) assert(result=="blocked: guard incomplete");
+        }
+        assert(result==test.expected);
+        assert(gate.receive(start,7191)==Result::Ignore && gate.receive(tail,7192)==Result::Ignore);
+        assert(!t.mode.playback(t.id,2,marker,7193) && !t.mode.frame(t.epoch,0,{},7194));
+        assert(!t.mode.on() && !t.mode.epoch() && !t.mode.candidate() && !t.mode.sending());
+        assert(t.mode.view().state()==State::Idle && !t.mode.view().pending());
+        assert(t.speaker.blocks==1 && t.speaker.flushes==1 && !t.speaker.tails && !replacement.blocks);
+        assert(t.text.finalSnapshot()==settled && t.text.lastRequest()==submission);
+        assert(t.text.submissions()==1 && t.text.stops()==1 && !t.text.snapshotRequests());
+        std::printf("Retirement: %s | %.*s\n",test.name,int(result.size()),result.data());
+    }
+}
+
+int main() { admission(); playback(); ceiling(); independentClocks(); retirement(); }
