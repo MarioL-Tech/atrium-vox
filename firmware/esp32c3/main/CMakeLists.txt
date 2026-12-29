@@ -23,7 +23,11 @@ if("$ENV{VOX_ONBOARD}" STREQUAL "1")
     if("$ENV{VOX_LAN}" STREQUAL "1")
         list(APPEND lan_components esp_https_server mdns mbedtls lwip esp_hw_support esp_timer)
     endif()
-    idf_component_register(SRCS ${sources} EMBED_TXTFILES "setup.html" "studio.html" "studio.js"
+    set(pages "setup.html")
+    if(NOT "$ENV{VOX_RECOVERY_REVIEW}" STREQUAL "1")
+        list(APPEND pages "studio.html" "studio.js")
+    endif()
+    idf_component_register(SRCS ${sources} EMBED_TXTFILES ${pages}
         PRIV_REQUIRES esp_driver_usb_serial_jtag esp_event esp_http_server
                       esp_netif esp_wifi freertos heap nvs_flash ${lan_components})
     if("$ENV{VOX_LAN}" STREQUAL "1")

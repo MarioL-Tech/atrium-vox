@@ -1,5 +1,6 @@
 #pragma once
 #include "browsers.hpp"
+#include "studio_assets.hpp"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include <cstdio>
@@ -210,7 +211,7 @@ public:
             uri.user_ctx=this;
             return httpd_register_uri_handler(server,&uri)==ESP_OK;
         };
-        if (add("/",false) && add("/studio.js",false) &&
+        if (add("/",false) && add(VOX_STUDIO_SCRIPT_PATH,false) &&
             add("/session",true) && add("/diagnostics",false) &&
 #ifdef VOX_OTA
             add("/firmware",false) && add("/firmware",true) &&

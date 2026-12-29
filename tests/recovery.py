@@ -1,7 +1,9 @@
 """Compile the selected management code against inert doubles. No SDK or key."""
+from hashlib import sha256
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
@@ -9,6 +11,50 @@ src = root / "firmware/esp32c3/main"
 app = (src / "onboard.cpp").read_text()
 ota = (src / "ota.hpp").read_text()
 update = (src / "update.hpp").read_text()
+lan = (src / "lan_server.hpp").read_text()
+sys.path.insert(0, str(src.parent))
+import recovery_assets as assets
+
+
+def check_assets(work):
+    # Only reviewed inputs; no application image. Check the same verifier
+    # against a collection of NUL-terminated text strings and stale variants.
+    assets.generate(src, work)
+    path, shell, script = assets.assets(src)
+    template = (src / "studio.html").read_bytes()
+    assert shell.replace(path, b"/studio.js") == template
+    assert sha256(shell).hexdigest() == "657a2a5c6225f4c24c06a1426ccb68329ba7fbc06ab5c9d581fcee2121a12890"
+    assert path == b"/studio-" + assets.REVIEWED.encode() + b".js"
+    assert script == (src / "studio.js").read_bytes()
+    for name, data in [("studio.html", template), ("studio.js", script), ("review.html", shell)]:
+        (work / name).write_bytes(data)
+
+    def rejected(call, *args):
+        try:
+            call(*args)
+        except ValueError:
+            return
+        raise AssertionError("Accepted stale Studio assets")
+
+    for name, data in [("studio.html", template), ("studio.js", script)]:
+        (work / name).write_bytes(data + b"\n")
+        rejected(assets.generate, work, work)
+        (work / name).write_bytes(data)
+
+    strings = b"\0".join([path, shell, script, b""])
+    assets.verify(src, work, strings)
+    for stale in (strings.replace(path, b"/old.js", 1), strings.replace(shell, template),
+                  strings.replace(script, script + b"\n"), strings + b"/studio.js\0", strings + template):
+        rejected(assets.verify, src, work, stale)
+    header = work / assets.HEADER
+    good = header.read_bytes()
+    header.write_bytes(good + b"\n")
+    rejected(assets.generate, src, work)
+    rejected(assets.verify, src, work, strings)
+    header.write_bytes(good)
+    assets.generate(src, work)
+    print("PASS: reviewed Studio pair, stale inputs, generated header and embedded strings", flush=True)
+    return path.decode("ascii")
 
 
 def section(text, start, end):
@@ -33,12 +79,20 @@ pieces = {
         section(ota, "#if !CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE", "    bool write(") +
         "};\n" + section(ota, "inline std::atomic<bool> trial", "inline Result upload(") + "}\n"),
     "get.inc": section(app, "esp_err_t reply(", "esp_err_t receive("),
+    "portal-routes.inc": section(app, "    httpd_uri_t root{},join{},js{},settings{};",
+                                  '    if (ready) {\n        status("VOX:READY'),
+    "lan-routes.inc": section(lan, "        auto add=[&](const char* path,bool write)",
+                               "            if (mdns_init()"),
     "post.inc": section(app, "esp_err_t receive(", "bool portal(Pairing& pairing)"),
     "start.inc": section(boot, "#ifdef VOX_OTA\n    vox::update::boot();", "    esp_log_level_set(") +
                  section(boot, "#ifdef VOX_DISPLAY_FIRST", "    events=xEventGroupCreate();"),
     "station.inc": section(boot, "#ifdef VOX_LAN\n        const bool connected=", "        char c=0;"),
 }
+assets_only = sys.argv[1:] == ["--assets-only"]
+if sys.argv[1:] and not assets_only:
+    sys.exit("Usage: recovery.py [--assets-only]")
 with tempfile.TemporaryDirectory() as work:
+    asset_path = check_assets(Path(work))
     for name, body in pieces.items():
         (Path(work) / name).write_text(body)
     exe = Path(work) / "management"
@@ -52,10 +106,15 @@ with tempfile.TemporaryDirectory() as work:
     # process. No temporary portal is assumed during a known transition.
     for flags in ([], ["-DVOX_RECOVERY_REVIEW=1"]):
         subprocess.run(args + flags, check=True)
+        subprocess.run([exe, "--assets", asset_path], cwd=work, check=True)
+        if assets_only:
+            continue
         for route, states in [("LAN", ("pending", "staged", "unreadable", "valid")),
                               ("Studio", ("unreadable", "valid")), ("Setup", ("unreadable",))]:
             for state in states:
                 subprocess.run([exe, route, state], cwd=work, check=True)
+    if assets_only:
+        sys.exit(0)
     # The remaining checks are specific to the review executable.
     # Prefixes only, never applications. Deliberately swap the filenames.
     for project, renamed in [(b"vox_ota", "vox_recovery_review"), (b"vox_recovery_review", "vox_ota")]:

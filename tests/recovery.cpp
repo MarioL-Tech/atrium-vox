@@ -1,7 +1,9 @@
 // Host-only stand-ins. No network, flash, credentials or application images.
 #include "../firmware/esp32c3/main/studio.hpp"
+#include "../firmware/esp32c3/main/studio_assets.hpp"
 #include <atomic>
 #include <cassert>
+#include <map>
 #include <string>
 #include <utility>
 using namespace vox::setup;
@@ -104,11 +106,13 @@ struct httpd_req_t {
     std::string status="200",body{};
     size_t content_len=0,consumed=0;
     int replies=0;
+    std::string type="text/html";
+    std::map<std::string,std::string> headers{};
 };
 int httpd_resp_sendstr(httpd_req_t* r,const char* s) { ++r->replies; r->body=s; return ESP_OK; }
 void httpd_resp_set_status(httpd_req_t* r,const char* s) { r->status=s; }
-void httpd_resp_set_hdr(httpd_req_t*,const char*,const char*) {}
-void httpd_resp_set_type(httpd_req_t*,const char*) {}
+void httpd_resp_set_hdr(httpd_req_t* r,const char* key,const char* value) { r->headers[key]=value; }
+void httpd_resp_set_type(httpd_req_t* r,const char* value) { r->type=value; }
 constexpr View editBody="name=Comet&brightness=60&profile=0&theme=0&pack=0&view=0&volume=75"
                         "&eco=0&actuarius=1&inbox=1&planner=1&enabled=1023";
 constexpr View joinBody="ssid=Synthetic&password=--------&name=Comet&brightness=60";
@@ -135,7 +139,10 @@ unsigned heap_caps_get_minimum_free_size(int) { return 32; }
 unsigned heap_caps_get_largest_free_block(int) { return 16; }
 Stored saved;
 bool editing=false;
-const char page[]="",script[]="",studio[]="";
+const char page[]="Setup";
+#ifndef VOX_RECOVERY_REVIEW
+const char *script="",*studio="";
+#endif
 bool connected=true;
 constexpr int events=0,online=1,sta=0;
 int xEventGroupGetBits(int) { return connected ? online : 0; }
@@ -181,6 +188,7 @@ bool persist(const Stored& proposed) {
 #include "post.inc"
 }
 using edits::receive;
+#include "recovery_assets.hpp"
 
 void station(bool& attempted,bool displayOK) {
     #include "station.inc"
@@ -453,6 +461,10 @@ void identity() {
 }
 
 int main(int argc,char** argv) {
+    if (argc==3 && View(argv[1])=="--assets") {
+        assets::check(argv[2]);
+        return 0;
+    }
     if (argc==3) {
         settingsPost(argv[1],argv[2]);
         return 0;

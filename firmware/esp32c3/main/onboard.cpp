@@ -1,4 +1,5 @@
 #include "studio.hpp"
+#include "studio_assets.hpp"
 #include "esp_heap_caps.h"
 #include "driver/usb_serial_jtag.h"
 #include "esp_event.h"
@@ -67,8 +68,10 @@ bool activateEyes() { return eyes.activate(); }
 #endif
 std::atomic<bool> submitted{false};
 extern const char page[] asm("_binary_setup_html_start");
+#ifndef VOX_RECOVERY_REVIEW
 extern const char studio[] asm("_binary_studio_html_start");
 extern const char script[] asm("_binary_studio_js_start");
+#endif
 
 void status(const char* line) {
     usb_serial_jtag_write_bytes(line,std::strlen(line),usbWait);
@@ -186,7 +189,7 @@ esp_err_t form(httpd_req_t* req) {
     if (!remote && (httpd_req_get_hdr_value_str(req,"Host",host,sizeof host)!=ESP_OK ||
         View(host)!="192.168.4.1")) return ESP_FAIL;
     if (!remote && !editing) return reply(req,page);
-    if (View(req->uri)=="/studio.js") {
+    if (View(req->uri)==VOX_STUDIO_SCRIPT_PATH) {
         httpd_resp_set_type(req,"application/javascript");
         return reply(req,script);
     }
@@ -320,7 +323,7 @@ bool portal(Pairing& pairing) {
     httpd_uri_t root{},join{},js{},settings{};
     root.uri="/"; root.method=HTTP_GET; root.handler=form;
     join.uri=editing ? "/settings" : "/join"; join.method=HTTP_POST; join.handler=receive;
-    js.uri="/studio.js"; js.method=HTTP_GET; js.handler=form;
+    js.uri=VOX_STUDIO_SCRIPT_PATH; js.method=HTTP_GET; js.handler=form;
     settings.uri="/settings"; settings.method=HTTP_GET; settings.handler=form;
     bool ready=httpd_start(&server,&config)==ESP_OK;
     if (ready) ready=httpd_register_uri_handler(server,&root)==ESP_OK &&

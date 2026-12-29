@@ -96,7 +96,10 @@ if len(sys.argv) > 1:
                 if int.from_bytes(signed[12:16], "little") != int(os.environ["VOX_RELEASE"]):
                     sys.exit("Unexpected release number")
         if path == app and mode != "build":
-            for asset in ("setup.html", "studio.html", "studio.js"):
+            if recovery:
+                from recovery_assets import verify
+                verify(root / "main", out, image)
+            for asset in (("setup.html",) if recovery else ("setup.html", "studio.html", "studio.js")):
                 content = (root / "main" / asset).read_bytes()
                 if not content or content + b"\0" not in image:
                     sys.exit(f"Missing or stale embedded asset: {asset}")

@@ -68,8 +68,10 @@ firmware/esp32c3/main/standalone.hpp
 firmware/esp32c3/main/studio.hpp
 firmware/esp32c3/main/studio.html
 firmware/esp32c3/main/studio.js
+firmware/esp32c3/main/studio_assets.hpp
 firmware/esp32c3/main/update.hpp
 firmware/esp32c3/partitions.csv
+firmware/esp32c3/recovery_assets.py
 firmware/esp32c3/release.py
 firmware/esp32c3/sdkconfig.defaults
 firmware/esp32c3/sdkconfig.lan
@@ -147,6 +149,7 @@ tests/projected.hpp
 tests/raw_frames.cpp
 tests/recovery.cpp
 tests/recovery.py
+tests/recovery_assets.hpp
 tests/relay-draft1.json
 tests/relay-trial.py
 tests/relay-trial.sh

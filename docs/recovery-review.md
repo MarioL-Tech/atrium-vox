@@ -85,6 +85,20 @@ or profile write is attempted. By source, Setup can revoke LAN access before
 joining and separately save the network profile. Disable LAN and browser
 withdrawal have separate paths. None is gated by this preference check.
 
+## Matching the Studio page and script
+
+Only the recovery review names its script from the exact reviewed HTML
+template and JavaScript. The generated page, LAN and temporary Studio use
+that one path, with no `/studio.js` alias. Setup stays separate. Changed
+inputs or a stale generated header stop the review build.
+
+`python3 tests/recovery.py --assets-only` checks both route tables and
+the returned bytes with inert host doubles. A page from the ordinary
+editor requests a path absent from the review, and vice versa. This does
+not predict an HTTP error code, test a browser or disable an already
+open tab. See [Studio update status](ota.md#reading-studio-update-status).
+Both historical links below predate this change.
+
 ## Disposable C3 link
 
 `bash build-c3.sh recovery-review` is a build-only check for an existing
@@ -99,8 +113,8 @@ name `vox_recovery_review` (`vox_recovery_review.bin`). The output check
 requires that mapping and embedded descriptor, the normal partition
 layout, rollback, review-only compile selection and current embedded
 Studio assets. The release allowlist is unchanged. The verifier receives
-one invalid byte, not a key. Even though the ordinary Studio and update
-handler are linked, **no update can authenticate**.
+one invalid byte, not a key. Even with the update handler present,
+**no update can authenticate**.
 
 Before the preference guard, one disposable ESP-IDF 5.5.7 link produced
 an 880,624-byte application. The executable sections matched the application

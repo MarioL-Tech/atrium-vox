@@ -59,6 +59,8 @@ if [[ $mode == setup || $mode == lan || $mode == ota ]]; then
       defaults="$defaults;$src/sdkconfig.ota"
       if [[ $VOX_RECOVERY_REVIEW == 0 ]]; then
         python3 "$src/release.py" configure "$VOX_PUBLIC_KEY" "$VOX_RELEASE" "$out"
+      else
+        python3 "$src/recovery_assets.py" "$out"
       fi
     fi
   fi
