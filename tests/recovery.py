@@ -19,7 +19,7 @@ def section(text, start, end):
 
 
 # Use real code, not a second firmware path or test-mode defines in the app.
-# Extract only the synchronous GET and station loop, not USB, POST or radio.
+# Extract the synchronous handlers and station loop, not USB or radio.
 boot = app[app.index('extern "C" void app_main() {'):]
 pieces = {
     "shared.inc": (
@@ -30,6 +30,7 @@ pieces = {
         section(ota, "#if !CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE", "    bool write(") +
         "};\n" + section(ota, "inline std::atomic<bool> trial", "inline Result upload(") + "}\n"),
     "get.inc": section(app, "esp_err_t reply(", "esp_err_t receive("),
+    "post.inc": section(app, "esp_err_t receive(", "bool portal(Pairing& pairing)"),
     "start.inc": section(boot, "#ifdef VOX_OTA\n    vox::update::boot();", "    esp_log_level_set(") +
                  section(boot, "#ifdef VOX_DISPLAY_FIRST", "    events=xEventGroupCreate();"),
     "station.inc": section(boot, "#ifdef VOX_LAN\n        const bool connected=", "        char c=0;"),
@@ -45,6 +46,10 @@ with tempfile.TemporaryDirectory() as work:
     if os.environ.get("SANITIZE") == "1":
         args += ["-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer"]
     subprocess.run(args, check=True)
+    # Each settings comparison starts from a fresh process, never a retry.
+    for state in ("pending", "unreadable", "valid"):
+        for mode in ("baseline", "candidate"):
+            subprocess.run([exe, state, mode], cwd=work, check=True)
     # Prefixes only, never applications. Deliberately swap the filenames.
     for project, renamed in [(b"vox_ota", "vox_recovery_review"), (b"vox_recovery_review", "vox_ota")]:
         prefix = bytearray(112)

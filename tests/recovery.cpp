@@ -20,9 +20,14 @@ int64_t nowUs=0;
 int64_t esp_timer_get_time() { return nowUs; }
 void esp_restart() { assert(false); }
 void vTaskDelay(int) { assert(false); }
-int pdMS_TO_TICKS(int n) { return n/10; }
-int esp_timer_create(const esp_timer_create_args_t*,void**) { return ESP_OK; }
-int esp_timer_start_once(void*,int64_t us) { assert(us==90000000); return ESP_OK; }
+unsigned pdMS_TO_TICKS(unsigned n) { return n/10; }
+int created=0,armed=0;
+int esp_timer_create(const esp_timer_create_args_t* args,void**) {
+    assert(args->callback && View(args->name)=="vox-trial");
+    ++created;
+    return ESP_OK;
+}
+int esp_timer_start_once(void*,int64_t us) { assert(us==90000000); ++armed; return ESP_OK; }
 void esp_timer_stop(void*) {}
 void esp_timer_delete(void*) {}
 int esp_ota_mark_app_valid_cancel_rollback() { ++marks; return ESP_OK; }
@@ -70,7 +75,9 @@ struct BootRead {
     }
 };
 BootRead* observing=nullptr;
+int stateReads=0;
 int esp_ota_get_state_partition(const Partition* p,esp_ota_img_states_t* state) {
+    ++stateReads;
     const int result=readState(p,state);
     if (observing) {
         assert(!observing->active);
@@ -90,12 +97,26 @@ struct httpd_req_t {
     const char* uri;
     void* user_ctx=this;
     std::string status="200",body{};
+    size_t content_len=0,consumed=0;
 };
 int httpd_resp_sendstr(httpd_req_t* r,const char* s) { r->body=s; return ESP_OK; }
 void httpd_resp_set_status(httpd_req_t* r,const char* s) { r->status=s; }
 void httpd_resp_set_hdr(httpd_req_t*,const char*,const char*) {}
 void httpd_resp_set_type(httpd_req_t*,const char*) {}
-int httpd_req_get_hdr_value_str(httpd_req_t*,const char*,char*,size_t) { return ESP_FAIL; }
+constexpr View editBody="name=Comet&brightness=60&profile=0&theme=0&pack=0&view=0&volume=75"
+                        "&eco=0&actuarius=1&inbox=1&planner=1&enabled=1023";
+int httpd_req_get_hdr_value_str(httpd_req_t* req,const char* name,char* out,size_t n) {
+    constexpr char type[]="application/x-www-form-urlencoded";
+    assert(View(req->uri)=="/settings" && View(name)=="Content-Type" && n>=sizeof type);
+    std::memcpy(out,type,sizeof type);
+    return ESP_OK;
+}
+int httpd_req_recv(httpd_req_t* req,char* out,size_t n) {
+    assert(View(req->uri)=="/settings" && !req->consumed && n==editBody.size());
+    std::memcpy(out,editBody.data(),n);
+    req->consumed=n;
+    return int(n);
+}
 int esp_wifi_sta_get_rssi(int*) { return ESP_FAIL; }
 unsigned heap_caps_get_free_size(int) { return 64; }
 unsigned heap_caps_get_minimum_free_size(int) { return 32; }
@@ -107,19 +128,57 @@ bool connected=true;
 constexpr int events=0,online=1,sta=0;
 int xEventGroupGetBits(int) { return connected ? online : 0; }
 Health::Link observeLink(bool) { return {connected,false}; }
-int receive(httpd_req_t*) { assert(false); return ESP_FAIL; }
 struct Server {
     using Handler=int (*)(httpd_req_t*);
-    Handler get=nullptr;
+    Handler get=nullptr,post=nullptr;
+    int posts=0,auth=0;
     bool provisioned=true,allowed=true,paired=true;
-    bool permitted(httpd_req_t*,bool post) { return allowed && !post; }
-    bool authenticated(httpd_req_t*) { return paired; }
+    bool permitted(httpd_req_t* req,bool write) {
+        if (write) {
+            assert(View(req->uri)=="/settings");
+            ++posts;
+        }
+        return allowed;
+    }
+    bool authenticated(httpd_req_t*) { ++auth; return paired; }
+    int session(httpd_req_t*,int) { assert(false); return ESP_FAIL; }
     bool running() { return get!=nullptr; }
     bool enabled() { return provisioned; }
     void stop() { get=nullptr; }
-    void start(int,Handler handler,Handler) { ++starts; get=handler; }
+    void start(int,Handler handler,Handler writer) { ++starts; get=handler; post=writer; }
 } localServer;
 #include "get.inc"
+
+namespace vox::update {
+enum class Result { Storage, Staged };
+Result upload(httpd_req_t*) { assert(false); return Result::Storage; }
+}
+// Only the extracted handler's preferences callback. Do not blanket-gate
+// the shared profile writer, USB setup, access revocation or OTA.
+namespace edits {
+int store=0,callbacks=0,vetoes=0,markers=0;
+Settings trial;
+std::atomic<bool> submitted=false;
+unsigned xTaskGetTickCount() { return 0; }
+bool candidate=false,initialRead=false;
+bool noWrite(const Stored& proposed) {
+    assert(valid(proposed.network));
+    ++markers;
+    return false;
+}
+bool persist(const Stored& proposed) {
+    assert(View(proposed.network.name)=="Comet" && proposed.network.brightness==60);
+    ++callbacks;
+    // Test-only veto. A successful read is not a new grant or proof of VALID.
+    if (candidate && !initialRead) {
+        ++vetoes;
+        return false;
+    }
+    return noWrite(proposed);
+}
+#include "post.inc"
+}
+using edits::receive;
 
 void station(bool& attempted,bool displayOK) {
     #include "station.inc"
@@ -135,6 +194,7 @@ BootRead startup() {
     #include "start.inc"
     observing=nullptr;
     assert(snapshot.active==running);
+    edits::initialRead=snapshot.result==ESP_OK;
     bool attempted=false;
     station(attempted,displayOK);
     station(attempted,displayOK);
@@ -170,6 +230,46 @@ BootRead management(const char* scenario=nullptr,bool pending=false) {
     }
     assert(!marks && !begins);
     return snapshot;
+}
+
+// One remote settings request with an empty alternate. The unreadable
+// and readable pending arms differ only in the initial state read.
+void settingsPost(View state,View mode) {
+    const bool pending=state=="pending",failed=state=="unreadable";
+    assert(pending || failed || state=="valid");
+    assert(mode=="baseline" || mode=="candidate");
+    edits::candidate=mode=="candidate";
+    records[0]=state=="valid" ? A : Record{7,ESP_OTA_IMG_PENDING_VERIFY};
+    records[1]=empty;
+    std::strcpy(saved.network.name,"Orbit");
+    std::strcpy(saved.network.ssid,"Synthetic");
+    std::memset(saved.network.password,'-',8);
+    assert(loaded(saved,sizeof saved));
+    stateReadable=!failed;
+    const auto boot=management(nullptr,pending);
+    stateReadable=true; // A later read could succeed. Do not retry the boot check.
+    assert(boot.active==&a && boot.boot==&a && (boot.result==ESP_OK)==!failed);
+    if (!failed) assert(boot.state==(pending ? ESP_OTA_IMG_PENDING_VERIFY : ESP_OTA_IMG_VALID));
+    assert(created==int(pending) && armed==int(pending) && !staged);
+    const int auth=localServer.auth;
+    httpd_req_t req{"/settings"};
+    req.content_len=editBody.size();
+    int result=localServer.post(&req);
+    assert(localServer.posts==1 && localServer.auth==auth+1);
+    assert(!staged && trial==pending && !marks && !begins && !edits::submitted);
+    assert(stateReads==1 && req.consumed==(pending ? 0 : editBody.size()));
+    assert(edits::callbacks==int(!pending));
+    assert(edits::vetoes==int(failed && mode=="candidate"));
+    assert(edits::markers==int(!pending && !(failed && mode=="candidate")));
+    assert(View(saved.network.name)=="Orbit" && saved.network.brightness==100);
+    if (pending) assert(result==ESP_FAIL && req.status=="409 Conflict");
+    else assert(result==ESP_OK && req.status=="500 Internal Server Error");
+    httpd_req_t after{"/settings"};
+    assert(localServer.get(&after)==ESP_OK && after.status=="200" &&
+           after.body.find(R"("name":"Orbit")")!=std::string::npos);
+    std::printf("No-write settings | %s %s | arm=%d | %s | callback=%d veto=%d marker=%d\n",
+                state.data(),mode.data(),armed,req.status.c_str(),
+                edits::callbacks,edits::vetoes,edits::markers);
 }
 
 // Test-only evidence oracle, not an endpoint or a condition on management.
@@ -343,7 +443,12 @@ void identity() {
     assert(!accepts("vox_ota.bin"));
 }
 
-int main() {
+int main(int argc,char** argv) {
+    if (argc==3) {
+        settingsPost(argv[1],argv[2]);
+        return 0;
+    }
+    assert(argc==1);
     identity();
     evidenceAndManagement();
     writerOnly();

@@ -53,6 +53,33 @@ selection says `selection mismatch`. Neither is confirmation. A pending
 boot remains labeled `pending verification` even after a later simulated
 mark. No result establishes image identity, independent readback or repair.
 
+## Settings after a failed boot read
+
+The host test compares the existing remote `/settings` handler with and
+without a **test-only veto in its preferences callback**. Each row starts
+a fresh process with A running and selected, B absent and nothing staged.
+The marker stands in for storage and always refuses without writing.
+
+| Initial A state | Baseline marker calls | Candidate marker calls |
+| --- | ---: | ---: |
+| Pending, read succeeds | 0 | 0 |
+| Same pending state, read fails | 1 | 0 |
+| VALID, read succeeds | 1 | 1 |
+
+A readable pending trial requests the reset timer and returns 409 before
+reading the form. A failed initial read does neither. The candidate then
+blocks the proposed preferences even if the state becomes readable again.
+Authorized reads remain available. Both the veto and the failing marker
+produce 500 in this fixture; the response alone cannot identify the cause
+or establish that a real write was prevented. Do not resend.
+
+This is not firmware policy. It neither validates every readable state
+nor changes reset, updates or access revocation. USB was not exercised.
+By source, temporary Studio shares the preferences handler, but Wi-Fi
+setup can revoke LAN access before joining and separately save the network
+profile. Disable LAN has its own revocation path. The test does not guard
+those operations or change their eligibility.
+
 ## Disposable C3 link
 
 `bash build-c3.sh recovery-review` is a build-only check for an existing
