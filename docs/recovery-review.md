@@ -42,6 +42,17 @@ substitutes. It tests:
   compatibility check accepts the ordinary v1 descriptor and refuses the
   review descriptor regardless of the name. This is not package validation.
 
+## Reading the offline report
+
+**GET `trial=false`: No trial reported. Running firmware validity and
+recovery are unconfirmed.** The last column comes from the simulated boot
+read and a separate selection observation, not from Studio or USB.
+Only `running = selected = A, state VALID` records all three observations
+in that simulation. A failed read says `state unavailable`; a different
+selection says `selection mismatch`. Neither is confirmation. A pending
+boot remains labeled `pending verification` even after a later simulated
+mark. No result establishes image identity, independent readback or repair.
+
 ## Disposable C3 link
 
 `bash build-c3.sh recovery-review` is a build-only check for an existing

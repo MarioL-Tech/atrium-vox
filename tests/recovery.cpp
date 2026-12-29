@@ -7,7 +7,7 @@
 using namespace vox::setup;
 
 constexpr int ESP_OK=0,ESP_FAIL=-1,MALLOC_CAP_8BIT=1;
-enum esp_ota_img_states_t { Absent, ESP_OTA_IMG_VALID, ESP_OTA_IMG_PENDING_VERIFY, Unknown };
+enum esp_ota_img_states_t { Absent, ESP_OTA_IMG_VALID, ESP_OTA_IMG_PENDING_VERIFY, Unknown, Invalid };
 struct Partition { unsigned address,size; };
 using esp_partition_t=Partition;
 Partition a{0x10000,0x1f0000},b{0x200000,0x1f0000};
@@ -41,7 +41,7 @@ struct Record { unsigned seq; esp_ota_img_states_t state; bool integrity=true; }
 constexpr Record A{7,ESP_OTA_IMG_VALID},B{6,ESP_OTA_IMG_VALID},empty{0,Absent};
 Record records[2];
 bool stateReadable=true;
-int esp_ota_get_state_partition(const Partition* p,esp_ota_img_states_t* state) {
+int readState(const Partition* p,esp_ota_img_states_t* state) {
     assert(p==running); // No alternate state lookup on boot or in the writer.
     if (!stateReadable) return ESP_FAIL;
     for (auto r:records) if (r.seq && (r.seq%2)==unsigned(p==&a)) {
@@ -50,6 +50,35 @@ int esp_ota_get_state_partition(const Partition* p,esp_ota_img_states_t* state) 
         return ESP_OK;
     }
     return ESP_FAIL;
+}
+
+// Observe the actual boot check once. A later successful state query must
+// not silently replace a failed boot read. Selection is a separate double.
+struct BootRead {
+    const Partition *active=nullptr,*boot=nullptr;
+    int result=ESP_FAIL;
+    esp_ota_img_states_t state=Unknown;
+
+    View status() const {
+        if (!active || result!=ESP_OK) return "state unavailable";
+        if (active!=&a) return "not running A";
+        if (!boot) return "selection unavailable";
+        if (boot!=active) return "selection mismatch";
+        if (state==ESP_OTA_IMG_PENDING_VERIFY) return "pending verification";
+        if (state!=ESP_OTA_IMG_VALID) return "A not confirmed";
+        return "running = selected = A, state VALID";
+    }
+};
+BootRead* observing=nullptr;
+int esp_ota_get_state_partition(const Partition* p,esp_ota_img_states_t* state) {
+    const int result=readState(p,state);
+    if (observing) {
+        assert(!observing->active);
+        observing->active=p;
+        observing->result=result;
+        if (result==ESP_OK) observing->state=*state;
+    }
+    return result;
 }
 
 #include "shared.inc"
@@ -95,21 +124,27 @@ struct Server {
 void station(bool& attempted,bool displayOK) {
     #include "station.inc"
 }
-void startup() {
+BootRead startup() {
     trial=false;
     staged=false;
     health={};
     localServer={};
+    BootRead snapshot;
+    snapshot.boot=esp_ota_get_boot_partition();
+    observing=&snapshot;
     #include "start.inc"
+    observing=nullptr;
+    assert(snapshot.active==running);
     bool attempted=false;
     station(attempted,displayOK);
     station(attempted,displayOK);
+    return snapshot;
 }
 
-void management() {
+BootRead management(const char* scenario=nullptr,bool pending=false) {
     const int before=starts;
-    startup();
-    assert(!trial && localServer.running() && starts==before+1);
+    const auto snapshot=startup();
+    assert(trial==pending && localServer.running() && starts==before+1);
     for (const char* path:{"/settings","/diagnostics","/firmware"}) {
         httpd_req_t req{path};
         localServer.allowed=false;
@@ -121,11 +156,20 @@ void management() {
         localServer.paired=true;
         httpd_req_t fresh{path};
         assert(localServer.get(&fresh)==ESP_OK && fresh.status=="200");
-        const char* expected=View(path)=="/settings" ? R"("name":"Orbit")" :
-            View(path)=="/firmware" ? R"("release":1,"trial":false)" : R"("release":1,"slot":"A")";
-        assert(fresh.body.find(expected)!=std::string::npos);
+        if (View(path)=="/firmware") {
+            const bool reported=fresh.body.find(R"("release":1,"trial":true,)")!=std::string::npos;
+            const bool quiet=fresh.body.find(R"("release":1,"trial":false,)")!=std::string::npos;
+            assert(reported!=quiet && reported==pending);
+            if (scenario)
+                std::printf("Simulated boot | %s | GET trial=%s | %s\n",scenario,
+                            reported ? "true" : "false",snapshot.status().data());
+        } else {
+            const char* expected=View(path)=="/settings" ? R"("name":"Orbit")" : R"("release":1,"slot":"A")";
+            assert(fresh.body.find(expected)!=std::string::npos);
+        }
     }
     assert(!marks && !begins);
+    return snapshot;
 }
 
 // Test-only evidence oracle, not an endpoint or a condition on management.
@@ -163,6 +207,8 @@ bool corroborated(const Evidence& e) {
 }
 
 void evidenceAndManagement() {
+    std::puts("Offline doubles only. GET trial=false: No trial reported. "
+              "Running firmware validity and recovery are unconfirmed.");
     std::strcpy(saved.network.name,"Orbit");
     for (int reversed:{0,1}) {
         records[reversed]=A;
@@ -180,7 +226,9 @@ void evidenceAndManagement() {
         for (auto r:{B,empty}) {
             other=r;
             assert(corroborated(e));
-            management();
+            const char* scenario=r.seq ? "incomplete B, stale record" : "incomplete B, no record";
+            const auto snapshot=management(reversed ? nullptr : scenario);
+            assert(snapshot.status()=="running = selected = A, state VALID");
         }
         e.alternate=Alternate::Unreadable;
         assert(!corroborated(e));
@@ -202,9 +250,18 @@ void evidenceAndManagement() {
         e.prior=true;
         selected=&b;
         assert(!corroborated(e));
+        const auto mismatch=management(reversed ? nullptr : "running A, selected B");
+        assert(mismatch.status()=="selection mismatch");
+        selected=nullptr;
+        assert(management().status()=="selection unavailable");
         selected=&a;
+        assert(mismatch.status()=="selection mismatch");
         running=&b;
         assert(!corroborated(e));
+        other=B;
+        selected=&b;
+        assert(startup().status()=="not running A");
+        selected=&a;
         running=&a;
         for (auto bad:{A,Record{8,ESP_OTA_IMG_VALID},Record{6,Unknown},Record{6,ESP_OTA_IMG_VALID,false}}) {
             other=bad;
@@ -218,9 +275,15 @@ void evidenceAndManagement() {
     uncertain.measuredB=0;
     uncertain.alternate=Alternate::Incomplete;
     assert(!corroborated(uncertain));
-    management(); // Even trial=false in this response does not establish VALID.
+    const auto failed=management("failed active read");
+    assert(failed.status()=="state unavailable");
     stateReadable=true;
     assert(corroborated(uncertain));
+    assert(failed.status()=="state unavailable");
+    assert(management().status()=="running = selected = A, state VALID");
+    records[1]={7,Invalid};
+    assert(management().status()=="A not confirmed");
+    records[1]=A;
     connected=false;
     startup();
     assert(!localServer.running());
@@ -230,7 +293,8 @@ void evidenceAndManagement() {
     station(attempted,true);
     assert(!localServer.running());
     records[1]={7,ESP_OTA_IMG_PENDING_VERIFY};
-    startup();
+    const auto pending=management("unconfirmed A",true);
+    assert(pending.status()=="pending verification");
     assert(trial && !marks && !corroborated(uncertain));
     nowUs=14999999;
     station(attempted,true);
@@ -238,6 +302,7 @@ void evidenceAndManagement() {
     ++nowUs;
     station(attempted,true);
     assert(!trial && marks==1 && !begins);
+    assert(pending.status()=="pending verification"); // Boot, not a later observation.
 }
 
 void writerOnly() {
