@@ -73,8 +73,8 @@ B absent and no real storage. The persistence marker always returns failure.
 
 A readable pending trial requests the reset timer. Pending and staged LAN
 requests still get 409 before the form is read. A failed state read alone
-does not arm that timer or set the trial flag. Authorized GETs remain
-available. The review guard returns a handler error **without an application
+does not arm that timer or set the trial flag. The guard does not block
+authorized reads. It returns a handler error **without an application
 reply**; the failing storage double yields 500. Neither a missing reply nor
 a generic 500 confirms refusal to an operator. Do not resend.
 
@@ -118,13 +118,26 @@ byte. Zero branches to an error return before the preferences storage
 call. This is disassembly evidence; only the host doubles exercised the
 outcomes above. Both builds were discarded, not installed.
 
+## If Studio is unavailable after startup
+
+- **401 from the trusted device:** the service answered but refused that
+  request. A failed page load or “Studio locked” alone proves neither
+  refusal nor lost pairing.
+- **Wi-Fi online:** not proof that Studio started. In a separate simulation
+  (`c227c6bd`), a failed start left no handler. A brief disconnect between
+  polls did not trigger another start. The loop had to see Wi-Fi offline
+  and then online. The 30-second check only attempts Wi-Fi reconnection
+  when offline; it does not restart Studio.
+- **Do not force a disconnect or resend.** Startup can fail before HTTPS
+  starts or after a POST handler was registered and then removed. A
+  stopped service does not rule out an earlier write.
+
 ## Still unproven
 
-The host substitutes do not run the bootloader, radio, TLS, browser
-authentication, persistence, real flash or rollback. The fixture is not a
-readback API. Neither the link nor the host checks demonstrate restart into
-A, authenticated administration on a particular board, or the ability to
-repair B. Those require independent qualification, including a real
-authorized maintenance path with B unusable. See [OTA](ota.md) for the
-consequences of overwriting the inactive application. A failed trial can
-still return to R6; a missing reply is not permission to resend.
+The host doubles do not run the bootloader, radio, TLS, browser
+authentication, storage or rollback. Cold-start continuity requires an
+independently verified cold boot of confirmed A with B unusable and a
+fresh protected read on that boot from the previously paired browser at
+the same trusted origin. New pairing establishes new access, not continuity.
+Repair still needs separate qualification with B unusable. See [OTA](ota.md):
+a failed trial can still return to R6.
