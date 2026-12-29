@@ -2,6 +2,7 @@
 #include "../sim/conversation_playback.hpp"
 #include "../sim/relay_turn.hpp"
 #include "../firmware/communication/mock.hpp"
+#include "handoff.hpp"
 #include "playback_retirement.hpp"
 #include "voice_fixture.hpp"
 #include <cassert>
@@ -359,10 +360,69 @@ static void ceiling() {
     std::puts("HF1 cap PASS: repeated admissions cannot extend the absolute session deadline");
 }
 
-// Separate local interruption exercise. No peer, takeover or clean finish.
+// Separate local interruption exercises. No peer, takeover or clean finish.
+namespace {
+using Gate=synthetic::PlaybackRetirement;
+using Drain=Gate::Drain;
+using Finding=Gate::Finding;
+using Word=std::string_view;
+
+// Settle the one text turn and bind its original sink and worker before
+// playback starts. Both exercises interrupt with one block still queued.
+struct Reply {
+    Trace t;
+    const Json submission={{"v","atrium.draft1"},{"type","turn.submit"},
+        {"request_id",t.capture.request},{"message","Synthetic question"}};
+    const Json settled={{"v","atrium.draft1"},{"type","turn.snapshot"},
+        {"request_id",t.capture.request},{"state","succeeded"},{"reply","Synthetic reply"}};
+    std::promise<Block> late;
+    const Gate::Origin original;
+    Gate gate;
+    Block marker{};
+    Json start,tail,end;
+
+    Reply():original(settle()),gate(t.mode,t.text,t.mic,t.capture,original,false,9000,late.get_future()) {}
+    void queue() {
+        const auto& grant=original.grant;
+        start=synthetic::event(grant,"playback.start");
+        start["format"]="pcm_s16le_24000_mono";
+        marker[0]=23;
+        auto first=synthetic::playbackFrame(grant,0,marker);
+        tail=synthetic::playbackFrame(grant,1,marker);
+        end=synthetic::event(grant,"playback.end");
+        end["frame_count"]=2;
+        assert(gate.receive(start,7000)==Result::Start);
+        assert(gate.receive(first,7020)==Result::Frame);
+        t.mode.tick(7020);
+        assert(gate.receive(tail,7040)==Result::Frame);
+    }
+    void retained() const {
+        assert(t.text.state()==RelayTurn::Phase::Complete && !t.text.playbackTicket());
+        assert(t.text.finalSnapshot()==settled && t.text.lastRequest()==submission);
+        assert(t.text.submissions()==1 && t.text.stops()==1 && !t.text.snapshotRequests());
+    }
+    void checkLateOutput(uint32_t now) {
+        assert(gate.receive(start,now)==Result::Ignore && gate.receive(tail,now+1)==Result::Ignore);
+        assert(!t.mode.playback(t.id,2,marker,now+2) && !t.mode.frame(t.epoch,0,{},now+3));
+        assert(!t.mode.on() && !t.mode.epoch() && !t.mode.candidate() && !t.mode.sending());
+        assert(t.mode.view().state()==State::Idle && !t.mode.view().pending());
+        assert(t.speaker.blocks==1 && t.speaker.flushes==1 && !t.speaker.tails);
+        retained();
+    }
+private:
+    Gate::Origin settle() {
+        t.admit();
+        t.mode.tick(6500);
+        assert(t.text.lastRequest()==submission && t.text.receive(settled));
+        auto grant=t.capture;
+        grant.stream=2;
+        grant.capture=false;
+        grant.playback=true;
+        return {&t.speaker,1,t.id,grant};
+    }
+};
+
 static void retirement() {
-    using Gate=synthetic::PlaybackRetirement;
-    using Drain=Gate::Drain;
     enum Case { Tail, StopFirst, ForeignEnd, Replaced, Reopened, OtherTurn, OtherStream,
                 Unknown, BusyAgain, Gap, LateDrain, Pending, Uncollected, InputAllowed, Reconnect };
     struct Check { Case fault; const char* name; std::string_view expected; };
@@ -383,33 +443,12 @@ static void retirement() {
         Check{InputAllowed,"input still allowed","blocked: source not idle"},
         Check{Reconnect,"reconnect without continuity","blocked: drain unknown"}
     }) {
-        Trace t;
-        t.admit();
-        t.mode.tick(6500);
-        const auto submission=t.text.lastRequest();
-        const Json settled={{"v","atrium.draft1"},{"type","turn.snapshot"},
-            {"request_id",t.capture.request},{"state","succeeded"},{"reply","Synthetic reply"}};
-        assert(t.text.receive(settled));
-        auto grant=t.capture;
-        grant.stream=2;
-        grant.capture=false;
-        grant.playback=true;
-        const Gate::Origin original{&t.speaker,1,t.id,grant};
-        std::promise<Block> late;
-        Gate gate(t.mode,t.text,t.mic,t.capture,original,false,9000,late.get_future());
-
-        auto start=synthetic::event(grant,"playback.start");
-        start["format"]="pcm_s16le_24000_mono";
-        Block marker{};
-        marker[0]=23;
-        auto first=synthetic::playbackFrame(grant,0,marker);
-        auto tail=synthetic::playbackFrame(grant,1,marker);
-        auto end=synthetic::event(grant,"playback.end");
-        end["frame_count"]=2;
-        assert(gate.receive(start,7000)==Result::Start);
-        assert(gate.receive(first,7020)==Result::Frame);
-        t.mode.tick(7020); // one delivered, the second will stay queued
-        assert(gate.receive(tail,7040)==Result::Frame);
+        Reply reply;
+        auto& t=reply.t;
+        auto& gate=reply.gate;
+        const auto& original=reply.original;
+        const auto& end=reply.end;
+        reply.queue();
         if(test.fault==ForeignEnd) {
             auto other=end;
             other["stream_generation"]=3;
@@ -428,7 +467,7 @@ static void retirement() {
         Driver replacement;
         std::string_view result;
         for(uint32_t now=7052;now<=7190;++now) {
-            if(now==7090 && test.fault!=Pending) late.set_value(marker);
+            if(now==7090 && test.fault!=Pending) reply.late.set_value(reply.marker);
             if(now==7091 && test.fault!=Pending && test.fault!=Uncollected)
                 assert(gate.discardWorker() && !gate.discardWorker());
             auto source=original;
@@ -451,15 +490,155 @@ static void retirement() {
             if(test.fault==Tail && now==7189) assert(result=="blocked: guard incomplete");
         }
         assert(result==test.expected);
-        assert(gate.receive(start,7191)==Result::Ignore && gate.receive(tail,7192)==Result::Ignore);
-        assert(!t.mode.playback(t.id,2,marker,7193) && !t.mode.frame(t.epoch,0,{},7194));
-        assert(!t.mode.on() && !t.mode.epoch() && !t.mode.candidate() && !t.mode.sending());
-        assert(t.mode.view().state()==State::Idle && !t.mode.view().pending());
-        assert(t.speaker.blocks==1 && t.speaker.flushes==1 && !t.speaker.tails && !replacement.blocks);
-        assert(t.text.finalSnapshot()==settled && t.text.lastRequest()==submission);
-        assert(t.text.submissions()==1 && t.text.stops()==1 && !t.text.snapshotRequests());
+        reply.checkLateOutput(7191);
+        assert(!replacement.blocks);
         std::printf("Retirement: %s | %.*s\n",test.name,int(result.size()),result.data());
     }
 }
 
-int main() { admission(); playback(); ceiling(); independentClocks(); retirement(); }
+// In-memory source only, not a peer role. The supplied observations are
+// independent of the local queue flush and never come from the command.
+struct Reading {
+    Gate::Origin output;
+    Drain drain;
+};
+
+template<class Observe>
+class PlayingSource {
+    enum class Phase { Active, Fenced, Blocked, Stopped } phase=Phase::Active;
+    Trace& local;
+    Gate& playback;
+    Observe read;
+    Finding decision=Finding::None;
+    std::optional<uint32_t> discarded;
+    bool collectedLater=false;
+    bool shutdown() {
+        // The dispatcher calls stop() even on failed retire, and a later
+        // stop word can clear its refusal. Never retry a blocked decision.
+        if(phase==Phase::Blocked) {
+            local.mic.valid=false;
+            if(playback.discardWorker()) collectedLater=true;
+            return false; // cleanup can progress; the decision cannot
+        }
+        if(phase!=Phase::Active) return phase==Phase::Stopped;
+        phase=Phase::Fenced;
+        local.mic.valid=false;
+        constexpr uint32_t stopTime=7050,cutoff=20+Capture16::settleMs;
+        playback.stop(stopTime);
+        for(uint32_t dt=1;dt<=cutoff;++dt) {
+            const auto now=stopTime+dt;
+            // Keep collecting even after a permanent veto. A supplied
+            // tick may make a worker ready for the NEXT iteration.
+            if(playback.discardWorker()) discarded=now;
+            const auto sample=read(now);
+            const auto current=sample ? playback.observe(now,sample->output,sample->drain)
+                                      : Finding::None;
+            if(dt==cutoff) decision=current; // no credit for a prior sample
+        }
+        local.mic.valid=false;
+        phase=decision==Finding::QuietNow ? Phase::Stopped : Phase::Blocked;
+        return phase==Phase::Stopped;
+    }
+public:
+    PlayingSource(Reply& reply,Observe driver):local(reply.t),playback(reply.gate),read(driver) {}
+    Finding finding() const { return decision; }
+    std::optional<uint32_t> discardedAt() const { return discarded; }
+    bool lateDiscard() const { return collectedLater; }
+    bool blocked() const { return phase==Phase::Blocked || phase==Phase::Fenced; }
+    bool active() const { return phase==Phase::Active && local.mode.on(); }
+    bool listening() const { return local.mode.epoch()!=0 || local.mode.sending(); }
+    bool playing() const { return local.speaker.busy || local.mode.view().pending(); }
+    bool retire(Word) { return active() && shutdown(); }
+    bool stop(Word) { return shutdown(); }
+    bool probe() const { return false; }
+    bool take(hx::Local) const { return false; }
+};
+
+enum class Case { Tail, NoEnd, StopNoEnd, Lifetime, Unknown, Gap, LateDrain, Pending, Ready, Input };
+void journey(Case which,Finding expected,const char* label) {
+    Reply reply;
+    auto& t=reply.t;
+    auto& gate=reply.gate;
+    unsigned observations=0;
+    bool workerReady=false;
+    const auto driver=[&](uint32_t now)->std::optional<Reading> {
+        assert(now==7051+observations);
+        ++observations;
+        assert(!t.mode.on() && !t.mode.epoch() && !t.mode.view().pending());
+        assert(t.speaker.drained() && t.speaker.flushes==1 && t.text.stops()==1);
+        assert(!t.mic.allowed() && !t.text.playbackTicket());
+        if(which!=Case::Pending && now==(which==Case::Ready ? 7190u : 7090u)) {
+            reply.late.set_value(reply.marker);
+            workerReady=true;
+        }
+        Gate::Origin stamp{&t.speaker,1,t.id,reply.original.grant};
+        if(now==7100 && which==Case::Lifetime) ++stamp.lifetime;
+        if(now==7100 && which==Case::Gap) return std::nullopt;
+        if(now==7190 && which==Case::Input) t.mic.valid=true;
+        auto d=now<(which==Case::LateDrain ? 7071u : 7070u) ? Drain::Busy : Drain::Drained;
+        if(which==Case::Unknown && now==7070) d=Drain::Unknown;
+        return Reading{stamp,d};
+    };
+    PlayingSource source(reply,driver);
+    hx::Local local;
+    const Word fault="ok";
+    bool refused=false;
+    auto expect=[&](Word question,Word answer) {
+        assert(Word(hx::command(question,fault,local,source,refused))==answer);
+        assert(refused==(answer=="blocked"));
+        if(observations) reply.retained();
+    };
+    reply.queue();
+    const bool missing=which==Case::NoEnd || which==Case::StopNoEnd;
+    if(!missing) assert(gate.receive(reply.end,7041)==Result::End);
+    expect("state","active");
+    assert(t.mode.view().state()==State::Speaking && t.mode.view().pending()==1);
+    assert(t.speaker.blocks==1 && t.speaker.busy && !hx::voiceOff(source));
+    const bool pass=which==Case::Tail;
+    const Word terminal=pass ? "idle" : "blocked";
+    expect(which==Case::StopNoEnd ? "stop" : "retire",pass ? "quiet" : "blocked");
+    assert(hx::voiceOff(source) && source.finding()==expected && !source.active());
+    assert(!t.mic.allowed() && observations==140 && workerReady==(which!=Case::Pending));
+    assert(source.lateDiscard()==(which==Case::Ready));
+    if(which==Case::Pending || which==Case::Ready) assert(!source.discardedAt());
+    else assert(source.discardedAt()==7091);
+    expect("state",terminal);
+    assert(gate.receive(reply.end,7191)==Result::Ignore);
+    if(missing) {
+        // No late End, repeated cleanup or reconnect can manufacture success.
+        assert(t.mode.view().state()==State::Idle && !t.mic.allowed());
+        assert(source.discardedAt()==7091 && source.blocked());
+        t.mode.link(false);
+        t.mode.link(true);
+        assert(gate.receive(reply.end,7192)==Result::Ignore);
+        expect("state","blocked");
+        expect("stop","blocked");
+        expect("state","blocked");
+        expect("retire","blocked");
+        expect("take","blocked");
+    }
+    if(which==Case::Pending) reply.late.set_value(reply.marker);
+    expect("stop",terminal);
+    expect("state",terminal);
+    reply.checkLateOutput(7193);
+    assert(observations==140 && source.finding()==expected);
+    assert(source.lateDiscard()==(which==Case::Ready || which==Case::Pending));
+    std::printf("%s: %s -> state %s -> stop/state %s; 1 output, 1 flush, private turn intact\n",
+                label,pass ? "quiet" : "blocked",terminal.data(),terminal.data());
+}
+
+void localCommands() {
+    journey(Case::Tail,Finding::QuietNow,"matched queued tail");
+    journey(Case::NoEnd,Finding::NoEnd,"missing End, retire first");
+    journey(Case::StopNoEnd,Finding::NoEnd,"missing End, stop first");
+    journey(Case::Lifetime,Finding::WrongOrigin,"wrong lifetime");
+    journey(Case::Unknown,Finding::Unknown,"unknown driver");
+    journey(Case::Gap,Finding::Gap,"gap after drain");
+    journey(Case::LateDrain,Finding::Guard,"1 ms late drain");
+    journey(Case::Pending,Finding::Pending,"pending worker");
+    journey(Case::Ready,Finding::Uncollected,"uncollected worker");
+    journey(Case::Input,Finding::NotIdle,"input restored at cutoff");
+}
+} // namespace
+
+int main() { admission(); playback(); ceiling(); independentClocks(); retirement(); localCommands(); }

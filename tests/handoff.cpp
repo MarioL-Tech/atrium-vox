@@ -33,33 +33,8 @@ public:
             vox.priorTurn(true);
         }
     }
-    bool voiceOff() const { return !vox.listening() && !vox.playing(); }
-    const char* command(Word line) {
-        if(line=="state")
-            return refused || vox.blocked() ? "blocked" : vox.active() ? "active" : "idle";
-        if(line=="stop") {
-            const bool quiet=vox.stop(fault);
-            refused=!quiet;
-            return quiet ? "idle" : "blocked";
-        }
-        if(!refused) {
-            if(line=="probe" && vox.probe()) return "ready";
-            if(line=="retire" && vox.retire(fault)) return "quiet";
-            if(line=="take") {
-                if(fault=="lost") local.online=false;
-                if(fault=="replaced") ++local.generation;
-                if(fault=="revoked") local.approved=false;
-                if(vox.take(local)) {
-                    assert(voiceOff());
-                    return "taken";
-                }
-            }
-        }
-        // Wrong role, duplicate or out of order: consume this attempt.
-        vox.stop(fault);
-        refused=true;
-        return "blocked";
-    }
+    bool voiceOff() const { return hx::voiceOff(vox); }
+    const char* command(Word line) { return hx::command(line,fault,local,vox,refused); }
 };
 
 int pipeLoop(Peer& peer) {

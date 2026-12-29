@@ -24,6 +24,40 @@ struct Local {
     }
 };
 
+// Borrow the caller's persistent state for one word. The pipe peer keeps
+// its real Endpoint; local playback checks supply only an in-memory source.
+template<class Device>
+bool voiceOff(const Device& vox) { return !vox.listening() && !vox.playing(); }
+
+template<class Device>
+const char* command(std::string_view line,const std::string_view& fault,
+                    Local& local,Device& vox,bool& refused) {
+    if(line=="state")
+        return refused || vox.blocked() ? "blocked" : vox.active() ? "active" : "idle";
+    if(line=="stop") {
+        const bool quiet=vox.stop(fault);
+        refused=!quiet;
+        return quiet ? "idle" : "blocked";
+    }
+    if(!refused) {
+        if(line=="probe" && vox.probe()) return "ready";
+        if(line=="retire" && vox.retire(fault)) return "quiet";
+        if(line=="take") {
+            if(fault=="lost") local.online=false;
+            if(fault=="replaced") ++local.generation;
+            if(fault=="revoked") local.approved=false;
+            if(vox.take(local)) {
+                assert(hx::voiceOff(vox));
+                return "taken";
+            }
+        }
+    }
+    // Wrong role, duplicate or out of order: consume this attempt.
+    vox.stop(fault);
+    refused=true;
+    return "blocked";
+}
+
 // One generated partial block, never an audio device.
 struct Input final : CapturePort {
     bool consent=false;

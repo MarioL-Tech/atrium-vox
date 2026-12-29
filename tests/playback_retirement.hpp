@@ -21,6 +21,10 @@ public:
         vox::Ticket ticket;
         vox::sim::VoiceGrant grant;
     };
+    enum class Finding {
+        None, NotStopped, NoEnd, Lost, WrongOrigin, NotIdle, Gap, Unknown,
+        Interrupted, Busy, Guard, Uncollected, Pending, QuietNow
+    };
     enum class Drain { Busy, Drained, Unknown };
 private:
     vox::demo::Conversation& mode;
@@ -32,7 +36,7 @@ private:
     bool stopped=false,discarded=false;
     std::optional<uint32_t> ended,drained;
     uint32_t last=0;
-    std::string_view veto;
+    Finding veto=Finding::None;
 
     bool sameOutput(const Origin& sample) const {
         const auto& a=original.grant;
@@ -74,9 +78,9 @@ public:
         if(stopped) return;
         stopped=true;
         last=now;
-        if(!ended || *ended>now) veto="blocked: no matched End before Stop";
+        if(!ended || *ended>now) veto=Finding::NoEnd;
         else if(!mode.on() || turn.playbackTicket()!=original.ticket)
-            veto="blocked: output already lost";
+            veto=Finding::Lost;
         // Stop only this reply: interrupt and flush, never finish or cancel chat.
         mode.revokeLocal(original.ticket);
         playback.revoke();
@@ -90,22 +94,42 @@ public:
 
     // One fresh observation per synthetic ms through the guard. A quiet
     // result describes this sample only, not a transfer decision or latch.
-    std::string_view sample(uint32_t now,const Origin& source,Drain driver) {
-        if(!stopped) return "blocked: playback not stopped";
-        if(!veto.empty()) return veto;
-        if(!sameOutput(source)) return veto="blocked: different output or lifetime";
-        if(!idle()) return veto="blocked: source not idle";
-        if(now<=last || (drained && now-last!=1)) return veto="blocked: observation gap";
+    Finding observe(uint32_t now,const Origin& source,Drain driver) {
+        if(!stopped) return Finding::NotStopped;
+        if(veto!=Finding::None) return veto;
+        if(!sameOutput(source)) return veto=Finding::WrongOrigin;
+        if(!idle()) return veto=Finding::NotIdle;
+        if(now<=last || (drained && now-last!=1)) return veto=Finding::Gap;
         last=now;
-        if(driver==Drain::Unknown) return veto="blocked: drain unknown";
+        if(driver==Drain::Unknown) return veto=Finding::Unknown;
         if(driver!=Drain::Drained || !original.sink->drained()) {
-            if(drained) return veto="blocked: guard interrupted";
-            return "blocked: waiting for original driver";
+            if(drained) return veto=Finding::Interrupted;
+            return Finding::Busy;
         }
         if(!drained) drained=now;
-        if(now-*drained<vox::Capture16::settleMs) return "blocked: guard incomplete";
-        if(!discarded) return ready() ? "blocked: worker result not discarded" : "blocked: worker pending";
-        return "locally quiet: prior End, driver guard complete, worker discarded, source idle";
+        if(now-*drained<vox::Capture16::settleMs) return Finding::Guard;
+        if(!discarded) return ready() ? Finding::Uncollected : Finding::Pending;
+        return Finding::QuietNow;
+    }
+    // Preserve the local explanation. No command handler parses it.
+    std::string_view sample(uint32_t now,const Origin& source,Drain driver) {
+        switch(observe(now,source,driver)) {
+        case Finding::NotStopped: return "blocked: playback not stopped";
+        case Finding::NoEnd: return "blocked: no matched End before Stop";
+        case Finding::Lost: return "blocked: output already lost";
+        case Finding::WrongOrigin: return "blocked: different output or lifetime";
+        case Finding::NotIdle: return "blocked: source not idle";
+        case Finding::Gap: return "blocked: observation gap";
+        case Finding::Unknown: return "blocked: drain unknown";
+        case Finding::Interrupted: return "blocked: guard interrupted";
+        case Finding::Busy: return "blocked: waiting for original driver";
+        case Finding::Guard: return "blocked: guard incomplete";
+        case Finding::Uncollected: return "blocked: worker result not discarded";
+        case Finding::Pending: return "blocked: worker pending";
+        case Finding::QuietNow: return "locally quiet: prior End, driver guard complete, worker discarded, source idle";
+        case Finding::None: break;
+        }
+        throw std::logic_error("No observation");
     }
 };
 }
