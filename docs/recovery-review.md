@@ -105,7 +105,18 @@ handler are linked, **no update can authenticate**.
 Before the preference guard, one disposable ESP-IDF 5.5.7 link produced
 an 880,624-byte application. The executable sections matched the application
 segments (754,250 bytes); application and bootloader rollback were enabled.
-The build was discarded, not installed. The guard has host evidence only.
+
+At `30bfae29`, one ESP-IDF 5.5.7 link with the guard and committed Studio
+assets produced an 880,672-byte application. All 754,302 executable bytes
+matched the application segments. The partition table was unchanged and
+rollback remained enabled in both the application and bootloader.
+
+The linked boot code stores whether the initial state query succeeded,
+not whether the image is VALID. LAN and temporary Studio register the
+same POST handler. After parsing preferences, both paths test that stored
+byte. Zero branches to an error return before the preferences storage
+call. This is disassembly evidence; only the host doubles exercised the
+outcomes above. Both builds were discarded, not installed.
 
 ## Still unproven
 
