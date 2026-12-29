@@ -51,8 +51,31 @@ or LAN settings. Urgent access revocation is a separate safety decision.
 
 ### Reading Studio update status
 
-The [display hold](#optional-seven-pin-display) still applies. These Studio
-warnings are embedded in future builds, not retrofitted to release 6.
+The [display hold](#optional-seven-pin-display) still applies. This is
+not an instruction to power or connect the device.
+
+**The editor loaded in each tab determines its safeguards.** A firmware
+change does not replace an open page. The tab that sent the upload pauses
+polling, though a pending reply can still change its status. **Preserve
+any visible upload result there before leaving or reloading.** If the
+result was lost or hidden before you saw it, the outcome is unknown.
+Do not resend, even if an older editor says “Reload to retry.”
+
+Another release 6 tab can show **Live** with a new release and slot while
+keeping old settings, the old **Firmware** heading and an enabled Install
+button. It has no receipt for the other tab’s upload. After a possible
+firmware change, **do not Save or Install from any old tab**.
+
+Only when separately safe, load Studio normally at the verified address
+for read-only checks. A stable device should serve its own page and script,
+but the two requests can span a restart. “Reload in 20 seconds to confirm”
+is misleading. A reload cannot prove both files came from the same boot,
+recover a missing receipt or prove the running image is VALID.
+Even a familiar layout can run a different script. Do not use a page for
+actions if the files might not match.
+
+**The checks and warnings below describe the development editor, not
+release 6.**
 Even an unsuccessful upload can erase the previous fallback. Review recovery
 options before confirming **Install and restart**. The progress bar tracks
 browser upload, not validation.
