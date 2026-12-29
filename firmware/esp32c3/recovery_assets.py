@@ -17,6 +17,7 @@ def pair(template, script):
 
 
 def assets(src):
+    src = src / "recovery_studio"
     template = (src / "studio.html").read_bytes()
     script = (src / "studio.js").read_bytes()
     name = pair(template, script)

@@ -87,16 +87,22 @@ withdrawal have separate paths. None is gated by this preference check.
 
 ## Matching the Studio page and script
 
-Only the recovery review names its script from the exact reviewed HTML
-template and JavaScript. The generated page, LAN and temporary Studio use
-that one path, with no `/studio.js` alias. Setup stays separate. Changed
+Recovery A reads only the frozen `studio.html` and `studio.js` in
+`firmware/esp32c3/main/recovery_studio/`. The generator checks the exact
+pair and names the script from both inputs. The page, LAN and temporary
+Studio use that one path, with no `/studio.js` alias. Missing or changed
 inputs or a stale generated header stop the review build.
 
+Ordinary Studio still uses the files directly in `main/` and the
+`/studio.js` path. Its fixes do not reach A automatically. Review any
+change to the frozen pair separately. Setup stays separate.
+
 `python3 tests/recovery.py --assets-only` checks both route tables and
-the returned bytes with inert host doubles. A page from the ordinary
-editor requests a path absent from the review, and vice versa. This does
-not predict an HTTP error code, test a browser or disable an already
-open tab. See [Studio update status](ota.md#reading-studio-update-status).
+the returned bytes with inert host doubles. Changing only the ordinary
+HTML or only its script must leave A's generated header and responses
+unchanged. Each editor requests a script path absent from the other.
+This does not predict an HTTP error code, test a browser or disable an
+already open tab. See [Studio update status](ota.md#reading-studio-update-status).
 Both historical links below predate this change.
 
 ## Disposable C3 link
@@ -111,8 +117,8 @@ The review uses fictional version 1, a separate
 `build/esp32c3-recovery-review` cache and the IDF project and application
 name `vox_recovery_review` (`vox_recovery_review.bin`). The output check
 requires that mapping and embedded descriptor, the normal partition
-layout, rollback, review-only compile selection and current embedded
-Studio assets. The release allowlist is unchanged. The verifier receives
+layout, rollback, review-only compile selection and frozen Studio
+assets. The release allowlist is unchanged. The verifier receives
 one invalid byte, not a key. Even with the update handler present,
 **no update can authenticate**.
 

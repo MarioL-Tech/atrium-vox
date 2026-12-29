@@ -21,33 +21,45 @@ def check_assets(work):
     # against a collection of NUL-terminated text strings and stale variants.
     assets.generate(src, work)
     path, shell, script = assets.assets(src)
-    template = (src / "studio.html").read_bytes()
+    frozen = src / "recovery_studio"
+    template = (frozen / "studio.html").read_bytes()
     assert shell.replace(path, b"/studio.js") == template
     assert sha256(shell).hexdigest() == "657a2a5c6225f4c24c06a1426ccb68329ba7fbc06ab5c9d581fcee2121a12890"
     assert path == b"/studio-" + assets.REVIEWED.encode() + b".js"
-    assert script == (src / "studio.js").read_bytes()
-    for name, data in [("studio.html", template), ("studio.js", script), ("review.html", shell)]:
-        (work / name).write_bytes(data)
+    assert script == (frozen / "studio.js").read_bytes()
+    (work / "review.html").write_bytes(shell)
+    inputs = work / "recovery_studio"
+    inputs.mkdir()
+    for name in ("studio.html", "studio.js"):
+        (work / name).write_bytes((src / name).read_bytes())
+        (inputs / name).write_bytes((frozen / name).read_bytes())
 
-    def rejected(call, *args):
+    def rejected(call, *args, error=ValueError):
         try:
             call(*args)
-        except ValueError:
+        except error:
             return
         raise AssertionError("Accepted stale Studio assets")
 
-    for name, data in [("studio.html", template), ("studio.js", script)]:
-        (work / name).write_bytes(data + b"\n")
-        rejected(assets.generate, work, work)
-        (work / name).write_bytes(data)
-
     strings = b"\0".join([path, shell, script, b""])
+    for name, data in [("studio.html", template), ("studio.js", script)]:
+        # A missing or changed frozen file must not fall back to ordinary Studio.
+        source = inputs / name
+        source.unlink()
+        rejected(assets.assets, work, error=FileNotFoundError)
+        source.write_bytes(data + b"\n")
+        rejected(assets.assets, work)
+        rejected(assets.generate, work, work)
+        rejected(assets.verify, work, work, strings)
+        source.write_bytes(data)
+
     assets.verify(src, work, strings)
     for stale in (strings.replace(path, b"/old.js", 1), strings.replace(shell, template),
                   strings.replace(script, script + b"\n"), strings + b"/studio.js\0", strings + template):
         rejected(assets.verify, src, work, stale)
     header = work / assets.HEADER
     good = header.read_bytes()
+    assert sha256(good).hexdigest() == "18f9cc578fa63e366084ad834c0dd12c094a5ace3073efe3ed89f44bcb99e6e9"
     header.write_bytes(good + b"\n")
     rejected(assets.generate, src, work)
     rejected(assets.verify, src, work, strings)
@@ -55,6 +67,22 @@ def check_assets(work):
     assets.generate(src, work)
     print("PASS: reviewed Studio pair, stale inputs, generated header and embedded strings", flush=True)
     return path.decode("ascii")
+
+
+def check_routes(exe, work, path):
+    # Each invocation reloads the ordinary bytes. A must still serve the
+    # pinned pair compiled into the fixture, matching a fresh generation.
+    subprocess.run([exe, "--assets", path], cwd=work, check=True)
+    for name in ("studio.html", "studio.js"):
+        ordinary = work / name
+        original = ordinary.read_bytes()
+        ordinary.write_bytes(original + b"\n")
+        with tempfile.TemporaryDirectory(dir=work) as fresh:
+            assets.generate(work, Path(fresh))
+            assert (Path(fresh) / assets.HEADER).read_bytes() == (work / assets.HEADER).read_bytes()
+        print(f"Changed only ordinary {name}", flush=True)
+        subprocess.run([exe, "--assets", path], cwd=work, check=True)
+        ordinary.write_bytes(original)
 
 
 def section(text, start, end):
@@ -106,7 +134,7 @@ with tempfile.TemporaryDirectory() as work:
     # process. No temporary portal is assumed during a known transition.
     for flags in ([], ["-DVOX_RECOVERY_REVIEW=1"]):
         subprocess.run(args + flags, check=True)
-        subprocess.run([exe, "--assets", asset_path], cwd=work, check=True)
+        check_routes(exe, Path(work), asset_path)
         if assets_only:
             continue
         for route, states in [("LAN", ("pending", "staged", "unreadable", "valid")),

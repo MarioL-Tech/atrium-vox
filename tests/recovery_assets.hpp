@@ -56,12 +56,14 @@ std::string read(const char* path) {
 }
 
 void check(const char* pairedPath) {
-    static const auto original=read("studio.html"),js=read("studio.js");
 #ifndef VOX_RECOVERY_REVIEW
-    studio=original.c_str();
+    // Stand in for the ordinary embedded symbols, independent of the oracle.
+    static const auto html=read("studio.html"),js=read("studio.js");
+    studio=html.c_str();
     script=js.c_str();
 #endif
-    const auto expected=review ? read("review.html") : original;
+    const auto expected=read(review ? "review.html" : "studio.html");
+    const auto expectedScript=read(review ? "recovery_studio/studio.js" : "studio.js");
     const std::string match=review ? pairedPath : "/studio.js";
     const std::string other=review ? "/studio.js" : pairedPath;
     assert(match!=other);
@@ -78,7 +80,7 @@ void check(const char* pairedPath) {
         assert(shell.type=="text/html" && shell.body==expected);
         assert(shell.body.find("<script src=\""+match+"\"></script>")!=std::string::npos);
         auto scriptReply=table.fetch(match.c_str());
-        assert(scriptReply.type=="application/javascript" && scriptReply.body==js);
+        assert(scriptReply.type=="application/javascript" && scriptReply.body==expectedScript);
         for (const auto& missing:{other,other+"?x=1",match+"?x=1",match+".old"}) {
             assert(!table.routes.count({missing,HTTP_GET}));
             auto direct=table.fetch(missing.c_str(),true);

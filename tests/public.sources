@@ -62,6 +62,8 @@ firmware/esp32c3/main/main.cpp
 firmware/esp32c3/main/onboard.cpp
 firmware/esp32c3/main/ota.hpp
 firmware/esp32c3/main/probe.hpp
+firmware/esp32c3/main/recovery_studio/studio.html
+firmware/esp32c3/main/recovery_studio/studio.js
 firmware/esp32c3/main/setup.hpp
 firmware/esp32c3/main/setup.html
 firmware/esp32c3/main/standalone.hpp
