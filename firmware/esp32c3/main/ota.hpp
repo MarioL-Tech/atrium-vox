@@ -50,13 +50,24 @@ struct PartitionWriter {
 inline std::atomic<bool> trial{false},staged{false};
 inline esp_timer_handle_t deadline=nullptr;
 inline Health health;
+#ifdef VOX_RECOVERY_REVIEW
+// Written only by the single boot check, before starting either server.
+// Read success is not a VALID assertion or a reason to clear trial.
+inline std::atomic<bool> initialStateReadable{false};
+#endif
 
 // Arm before NVS or network setup. A reset of an unconfirmed trial causes
 // the rollback-enabled bootloader to choose the previous valid application.
 inline void boot() {
     esp_ota_img_states_t state{};
     const auto* running=esp_ota_get_running_partition();
+#ifdef VOX_RECOVERY_REVIEW
+    const auto result=esp_ota_get_state_partition(running,&state);
+    initialStateReadable=result==ESP_OK;
+    if (result!=ESP_OK ||
+#else
     if (esp_ota_get_state_partition(running,&state)!=ESP_OK ||
+#endif
         state!=ESP_OTA_IMG_PENDING_VERIFY) return;
     trial=true;
     esp_timer_create_args_t timer{};

@@ -26,7 +26,10 @@ pieces = {
         section(update, "namespace vox::update {", "inline bool verify(") +
         section(update, "inline bool compatible(", "enum class Result") +
         update[update.index("struct Health {"):] +
-        section(ota, "#ifdef VOX_RECOVERY_REVIEW\n#if !VOX_LAN", '#include "esp_ota_ops.h"') +
+        # Ordinary host controls need only a fictional GET version. Never
+        # include a release header or supply a verifier to either harness.
+        section(ota, "#ifdef VOX_RECOVERY_REVIEW\n#if !VOX_LAN", '#include "release_key.hpp"') +
+        "inline constexpr unsigned releaseNumber=1;\n#endif\n" +
         section(ota, "#if !CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE", "    bool write(") +
         "};\n" + section(ota, "inline std::atomic<bool> trial", "inline Result upload(") + "}\n"),
     "get.inc": section(app, "esp_err_t reply(", "esp_err_t receive("),
@@ -40,16 +43,20 @@ with tempfile.TemporaryDirectory() as work:
         (Path(work) / name).write_text(body)
     exe = Path(work) / "management"
     args = [os.environ.get("CXX", "c++"), "-std=c++17", "-Os", "-Wall", "-Wextra", "-Werror",
-            "-DVOX_RECOVERY_REVIEW=1", "-DVOX_LAN=1", "-DVOX_OTA=1",
+            "-DVOX_LAN=1", "-DVOX_OTA=1",
             "-DCONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=1", "-I", work,
             str(root / "tests/recovery.cpp"), "-o", str(exe)]
     if os.environ.get("SANITIZE") == "1":
         args += ["-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer"]
-    subprocess.run(args, check=True)
-    # Each settings comparison starts from a fresh process, never a retry.
-    for state in ("pending", "unreadable", "valid"):
-        for mode in ("baseline", "candidate"):
-            subprocess.run([exe, state, mode], cwd=work, check=True)
+    # Preserve the ordinary handler as the control. Each POST is a fresh
+    # process. No temporary portal is assumed during a known transition.
+    for flags in ([], ["-DVOX_RECOVERY_REVIEW=1"]):
+        subprocess.run(args + flags, check=True)
+        for route, states in [("LAN", ("pending", "staged", "unreadable", "valid")),
+                              ("Studio", ("unreadable", "valid")), ("Setup", ("unreadable",))]:
+            for state in states:
+                subprocess.run([exe, route, state], cwd=work, check=True)
+    # The remaining checks are specific to the review executable.
     # Prefixes only, never applications. Deliberately swap the filenames.
     for project, renamed in [(b"vox_ota", "vox_recovery_review"), (b"vox_recovery_review", "vox_ota")]:
         prefix = bytearray(112)

@@ -278,6 +278,11 @@ esp_err_t receive(httpd_req_t* req) {
         httpd_resp_set_status(req,"400 Bad Request");
         return reply(req,"Invalid settings. Return to setup and check lengths and characters.");
     }
+#ifdef VOX_RECOVERY_REVIEW
+    // LAN and temporary Studio preferences only, never Setup or revocation.
+    // No storage attempt or new receipt. A missing reply remains unconfirmed.
+    if ((remote || editing) && !vox::update::initialStateReadable) return ESP_FAIL;
+#endif
     if ((remote || editing) && !savePreferences(saved,prefs,persist)) {
         httpd_resp_set_status(req,"500 Internal Server Error");
         return reply(req,"Storage error. Check the device before retrying.");

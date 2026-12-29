@@ -90,7 +90,12 @@ int esp_ota_get_state_partition(const Partition* p,esp_ota_img_states_t* state) 
 
 #include "shared.inc"
 using namespace vox::update;
+#ifdef VOX_RECOVERY_REVIEW
 static_assert(sizeof releaseKey==1 && releaseKey[0]==0 && releaseNumber==1);
+constexpr bool review=true;
+#else
+constexpr bool review=false;
+#endif
 
 using esp_err_t=int;
 struct httpd_req_t {
@@ -98,22 +103,29 @@ struct httpd_req_t {
     void* user_ctx=this;
     std::string status="200",body{};
     size_t content_len=0,consumed=0;
+    int replies=0;
 };
-int httpd_resp_sendstr(httpd_req_t* r,const char* s) { r->body=s; return ESP_OK; }
+int httpd_resp_sendstr(httpd_req_t* r,const char* s) { ++r->replies; r->body=s; return ESP_OK; }
 void httpd_resp_set_status(httpd_req_t* r,const char* s) { r->status=s; }
 void httpd_resp_set_hdr(httpd_req_t*,const char*,const char*) {}
 void httpd_resp_set_type(httpd_req_t*,const char*) {}
 constexpr View editBody="name=Comet&brightness=60&profile=0&theme=0&pack=0&view=0&volume=75"
                         "&eco=0&actuarius=1&inbox=1&planner=1&enabled=1023";
+constexpr View joinBody="ssid=Synthetic&password=--------&name=Comet&brightness=60";
 int httpd_req_get_hdr_value_str(httpd_req_t* req,const char* name,char* out,size_t n) {
-    constexpr char type[]="application/x-www-form-urlencoded";
-    assert(View(req->uri)=="/settings" && View(name)=="Content-Type" && n>=sizeof type);
-    std::memcpy(out,type,sizeof type);
+    const char* value="application/x-www-form-urlencoded";
+    if (View(name)!="Content-Type") {
+        assert(!req->user_ctx && (View(name)=="Host" || View(name)=="Origin"));
+        value=View(name)=="Host" ? "192.168.4.1" : "http://192.168.4.1";
+    }
+    assert(n>std::strlen(value));
+    std::strcpy(out,value);
     return ESP_OK;
 }
 int httpd_req_recv(httpd_req_t* req,char* out,size_t n) {
-    assert(View(req->uri)=="/settings" && !req->consumed && n==editBody.size());
-    std::memcpy(out,editBody.data(),n);
+    const View body=View(req->uri)=="/join" ? joinBody : editBody;
+    assert(!req->consumed && n==body.size());
+    std::memcpy(out,body.data(),n);
     req->consumed=n;
     return int(n);
 }
@@ -156,25 +168,15 @@ Result upload(httpd_req_t*) { assert(false); return Result::Storage; }
 // Only the extracted handler's preferences callback. Do not blanket-gate
 // the shared profile writer, USB setup, access revocation or OTA.
 namespace edits {
-int store=0,callbacks=0,vetoes=0,markers=0;
+int store=0,markers=0;
 Settings trial;
 std::atomic<bool> submitted=false;
 unsigned xTaskGetTickCount() { return 0; }
-bool candidate=false,initialRead=false;
-bool noWrite(const Stored& proposed) {
-    assert(valid(proposed.network));
-    ++markers;
-    return false;
-}
 bool persist(const Stored& proposed) {
     assert(View(proposed.network.name)=="Comet" && proposed.network.brightness==60);
-    ++callbacks;
-    // Test-only veto. A successful read is not a new grant or proof of VALID.
-    if (candidate && !initialRead) {
-        ++vetoes;
-        return false;
-    }
-    return noWrite(proposed);
+    assert(valid(proposed.network));
+    ++markers;
+    return false; // No policy in this double and never a real write.
 }
 #include "post.inc"
 }
@@ -194,7 +196,6 @@ BootRead startup() {
     #include "start.inc"
     observing=nullptr;
     assert(snapshot.active==running);
-    edits::initialRead=snapshot.result==ESP_OK;
     bool attempted=false;
     station(attempted,displayOK);
     station(attempted,displayOK);
@@ -232,14 +233,14 @@ BootRead management(const char* scenario=nullptr,bool pending=false) {
     return snapshot;
 }
 
-// One remote settings request with an empty alternate. The unreadable
-// and readable pending arms differ only in the initial state read.
-void settingsPost(View state,View mode) {
+// One handler invocation, not a radio, USB session or provisioning attempt.
+void settingsPost(View route,View state) {
+    const bool remote=route=="LAN",setup=route=="Setup";
     const bool pending=state=="pending",failed=state=="unreadable";
-    assert(pending || failed || state=="valid");
-    assert(mode=="baseline" || mode=="candidate");
-    edits::candidate=mode=="candidate";
-    records[0]=state=="valid" ? A : Record{7,ESP_OTA_IMG_PENDING_VERIFY};
+    const bool transition=pending || state=="staged";
+    assert(transition || failed || state=="valid");
+    assert(remote || (!transition && (setup || route=="Studio")));
+    records[0]=pending || failed ? Record{7,ESP_OTA_IMG_PENDING_VERIFY} : A;
     records[1]=empty;
     std::strcpy(saved.network.name,"Orbit");
     std::strcpy(saved.network.ssid,"Synthetic");
@@ -251,25 +252,33 @@ void settingsPost(View state,View mode) {
     assert(boot.active==&a && boot.boot==&a && (boot.result==ESP_OK)==!failed);
     if (!failed) assert(boot.state==(pending ? ESP_OTA_IMG_PENDING_VERIFY : ESP_OTA_IMG_VALID));
     assert(created==int(pending) && armed==int(pending) && !staged);
+    staged=state=="staged"; // Inject a pre-existing transition, never an update.
+    editing=!remote && !setup;
     const int auth=localServer.auth;
-    httpd_req_t req{"/settings"};
-    req.content_len=editBody.size();
-    int result=localServer.post(&req);
-    assert(localServer.posts==1 && localServer.auth==auth+1);
-    assert(!staged && trial==pending && !marks && !begins && !edits::submitted);
-    assert(stateReads==1 && req.consumed==(pending ? 0 : editBody.size()));
-    assert(edits::callbacks==int(!pending));
-    assert(edits::vetoes==int(failed && mode=="candidate"));
-    assert(edits::markers==int(!pending && !(failed && mode=="candidate")));
+    httpd_req_t req{setup ? "/join" : "/settings"};
+    if (!remote) req.user_ctx=nullptr;
+    req.content_len=setup ? joinBody.size() : editBody.size();
+    int result=remote ? localServer.post(&req) : receive(&req);
+    assert(localServer.posts==int(remote) && localServer.auth==auth+int(remote));
+    assert(staged==(state=="staged") && trial==pending && !marks && !begins);
+    assert(stateReads==1 && req.consumed==(transition ? 0 : req.content_len));
+    const bool refused=review && failed && !setup;
+    assert(edits::markers==int(!transition && !refused && !setup));
+    assert(edits::submitted==setup && req.replies==int(!refused));
     assert(View(saved.network.name)=="Orbit" && saved.network.brightness==100);
-    if (pending) assert(result==ESP_FAIL && req.status=="409 Conflict");
+    if (transition) assert(result==ESP_FAIL && req.status=="409 Conflict");
+    else if (refused) assert(result==ESP_FAIL && req.body.empty());
+    else if (setup) assert(result==ESP_OK && View(edits::trial.name)=="Comet");
     else assert(result==ESP_OK && req.status=="500 Internal Server Error");
-    httpd_req_t after{"/settings"};
-    assert(localServer.get(&after)==ESP_OK && after.status=="200" &&
-           after.body.find(R"("name":"Orbit")")!=std::string::npos);
-    std::printf("No-write settings | %s %s | arm=%d | %s | callback=%d veto=%d marker=%d\n",
-                state.data(),mode.data(),armed,req.status.c_str(),
-                edits::callbacks,edits::vetoes,edits::markers);
+    if (!setup) {
+        httpd_req_t after{"/settings"};
+        if (!remote) after.user_ctx=nullptr;
+        assert((remote ? localServer.get(&after) : form(&after))==ESP_OK &&
+               after.status=="200" && after.body.find(R"("name":"Orbit")")!=std::string::npos);
+    }
+    std::printf("No-write | %s %s %s | arm=%d | %s | marker=%d\n",
+                review ? "review" : "ordinary",route.data(),state.data(),armed,
+                req.replies ? req.status.c_str() : "no application reply",edits::markers);
 }
 
 // Test-only evidence oracle, not an endpoint or a condition on management.

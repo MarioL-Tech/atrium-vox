@@ -55,30 +55,35 @@ mark. No result establishes image identity, independent readback or repair.
 
 ## Settings after a failed boot read
 
-The host test compares the existing remote `/settings` handler with and
-without a **test-only veto in its preferences callback**. Each row starts
-a fresh process with A running and selected, B absent and nothing staged.
-The marker stands in for storage and always refuses without writing.
+Only `recovery-review` remembers whether the original OTA state read
+succeeded. If it failed, the application refuses valid **LAN and temporary
+Studio preferences** after parsing and before calling `savePreferences`.
+It does not retry the read, even if the state becomes readable. A successful
+read is not proof of VALID and grants no additional access.
 
-| Initial A state | Baseline marker calls | Candidate marker calls |
+The host test runs the same extracted handlers with the review flag off
+and on. Each request starts a fresh process with A running and selected,
+B absent and no real storage. The persistence marker always returns failure.
+
+| Initial A state and request | Ordinary marker calls | Review marker calls |
 | --- | ---: | ---: |
-| Pending, read succeeds | 0 | 0 |
-| Same pending state, read fails | 1 | 0 |
-| VALID, read succeeds | 1 | 1 |
+| Pending, read succeeds (LAN) | 0 | 0 |
+| Same pending state, read fails (each Studio mode) | 1 | 0 |
+| VALID, read succeeds (each Studio mode) | 1 | 1 |
 
-A readable pending trial requests the reset timer and returns 409 before
-reading the form. A failed initial read does neither. The candidate then
-blocks the proposed preferences even if the state becomes readable again.
-Authorized reads remain available. Both the veto and the failing marker
-produce 500 in this fixture; the response alone cannot identify the cause
-or establish that a real write was prevented. Do not resend.
+A readable pending trial requests the reset timer. Pending and staged LAN
+requests still get 409 before the form is read. A failed state read alone
+does not arm that timer or set the trial flag. Authorized GETs remain
+available. The review guard returns a handler error **without an application
+reply**; the failing storage double yields 500. Neither a missing reply nor
+a generic 500 confirms refusal to an operator. Do not resend.
 
-This is not firmware policy. It neither validates every readable state
-nor changes reset, updates or access revocation. USB was not exercised.
-By source, temporary Studio shares the preferences handler, but Wi-Fi
-setup can revoke LAN access before joining and separately save the network
-profile. Disable LAN has its own revocation path. The test does not guard
-those operations or change their eligibility.
+This is not a shipping fix or a general write lock. The temporary Studio
+test calls the local HTTP handler, not USB or a real portal. The separate
+Setup `/join` control still accepts a fictional form into RAM; no connection
+or profile write is attempted. By source, Setup can revoke LAN access before
+joining and separately save the network profile. Disable LAN and browser
+withdrawal have separate paths. None is gated by this preference check.
 
 ## Disposable C3 link
 
@@ -97,10 +102,10 @@ Studio assets. The release allowlist is unchanged. The verifier receives
 one invalid byte, not a key. Even though the ordinary Studio and update
 handler are linked, **no update can authenticate**.
 
-One disposable ESP-IDF 5.5.7 link with the committed Studio assets produced
+Before the preference guard, one disposable ESP-IDF 5.5.7 link produced
 an 880,624-byte application. The executable sections matched the application
 segments (754,250 bytes); application and bootloader rollback were enabled.
-The build was discarded, not installed. This is link evidence only.
+The build was discarded, not installed. The guard has host evidence only.
 
 ## Still unproven
 
