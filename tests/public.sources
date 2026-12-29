@@ -133,6 +133,7 @@ tests/handoff_display.cpp
 tests/handoff_display.py
 tests/hf1.cpp
 tests/holdout.hpp
+tests/idle_frame.py
 tests/lan.cpp
 tests/local_voice.cpp
 tests/onboarding.cpp

@@ -2,6 +2,7 @@
 #include "../firmware/esp32c3/main/eyes_review.hpp"
 #include <cassert>
 #include <cstdio>
+#include <cstring>
 #include <future>
 #include <optional>
 #include <thread>
@@ -551,9 +552,25 @@ void exclusion(){
     assert(f.board.takes==1 && f.board.reads==4);
     std::puts("PASS: static Idle(0) identical to pinned wire trace, 2043 writes; exclusive through close");
 }
+
+// Host-only input to idle_frame.py. Each line is one recorded command
+// including its payload, assembled from the candidate's actual bus writes.
+int idleStream() {
+    Fixture f;
+    f.prepare();
+    if (!f.gate.activate() || f.bus.opens!=1 || f.bus.closes!=1 ||
+        f.bus.writes!=2043 || f.bus.bytes!=115706) return 1;
+    for (const auto& command:f.bus.commands) {
+        for (auto byte:command) std::printf("%02x",unsigned(byte));
+        std::putchar('\n');
+    }
+    return std::fflush(stdout) || std::ferror(stdout);
+}
 }
 
-int main(){
+int main(int argc,char** argv){
+    if (argc==2 && !std::strcmp(argv[1],"--idle-stream")) return idleStream();
+    if (argc!=1) return 2;
     owner::check();
     handoff();
     refusals();
