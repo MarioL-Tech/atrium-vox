@@ -17,6 +17,7 @@ docs/nix.md
 docs/onboarding.md
 docs/ota.md
 docs/pipeline.md
+docs/recovery-review.md
 docs/roadmap.md
 docs/setup.md
 docs/studio.md
@@ -144,6 +145,8 @@ tests/public.sources
 tests/public_source.py
 tests/projected.hpp
 tests/raw_frames.cpp
+tests/recovery.cpp
+tests/recovery.py
 tests/relay-draft1.json
 tests/relay-trial.py
 tests/relay-trial.sh

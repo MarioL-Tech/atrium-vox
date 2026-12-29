@@ -1,0 +1,287 @@
+// Host-only stand-ins. No network, flash, credentials or application images.
+#include "../firmware/esp32c3/main/studio.hpp"
+#include <atomic>
+#include <cassert>
+#include <string>
+#include <utility>
+using namespace vox::setup;
+
+constexpr int ESP_OK=0,ESP_FAIL=-1,MALLOC_CAP_8BIT=1;
+enum esp_ota_img_states_t { Absent, ESP_OTA_IMG_VALID, ESP_OTA_IMG_PENDING_VERIFY, Unknown };
+struct Partition { unsigned address,size; };
+using esp_partition_t=Partition;
+Partition a{0x10000,0x1f0000},b{0x200000,0x1f0000};
+const Partition *running=&a,*selected=&a,*target=&b;
+using esp_ota_handle_t=int;
+using esp_timer_handle_t=void*;
+struct esp_timer_create_args_t { void (*callback)(void*); const char* name; };
+int begins=0,starts=0,marks=0;
+int64_t nowUs=0;
+int64_t esp_timer_get_time() { return nowUs; }
+void esp_restart() { assert(false); }
+void vTaskDelay(int) { assert(false); }
+int pdMS_TO_TICKS(int n) { return n/10; }
+int esp_timer_create(const esp_timer_create_args_t*,void**) { return ESP_OK; }
+int esp_timer_start_once(void*,int64_t us) { assert(us==90000000); return ESP_OK; }
+void esp_timer_stop(void*) {}
+void esp_timer_delete(void*) {}
+int esp_ota_mark_app_valid_cancel_rollback() { ++marks; return ESP_OK; }
+auto esp_ota_get_running_partition() { return running; }
+auto esp_ota_get_boot_partition() { return selected; }
+auto esp_ota_get_next_update_partition(void*) { return target; }
+int esp_ota_begin(const Partition* p,size_t length,int*) {
+    assert(p==&b && length==512);
+    ++begins;
+    return ESP_FAIL; // No handle, no erase. Even the positive target check stops here.
+}
+
+// The record order is physical sector order. A stale lower VALID record
+// does not say whether its application is complete.
+struct Record { unsigned seq; esp_ota_img_states_t state; bool integrity=true; };
+constexpr Record A{7,ESP_OTA_IMG_VALID},B{6,ESP_OTA_IMG_VALID},empty{0,Absent};
+Record records[2];
+bool stateReadable=true;
+int esp_ota_get_state_partition(const Partition* p,esp_ota_img_states_t* state) {
+    assert(p==running); // No alternate state lookup on boot or in the writer.
+    if (!stateReadable) return ESP_FAIL;
+    for (auto r:records) if (r.seq && (r.seq%2)==unsigned(p==&a)) {
+        if (r.state==Unknown) return ESP_FAIL;
+        *state=r.state;
+        return ESP_OK;
+    }
+    return ESP_FAIL;
+}
+
+#include "shared.inc"
+using namespace vox::update;
+static_assert(sizeof releaseKey==1 && releaseKey[0]==0 && releaseNumber==1);
+
+using esp_err_t=int;
+struct httpd_req_t {
+    const char* uri;
+    void* user_ctx=this;
+    std::string status="200",body{};
+};
+int httpd_resp_sendstr(httpd_req_t* r,const char* s) { r->body=s; return ESP_OK; }
+void httpd_resp_set_status(httpd_req_t* r,const char* s) { r->status=s; }
+void httpd_resp_set_hdr(httpd_req_t*,const char*,const char*) {}
+void httpd_resp_set_type(httpd_req_t*,const char*) {}
+int httpd_req_get_hdr_value_str(httpd_req_t*,const char*,char*,size_t) { return ESP_FAIL; }
+int esp_wifi_sta_get_rssi(int*) { return ESP_FAIL; }
+unsigned heap_caps_get_free_size(int) { return 64; }
+unsigned heap_caps_get_minimum_free_size(int) { return 32; }
+unsigned heap_caps_get_largest_free_block(int) { return 16; }
+Stored saved;
+bool editing=false;
+const char page[]="",script[]="",studio[]="";
+bool connected=true;
+constexpr int events=0,online=1,sta=0;
+int xEventGroupGetBits(int) { return connected ? online : 0; }
+Health::Link observeLink(bool) { return {connected,false}; }
+int receive(httpd_req_t*) { assert(false); return ESP_FAIL; }
+struct Server {
+    using Handler=int (*)(httpd_req_t*);
+    Handler get=nullptr;
+    bool provisioned=true,allowed=true,paired=true;
+    bool permitted(httpd_req_t*,bool post) { return allowed && !post; }
+    bool authenticated(httpd_req_t*) { return paired; }
+    bool running() { return get!=nullptr; }
+    bool enabled() { return provisioned; }
+    void stop() { get=nullptr; }
+    void start(int,Handler handler,Handler) { ++starts; get=handler; }
+} localServer;
+#include "get.inc"
+
+void station(bool& attempted,bool displayOK) {
+    #include "station.inc"
+}
+void startup() {
+    trial=false;
+    staged=false;
+    health={};
+    localServer={};
+    #include "start.inc"
+    bool attempted=false;
+    station(attempted,displayOK);
+    station(attempted,displayOK);
+}
+
+void management() {
+    const int before=starts;
+    startup();
+    assert(!trial && localServer.running() && starts==before+1);
+    for (const char* path:{"/settings","/diagnostics","/firmware"}) {
+        httpd_req_t req{path};
+        localServer.allowed=false;
+        assert(localServer.get(&req)==ESP_FAIL && req.body.empty());
+        localServer.allowed=true;
+        localServer.paired=false;
+        assert(localServer.get(&req)==ESP_OK && req.status=="401 Unauthorized" &&
+               req.body=="Pair this browser.");
+        localServer.paired=true;
+        httpd_req_t fresh{path};
+        assert(localServer.get(&fresh)==ESP_OK && fresh.status=="200");
+        const char* expected=View(path)=="/settings" ? R"("name":"Orbit")" :
+            View(path)=="/firmware" ? R"("release":1,"trial":false)" : R"("release":1,"slot":"A")";
+        assert(fresh.body.find(expected)!=std::string::npos);
+    }
+    assert(!marks && !begins);
+}
+
+// Test-only evidence oracle, not an endpoint or a condition on management.
+// Tokens stand for independent scope, stable measurement brackets and audits.
+// B loss needs positive evidence; unreadable is not the same as incomplete.
+enum class Alternate { Intact, Incomplete, Unreadable };
+struct Scope { unsigned board,boot,route,challenge; };
+struct Evidence {
+    Scope scope{11,2,13,41};
+    unsigned start=31,end=31,measuredA=17,measuredB=16;
+    // Independent historical B winner and intact predecessor A, not
+    // inferred from a current GET, the current sector pair or a version.
+    Scope baseline{11,1,13,40};
+    unsigned previousA=15,previousB=16;
+    bool prior=true,layout=true;
+    Alternate alternate=Alternate::Intact;
+};
+bool corroborated(const Evidence& e) {
+    if (!e.prior || e.baseline.board!=11 || e.baseline.boot!=1 ||
+        e.baseline.route!=13 || e.baseline.challenge!=40 ||
+        e.previousA!=15 || e.previousB!=16 ||
+        !e.layout || e.scope.board!=11 || e.scope.boot!=2 ||
+        e.scope.route!=13 || e.scope.challenge!=41 || !e.start || e.start!=e.end ||
+        running!=&a || selected!=&a || e.measuredA!=17) return false;
+    esp_ota_img_states_t state{};
+    if (esp_ota_get_state_partition(running,&state)!=ESP_OK || state!=ESP_OTA_IMG_VALID) return false;
+    auto first=records[0],other=records[1];
+    if (other.seq==A.seq) std::swap(first,other);
+    if (!first.integrity || !other.integrity || first.seq!=A.seq ||
+        first.state!=ESP_OTA_IMG_VALID) return false;
+    const bool old=other.seq==B.seq && other.state==ESP_OTA_IMG_VALID;
+    if (e.alternate==Alternate::Intact) return old && e.measuredB==e.previousB;
+    return e.alternate==Alternate::Incomplete && !e.measuredB &&
+           (old || (!other.seq && other.state==Absent));
+}
+
+void evidenceAndManagement() {
+    std::strcpy(saved.network.name,"Orbit");
+    for (int reversed:{0,1}) {
+        records[reversed]=A;
+        auto& other=records[1-reversed];
+        other=B;
+        Evidence e;
+        assert(corroborated(e));
+        management();
+        ++e.measuredB;
+        assert(!corroborated(e));
+        --e.measuredB;
+        e.alternate=Alternate::Incomplete;
+        assert(!corroborated(e)); // contradictory intact measurement
+        e.measuredB=0;
+        for (auto r:{B,empty}) {
+            other=r;
+            assert(corroborated(e));
+            management();
+        }
+        e.alternate=Alternate::Unreadable;
+        assert(!corroborated(e));
+        e.alternate=Alternate::Incomplete;
+        for (auto field:{&e.scope.board,&e.scope.boot,&e.scope.route,&e.scope.challenge,
+                         &e.baseline.board,&e.baseline.boot,&e.baseline.route,&e.baseline.challenge,
+                         &e.previousA,&e.previousB,
+                         &e.end,&e.measuredA}) {
+            ++*field;
+            assert(!corroborated(e));
+            --*field;
+        }
+        e.layout=false;
+        assert(!corroborated(e));
+        e.layout=true;
+        e.prior=false;
+        assert(!corroborated(e));
+        management(); // No history is not a reason to block authenticated reads.
+        e.prior=true;
+        selected=&b;
+        assert(!corroborated(e));
+        selected=&a;
+        running=&b;
+        assert(!corroborated(e));
+        running=&a;
+        for (auto bad:{A,Record{8,ESP_OTA_IMG_VALID},Record{6,Unknown},Record{6,ESP_OTA_IMG_VALID,false}}) {
+            other=bad;
+            assert(!corroborated(e));
+        }
+    }
+    records[0]=empty;
+    records[1]=A;
+    stateReadable=false;
+    Evidence uncertain;
+    uncertain.measuredB=0;
+    uncertain.alternate=Alternate::Incomplete;
+    assert(!corroborated(uncertain));
+    management(); // Even trial=false in this response does not establish VALID.
+    stateReadable=true;
+    assert(corroborated(uncertain));
+    connected=false;
+    startup();
+    assert(!localServer.running());
+    connected=true;
+    bool attempted=false;
+    localServer.provisioned=false;
+    station(attempted,true);
+    assert(!localServer.running());
+    records[1]={7,ESP_OTA_IMG_PENDING_VERIFY};
+    startup();
+    assert(trial && !marks && !corroborated(uncertain));
+    nowUs=14999999;
+    station(attempted,true);
+    assert(trial && !marks);
+    ++nowUs;
+    station(attempted,true);
+    assert(!trial && marks==1 && !begins);
+}
+
+void writerOnly() {
+    // Direct unit test only. No path from GET or an accepted update.
+    auto check=[](bool reached) {
+        const int before=begins;
+        assert(!PartitionWriter{}.begin(512));
+        assert(begins==before+int(reached));
+    };
+    records[0]=A;
+    for (auto r:{B,empty}) { records[1]=r; check(true); }
+    for (auto s:{Unknown,ESP_OTA_IMG_PENDING_VERIFY}) { records[0]={7,s}; check(false); }
+    records[0]=A;
+    selected=&b; check(false);
+    selected=nullptr; check(false);
+    selected=&a;
+    target=&a; check(false);
+    target=nullptr; check(false);
+    target=&b;
+    --b.size; check(false); ++b.size;
+    --a.size; check(false); ++a.size;
+    records[1]=B;
+    running=selected=&b;
+    target=&a;
+    check(false);
+}
+
+// The ordinary OTA compatibility predicate sees bytes, not filenames.
+void identity() {
+    auto accepts=[](const char* path) {
+        Byte prefix[prefixSize]{};
+        auto* file=std::fopen(path,"rb");
+        assert(file && std::fread(prefix,1,sizeof prefix,file)==sizeof prefix);
+        assert(std::fgetc(file)==EOF && std::fclose(file)==0);
+        return compatible(prefix,1);
+    };
+    assert(accepts("vox_recovery_review.bin"));
+    assert(!accepts("vox_ota.bin"));
+}
+
+int main() {
+    identity();
+    evidenceAndManagement();
+    writerOnly();
+    std::puts("PASS: real GET and station branches, simulated B loss in both record orders, "
+              "separate evidence, writer and descriptor controls");
+}

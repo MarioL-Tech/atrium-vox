@@ -1,6 +1,15 @@
 #pragma once
 #include "update.hpp"
+#ifdef VOX_RECOVERY_REVIEW
+#if !VOX_LAN || !VOX_OTA || defined(VOX_DISPLAY_FIRST) || defined(VOX_EYES_REVIEW)
+#error "Recovery review is management-only, without display support"
+#endif
+// Deliberately not a key. The unchanged verifier cannot accept an update.
+inline constexpr unsigned char releaseKey[]={0};
+inline constexpr unsigned releaseNumber=1;
+#else
 #include "release_key.hpp"
+#endif
 #include "esp_ota_ops.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -19,6 +28,10 @@ struct PartitionWriter {
         const auto* active=esp_ota_get_running_partition();
         const auto* boot=esp_ota_get_boot_partition();
         target=esp_ota_get_next_update_partition(nullptr);
+#ifdef VOX_RECOVERY_REVIEW
+        // Never treat B as the recovery application, even in a host double.
+        if (!active || active->address!=0x10000) return false;
+#endif
         // Never erase the fallback if the current baseline is not confirmed.
         esp_ota_img_states_t state{};
         if (!active || !boot || !target || boot->address!=active->address ||
